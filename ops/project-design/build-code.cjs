@@ -2,8 +2,8 @@
 const fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'../..'),ref=path.join(root,'ops/reference-v5');
 const read=file=>fs.readFileSync(path.join(ref,file),'utf8');
-const shared=file=>fs.readFileSync(path.join(root,'shared',file),'utf8').replace(/^export /gm,'');
-const palette=shared('palette.mjs'),typography=shared('typography.mjs'),dependencies=palette+'\n'+typography;
+const shared=file=>fs.readFileSync(path.join(root,'shared',file),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
+const palette=shared('palette.mjs'),typography=shared('typography.mjs'),colors=shared('color-hierarchy.mjs'),dependencies=palette+'\n'+typography+'\n'+colors;
 const families=JSON.parse(read('families.json'));
 const contract=`const brief=$('Normalizar Briefing').first(0,0).json;
 const fields=['slide_count','presentation_title','prompt','source_material','language','design_family','style_selection','objective','audience','key_message','call_to_action','visual_direction','brand_palette','tone'];
@@ -15,6 +15,8 @@ const nodes={
   'Preparar contrato de copy':typography+'\n'+contract,
   'Resolver direção visual':dependencies+'\n'+read('resolve-direction.js'),
   'Compor slides - Regras editoriais OutDeck':compositor,
+  'Refinar canvas - Contraste e integridade':palette+'\n'+colors+'\n'+read('canvas-refiner.js'),
+  'Conferir canvas final':palette+'\n'+colors+'\n'+read('canvas-refiner.js'),
 };
 for(const [name,code]of Object.entries(nodes))new Function('$input','$items','$',code);
 const output=process.argv[2];

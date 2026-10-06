@@ -6,7 +6,11 @@ const contains=(a,b)=>a.x<=b.x+0.001&&a.y<=b.y+0.001&&a.x+a.width>=b.x+b.width-0
 const blend=(foreground,background,alpha)=>[0,2,4].map(i=>Math.round(parseInt(foreground.slice(i,i+2),16)*alpha+parseInt(background.slice(i,i+2),16)*(1-alpha)).toString(16).padStart(2,'0')).join('').toUpperCase();
 let adjusted=0,replacedLegacy=0,neutralText=0;
 const brandColors=new Set(Object.values(P));
+const hierarchy=brief.design_direction?.color_hierarchy,hierarchySlides=[];
 for(const slide of slides){
+  const distribution=applyColorHierarchy(slide,P,hierarchy);
+  distribution.adjusted_surfaces+=(result.design_audit?.color_hierarchy?.slides?.find(previous=>previous.slide===slide.slide_index)?.adjusted_surfaces??0);
+  hierarchySlides.push({slide:slide.slide_index,...distribution});
   if(slide.elements.length>65)throw new Error('Limite de elementos excedido.');
   const title=slide.elements.find(e=>e.id==='slide-title');
   if(!title||flat(title.text)!==flat(slide.title))throw new Error('Título incompleto no slide '+slide.slide_index);
@@ -38,6 +42,7 @@ const photoIds=new Set(slides.flatMap(s=>s.elements.filter(e=>e.type==='image'&&
 if(photoIds.size>6)throw new Error('Orçamento de fotos excedido.');
 result.design_audit??={};
 result.design_audit.palette={...P};
+if(hierarchy)result.design_audit.color_hierarchy={...hierarchy,slides:hierarchySlides,area_method:'conservative solid panel budget; overlaps are not subtracted'};
 const previousAudit=result.design_audit.canvas;
 result.design_audit.canvas={checked_slides:slides.length,adjusted_contrast:adjusted+(previousAudit?.adjusted_contrast??0),replaced_legacy_colors:replacedLegacy+(previousAudit?.replaced_legacy_colors??0),neutral_text_elements:neutralText,neutral_text_reason:neutralText?'Nenhuma cor da paleta atende ao contraste mínimo em alguns fundos.':null,distinct_photos:photoIds.size,text_overlap:'passed',bounds:'passed',titles:'complete',palette:'user',contrast_stage:'after_asset_validation'};
 result.presentation_spec.slides=slides;

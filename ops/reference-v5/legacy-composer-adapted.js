@@ -288,7 +288,7 @@ const slides=outline.map((s,index)=>{
   }
   audit.layouts.push({slide:index,role,layout,images:images.map(m=>m.kind==='pexels'?m.asset.id:m.asset.storage_key)});
   if(!hasPhoto && s.image_query) audit.warnings.push({slide:index,message:'Nenhuma foto aprovada; usado layout editorial completo sem placeholder.'});
-  return {slide_index:index,layout_type:'freeform',title,background_color:hex(bg),elements,speaker_notes:s.speaker_notes};
+  return {slide_index:index,layout_type:'freeform',title,background_color:hex(bg),elements,speaker_notes:s.speaker_notes,render_metadata:{reference_family:brief.design_family,layout,source_role:role}};
 });
 audit.photos=[...usedPhotos];
 return [{json:{presentation_spec:{presentation:{title:plan.presentation_title},slides},slides,design_audit:audit}}];
