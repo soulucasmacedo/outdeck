@@ -30,6 +30,10 @@ const call=async(route,method='GET',body)=>{
   const manifest=metadata.manifest;assert.deepEqual(manifest.theme_config.brand_palette,state.palette);assert.equal(manifest.presentation_spec.slides.length,8);
   assert.ok(manifest.design_direction.typography.font_ids.length>=2&&manifest.design_direction.typography.font_ids.length<=3);
   assert.equal(manifest.design_audit.canvas.text_overlap,'passed');
+  if(state.mediaRetryJobId)assert.ok(manifest.design_audit.canvas.distinct_photos>=2,'O reteste precisa incluir fotos selecionadas pelo fluxo real.');
+  const renderedText=manifest.presentation_spec.slides.flatMap(s=>[...s.elements.filter(e=>e.type==='text').map(e=>e.text),s.speaker_notes??'']).join(' ');
+  assert.ok(!/email@exemplo\.com|example\.com|Metadado interno/i.test(renderedText),'O deck contém placeholder ou metadado interno.');
+  if(state.finalRetryJobId)assert.ok(!/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i.test(renderedText),'O briefing de teste não contém contato.');
   report.direction=manifest.design_direction;report.canvas=manifest.design_audit.canvas;report.validation=metadata.validation;
   const p=await call('/presentations/'+state.presentationId);report.files=p.files.filter(f=>f.downloadUrl.includes('/'+state.jobId+'/')).length;assert.equal(report.files,10);
  }

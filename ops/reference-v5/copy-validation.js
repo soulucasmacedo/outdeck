@@ -13,6 +13,10 @@ function normalizePointLabels(slide,points){
 function inspectCopy(plan, brief) {
   const slides=plan?.slides_outline??plan?.presentation?.slides??plan?.slides;
   const issues=[];
+  const evidence=[brief.prompt,brief.source_material,brief.objective,brief.key_message,brief.call_to_action].map(copyClean).join(' ').toLowerCase();
+  const emailPattern=/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi;
+  const suppliedEmails=new Set(evidence.match(emailPattern)??[]);
+  const pilot=/\bpiloto\b|\bhip[oó]teses?\b/i.test(evidence);
   if(!Array.isArray(slides)||slides.length!==brief.slide_count) return {slides,issues:[{slide_index:null,problems:['Retornar exatamente '+brief.slide_count+' slides completos.']}]};
   if(!brief.available_families[plan?.design_direction?.family] && brief.style_selection==='agent') issues.push({slide_index:null,problems:['Escolher design_direction.family entre as dez famílias disponíveis.']});
   slides.forEach((s,i)=>{
@@ -37,6 +41,15 @@ function inspectCopy(plan, brief) {
     if(labels.length&&labels.length!==points.length)problems.push('point_labels deve ter a mesma quantidade de key_points.');
     if(labels.some(l=>copyClean(l).length>45))problems.push('Cada point_label deve ter até 45 caracteres.');
     const visible=[title,body,...points,...labels,copyClean(s?.section_label),copyClean(s?.image_caption)].join(' ');
+    const publicAndNotes=visible+' '+copyClean(s?.speaker_notes);
+    if((publicAndNotes.match(emailPattern)??[]).some(email=>!suppliedEmails.has(email.toLowerCase())))problems.push('Remover e-mail inventado ou de exemplo. Usar apenas endereço literal fornecido no briefing; sem contato fornecido, fechar com a ação solicitada.');
+    if(/\[(?:seu[-_ ]?(?:email|nome|site)|your[-_ ]?(?:email|name|website))\]|(?:email|contato)\s*:\s*\[|(?:https?:\/\/|www\.)?(?:exemplo|example)\.(?:com|org)\b/i.test(publicAndNotes))problems.push('Remover placeholders de contato do material final.');
+    const caption=copyClean(s?.image_caption),purpose=copyClean(s?.purpose);
+    if(caption&&purpose.length>=10&&caption.toLowerCase()===purpose.toLowerCase())problems.push('image_caption é pública: descrever a fotografia, sem copiar purpose ou instruções internas.');
+    if(pilot){
+      const promise=publicAndNotes.match(/\b(?:garantindo|garantirá|garantiremos|garantimos|assegurando|assegurará)\s+(?:a\s+|o\s+)?(?:coerência|qualidade|economia|resultados|crescimento|redução)[^.!?]*/i)?.[0];
+      if(promise&&!evidence.includes(promise.toLowerCase()))problems.push('Benefícios do piloto são hipóteses: remover garantia de resultado não fornecida e usar formulação condicional.');
+    }
     if(/(?:body_copy|key_points|slide_index|speaker_notes|title_suggestion)["']?\s*:/.test(visible))problems.push('Remover fragmentos de código da copy pública.');
     if(/'\s*,\s*'|'\s*\]/.test(visible))problems.push('Remover fragmentos de listas serializadas do texto público e escrever frases completas.');
     if(/não invent(?:ar|e)|nao invent(?:ar|e)|não (?:gere|gerar)|do not invent|retorne (?:apenas|json)|source_excerpt|sem fontes adicionais/i.test(visible))problems.push('Remover instruções do briefing da copy pública; manter apenas a informação destinada ao público.');

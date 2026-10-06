@@ -14,7 +14,7 @@ if(nodes.size!==workflow.nodes.length)throw new Error('O export tem nomes de nó
 for(const name of ['Conferir resposta Workers AI - Copy','Conferir resposta Workers AI - Revisão','Resposta Workers AI aprovada - Copy','Resposta Workers AI aprovada - Revisão']) {
   if(!nodes.has(name))throw new Error('Export anterior à recuperação do Workers AI; exporte o workflow atual.');
 }
-const allowed=new Set(['Normalizar Briefing','Preparar contrato de copy','Resolver direção visual','Compor slides - Regras editoriais OutDeck','Refinar canvas - Contraste e integridade','Conferir canvas final']);
+const allowed=new Set(['Normalizar Briefing','Preparar contrato de copy','Validar copy inicial','Preparar revisão de copy','Validar copy revisada','Resolver direção visual','Compor slides - Regras editoriais OutDeck','Refinar canvas - Contraste e integridade','Conferir canvas final']);
 if(Object.keys(codePackage.code_nodes??{}).length!==allowed.size)throw new Error('Pacote de código incompleto.');
 const before=structuredClone(workflow),changes=[];
 for(const [name,code]of Object.entries(codePackage.code_nodes)) {

@@ -22,9 +22,13 @@ function moduleEngine(file,isLegacy) {
 }
 const dispatch=fs.readFileSync(path.join(__dirname,'module-dispatch.js'),'utf8');
 const compositor=dependencies+'\n'+dispatch.replace('__NEW_ENGINE__',()=>moduleEngine('composer.js',false)).replace('__LEGACY_ENGINE__',()=>moduleEngine('legacy-composer-adapted.js',true));
+const copyValidation=read('copy-json.js')+'\n'+read('copy-validation.js');
 const nodes={
   'Normalizar Briefing':palette+'\n'+read('normalizer.js').replace('__FAMILIES__',JSON.stringify(families)),
   'Preparar contrato de copy':dependencies+'\n'+contract,
+  'Validar copy inicial':copyValidation+'\n'+read('parser.js'),
+  'Preparar revisão de copy':copyValidation+'\n'+read('prepare-copy-repair.js'),
+  'Validar copy revisada':copyValidation+'\n'+read('merge-copy-repair.js')+'\n'+read('parser.js').replace('const raw=$input.first().json??{};','const raw=validatedResponse;'),
   'Resolver direção visual':dependencies+'\n'+read('resolve-direction.js'),
   'Compor slides - Regras editoriais OutDeck':compositor,
   'Refinar canvas - Contraste e integridade':palette+'\n'+colors+'\n'+read('canvas-refiner.js'),

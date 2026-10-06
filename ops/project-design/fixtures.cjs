@@ -6,9 +6,10 @@ const code=Object.fromEntries(production.nodes.filter(n=>n.parameters.jsCode).ma
 Object.assign(code,packageCode);
 const sampleMedia=JSON.parse(fs.readFileSync(path.join(__dirname,'../reference-v5/private/preview-media.json'),'utf8'));
 function make(family,palette,options={}) {
- const media=options.withMedia?sampleMedia:[];
+ const media=options.withMedia?(options.media??sampleMedia):[];
  const outline=content.map(([role,title,body,points,labels,subject],i)=>({slide_index:i,role,title_suggestion:title,section_label:['Apresentação','Direção','Processo','Linguagens','Recursos','Portfólio','Manifesto','Próximo passo'][i],purpose:'Metadado interno — não imprimir',body_copy:body,key_points:points,point_labels:labels,image_query:subject==='portrait'?'woman natural portrait':subject==='product'?'ceramic skincare product':'',image_subject:subject,image_caption:'Imagem ilustrativa fornecida pelo Pexels.',speaker_notes:'Fotografias de stock são ilustrativas, não representam equipe ou clientes reais.',sequence_basis:role==='process'?'briefing → narrativa → composição → entrega':'',metrics:role==='evidence'?[{value:'3',label:'Referências',source_excerpt:'3 Referências'},{value:'4',label:'Cores',source_excerpt:'4 Cores'}]:[]}));
  if(options.additionalRoles){outline[1].role='contents';outline[3].role='checklist';outline[5].role='image_story';}
+ if(options.emptyCaptions)for(const slide of outline)slide.image_caption='';
  const plan={presentation_title:'OutDeck - prova de direção visual',slides_outline:outline,design_direction:{family,reason:'Identidade editorial adequada à proposta criativa.',typography:options.typography,color_hierarchy:{strategy:options.strategy??'balanced',reason:'Fundo dominante, destaque para mensagem principal e apoio para detalhes.'},complement:options.complement}};
  const context={
   'Planejador de Narrativa':[{json:plan}],

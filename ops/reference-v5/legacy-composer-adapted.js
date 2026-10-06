@@ -239,7 +239,7 @@ const slides=outline.map((s,index)=>{
       // Preserve a consultation/group/architectural scene rather than crop away its subjects.
       const photoW=Math.min(0.43,0.39*sourceRatio/1.777),photoH=photoW*1.777/sourceRatio;
       photo('landscape-photo',0,frame(0.515+(0.43-photoW)/2,0.14,photoW,photoH),{shadow:F.grid==='portfolio'||F.grid==='campaign'});
-      text('landscape-caption',medical?'Fotografia ilustrativa; não demonstra resultado clínico.':s.purpose,frame(0.515,0.565,0.43,0.05),{role:'caption',size:11,font:F.accentFont,italic:F.accentFont==='DM Serif Display'});
+      text('landscape-caption',medical?'Fotografia ilustrativa; não demonstra resultado clínico.':s.image_caption||'Imagem ilustrativa.',frame(0.515,0.565,0.43,0.05),{role:'caption',size:11,font:F.accentFont,italic:F.accentFont==='DM Serif Display'});
       points.forEach((p,i)=>{
         const x=0.055+(i%2)*0.465,y=0.65+Math.floor(i/2)*0.125;
         rule('landscape-point-rule-'+i,x,y,0.425);
