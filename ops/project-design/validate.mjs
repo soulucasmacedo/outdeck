@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {typographyCatalog,resolveTypography,typographyTextWidth} from '../../shared/typography.mjs';
 import {resolveColorHierarchy,applyColorHierarchy} from '../../shared/color-hierarchy.mjs';
 import {resolveStyleMixing,coherentStylePairs} from '../../shared/style-mixing.mjs';
+import {photoSubjectTokens} from '../../shared/photo-subjects.mjs';
 import {paletteContrast} from '../../shared/palette.mjs';
 const require=createRequire(import.meta.url),{make}=require('./fixtures.cjs'),families=require('../reference-v5/families.json');
 const out=path.join(path.dirname(fileURLToPath(import.meta.url)),'artifacts');fs.mkdirSync(out,{recursive:true});
@@ -30,6 +31,13 @@ for(const request of [null,[],{},'invalid',{display:'Unknown',body:'Anton'},{dis
 const outline=['cover','process','mosaic','closing'].map(role=>({role}));
 assert.equal(resolveStyleMixing('rounded_brand',{family:'brutal_editorial',roles:['process'],reason:'Razão editorial longa o suficiente'},outline,families).complementary,null);
 for(const font of typographyCatalog){assert.ok(typographyTextWidth('WWW',font.family,20)>typographyTextWidth('iii',font.family,20));assert.ok(typographyTextWidth('ação',font.family,20)>0);}
+for(const [query,alt]of [
+ ['artisan workshop table','Uma oficina rústica interna com mesas de madeira.'],
+ ['artisan workshop table','Materiais de artesanato sobre uma mesa de madeira.'],
+ ['artisan coffee beans closeup','Grãos de café torrado em uma tigela.'],
+ ['ceramic product packaging','Cerâmica artesanal em uma embalagem.'],
+]){const subject=new Set(photoSubjectTokens(query));assert.ok(photoSubjectTokens(alt).some(token=>subject.has(token)),query);}
+assert.ok(!photoSubjectTokens('Uma pessoa em um escritório').some(token=>new Set(photoSubjectTokens('coffee beans')).has(token)));
 const groupSlide={background_color:palettes.marsala.background,render_metadata:{source_role:'process'},elements:[0,1].map(i=>({id:'row-'+i,type:'shape',frame:{x:.1,y:.2+i*.2,width:.5,height:.2},fill_color:palettes.marsala.primary}))};
 applyColorHierarchy(groupSlide,palettes.marsala,resolveColorHierarchy(palettes.marsala,{strategy:'restrained'}));assert.equal(groupSlide.elements[0].fill_color,groupSlide.elements[1].fill_color);assert.equal(groupSlide.elements[0].fill_color,palettes.marsala.background);
 const report={status:failures.length?'failed':'passed',decks,slides,texts,hybridDecks,failures};fs.writeFileSync(path.join(out,'matrix-results.json'),JSON.stringify(report,null,2));
