@@ -34,7 +34,7 @@ const make=(family,palette,save=true,options={})=>{
   runs.push({family,job_id:brief.job_id,slides:result.slides.length,photos:result.design_audit.photos.length,adjusted_contrast:result.design_audit.canvas.adjusted_contrast});
   return result;
 };
-module.exports={make};
+module.exports={make,content};
 if(require.main===module){
 for(const [family,palette]of Object.entries(palettes))make(family,palette);
 fs.writeFileSync(path.join(folder,'index.json'),JSON.stringify(runs,null,2));

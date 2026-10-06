@@ -1,3 +1,4 @@
+import { typographyMetrics } from './font-metrics.mjs';
 // Installed Google Fonts only. IDs are stable for future human curation.
 export const typographyCatalog = [
   { id: 'anton', family: 'Anton', roles: ['display'], character: 'impacto editorial, títulos curtos e condensados', width: 'condensed', widthFactor: .48, weights: [400] },
@@ -15,6 +16,14 @@ export function typographyFont(value) {
 
 export function typographyWidthFactor(value) {
   return typographyFont(value)?.widthFactor ?? .60;
+}
+
+export function typographyTextWidth(value, family, points) {
+  const metrics=typographyMetrics[typographyFont(family)?.id];
+  if(!metrics)return String(value).length*typographyWidthFactor(family)*points;
+  // Maximum across installed weights plus a small safety margin. Advance
+  // widths omit kerning, making fitting conservative and reproducible.
+  return Math.max(...metrics.map(font=>[...String(value)].reduce((sum,char)=>sum+(font.advances[char]??1),0)))*points*1.025;
 }
 
 export function resolveTypography(request = {}, reference = {}, brief = {}) {

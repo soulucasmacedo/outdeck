@@ -50,6 +50,7 @@ export function applyColorHierarchy(slide, palette, hierarchy) {
   if (slide.background_color === palette.primary && !hierarchy.full_bleed_roles.includes(role) && palette.primary !== palette.background) {
     slide.background_color = palette.background; adjusted++;
   }
+  const groups=new Map();
   for (const element of slide.elements) {
     if (element.type !== 'shape' || (element.fill_transparency ?? 0) > 15 || (element.style?.opacity ?? 1) < .85) continue;
     const area = element.frame.width * element.frame.height;
@@ -57,6 +58,13 @@ export function applyColorHierarchy(slide, palette, hierarchy) {
     const primary = element.fill_color === palette.primary && palette.primary !== palette.background && palette.primary !== palette.ink;
     const support = !primary && element.fill_color === palette.secondary && palette.secondary !== palette.background && palette.secondary !== palette.ink;
     if (!primary && !support) continue;
+    // Repeated stages and cards have equal meaning. Keep their treatment
+    // together instead of making early items look selected or completed.
+    const key=(primary?'primary':'secondary')+':'+element.id.replace(/\d+$/,'*');
+    if(!groups.has(key))groups.set(key,{primary,area:0,elements:[]});
+    const group=groups.get(key);group.area+=area;group.elements.push(element);
+  }
+  for(const {primary,area,elements} of groups.values()) {
     const used = primary ? primaryArea : supportArea;
     const limit = hierarchy.panel_area_limits[primary ? 'primary' : 'secondary'];
     const allowed = primary ? hierarchy.primary_panels : hierarchy.support_panels;
@@ -64,11 +72,13 @@ export function applyColorHierarchy(slide, palette, hierarchy) {
       if (primary) primaryArea += area; else supportArea += area;
       continue;
     }
-    const original = element.fill_color;
-    element.fill_color = palette.background;
-    element.stroke_color = paletteContrast(original,palette.background) >= 3 ? original : paletteText(palette.background,palette);
-    element.stroke_width = Math.max(.6, element.stroke_width ?? 0);
-    adjusted++;
+    for(const element of elements){
+      const original = element.fill_color;
+      element.fill_color = palette.background;
+      element.stroke_color = paletteContrast(original,palette.background) >= 3 ? original : paletteText(palette.background,palette);
+      element.stroke_width = Math.max(.6, element.stroke_width ?? 0);
+      adjusted++;
+    }
   }
   return { adjusted_surfaces: adjusted, primary_panel_area: primaryArea, support_panel_area: supportArea };
 }

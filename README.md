@@ -10,7 +10,7 @@ Plataforma para transformar um briefing em apresentações editáveis (PPTX), PD
 | `pptx-studio/apps/web/` | Dashboard React/Vite e questionário de briefing. |
 | `ops/reference-v4/processor/` | Fonte do processador usado na release atual: PPTX, LibreOffice, PDF, imagens e SVGs. |
 | `ops/reference-v5/` | Prompt editorial, contratos e compositor determinístico das dez famílias visuais. |
-| `shared/` | Contratos compartilhados de paleta. |
+| `shared/` | Catálogos e regras compartilhados de tipografia, paleta e compatibilidade visual. |
 | `ops/incidents/20261006/` | Correção das respostas e retentativas do Workers AI. |
 | `ops/guided-briefing/`, `ops/palette-adaptation/` | Ferramentas e relatórios das últimas validações. |
 
@@ -37,3 +37,13 @@ Os PRs não publicam automaticamente na VPS. O repositório mantém o código; c
 
 Cada frente começa com um PR em rascunho contendo escopo e critérios de aceitação; a implementação será adicionada depois da abertura desses PRs.
 
+## Organização no GitHub
+
+- Repositório privado: `soulucasmacedo/outdeck`.
+- `main` preserva a importação inicial; a tag `baseline-20261006` identifica essa base.
+- PR #1: `feat/project-typography`, baseado em `main`.
+- PR #2: `feat/palette-hierarchy`, baseado no PR #1.
+- PR #3: `feat/coherent-style-mixing`, baseado no PR #2.
+- Ordem de integração: fontes, paleta, combinação de estilos. Ao integrar uma etapa, atualize a base da próxima para `main`.
+
+Os três PRs foram abertos antes da implementação. O status, as evidências realizadas e as limitações estão em `docs/changes/`.

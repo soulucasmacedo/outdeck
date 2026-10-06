@@ -6,10 +6,7 @@ const outline = plan.slides_outline;
 const F = brief.reference_family;
 if (!F || outline.length !== brief.slide_count) throw new Error('Contrato de direção de arte incompleto.');
 const clean = v => String(v ?? '').replace(/\s+/g,' ').trim();
-const subjectWords={mulher:'woman',mulheres:'woman',women:'woman',homem:'man',homens:'man',men:'man',equipe:'team',grupo:'team',group:'team',profissionais:'team',escritorio:'office',retrato:'portrait',pessoa:'person',pessoas:'person',olhos:'eye',olho:'eye',eyes:'eye',medico:'doctor',medica:'doctor',paciente:'patient',consulta:'consultation',produtos:'product',produto:'product',arquitetura:'architecture',edificio:'building',criador:'creator',criadora:'creator',camera:'camera',fotografia:'photography',rosto:'face'};
-Object.assign(subjectWords,{pele:'skincare',cuidados:'care',creme:'cream',pote:'jar',frasco:'bottle',ceramica:'ceramic',moda:'fashion',roupa:'fashion',livros:'books',designers:'design',criativos:'creative',trabalho:'workspace'});
-Object.assign(subjectWords,{estudio:'studio',estudios:'studio',atelier:'studio',criativo:'creative',fotografo:'photographer',fotografa:'photographer',quente:'warm',aconchegante:'cozy',iluminacao:'lighting',luz:'lighting',suave:'soft',natural:'natural',reuniao:'meeting',reunioes:'meeting',colaboram:'collaborating',colaborando:'collaborating',colaborativa:'collaborating',interiores:'interior'});
-const tokens=v=>(clean(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z]{3,}/g)??[]).map(t=>subjectWords[t]??t);
+const tokens=photoSubjectTokens;
 const hex = v => String(v).replace('#','');
 const medical = /blefar|palpebra|pálpebra|ocular|cirurgia|medical|saúde/i.test([brief.prompt, brief.objective].join(' '));
 const media = $items('Juntar Pexels e roteiro')[0]?.json ?? {};
@@ -74,15 +71,14 @@ const frame = (x,y,width,height)=>({x,y,width,height});
 const style = (z=5)=>({z_index:z,rotation:0,opacity:1});
 // Conservative text fitting: wrap complete words, reduce size before rendering; never slice a sentence.
 const fitText = (text,box,size,role,font) => {
-  const factor = typographyWidthFactor(font);
-  const weight = s=>[...s].reduce((n,c)=>n+("MW@%".includes(c)?1.4:"il.,:!'|".includes(c)?0.4:c===' '?0.52:1),0);
   const wrap = pts => {
-    const cap=(box.width*(brief.theme_config.aspect_ratio==='4:3'?720:960)-6)/(pts*factor);
+    const cap=box.width*(brief.theme_config.aspect_ratio==='4:3'?720:960)-6;
     const lines=[];
     for (const paragraph of String(text).split('\n')) {
       let line='';
       for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-        if (line && weight(line+' '+word)>cap) {lines.push(line);line=word;} else line=line?line+' '+word:word;
+        if(typographyTextWidth(word,font,pts)>cap)return null;
+        if (line && typographyTextWidth(line+' '+word,font,pts)>cap) {lines.push(line);line=word;} else line=line?line+' '+word:word;
       }
       if(line) lines.push(line);
     }
@@ -90,8 +86,8 @@ const fitText = (text,box,size,role,font) => {
   };
   const min = role==='display'?25:role==='caption'?9.5:14;
   let pts=size, lines=wrap(pts);
-  while(pts>min && lines.length*pts*1.32 > box.height*540-4) {pts-=0.5;lines=wrap(pts);}
-  if(lines.length*pts*1.32 > box.height*540-4) throw new Error('Texto não cabe sem perder legibilidade: '+text+' — amplie o slot.');
+  while(pts>min && (!lines||lines.length*pts*1.32 > box.height*540-4)) {pts-=0.5;lines=wrap(pts);}
+  if(!lines||lines.length*pts*1.32 > box.height*540-4) throw new Error('Texto não cabe sem perder legibilidade: '+text+' — amplie o slot.');
   return {text:lines.join('\n'),size:pts,lines:lines.length};
 };
 const slides=outline.map((s,index)=>{
@@ -117,7 +113,7 @@ const slides=outline.map((s,index)=>{
     const fitted=fitText(String(value),box,opts.size??17,fontRole,font);
     audit.text_fits.push({slide:index,id,size:fitted.size,lines:fitted.lines});
     elements.push({id,type:'text',frame:box,style:style(opts.z??10),text:fitted.text,font_role:fontRole,font_face:font,
-      font_size:fitted.size,color:hex(opts.color??ink),bold:opts.bold??(fontRole==='display'&&F.condensed),italic:opts.italic??false,
+      font_size:fitted.size,color:hex(opts.color??ink),bold:(opts.bold??(fontRole==='display'&&F.condensed))&&(typographyFont(font)?.weights.includes(700)??true),italic:opts.italic??false,
       align:opts.align??'left',valign:'top',margin:0,
       ...(opts.fill?{fill_color:hex(opts.fill),fill_transparency:0}:{})});
   };
@@ -243,7 +239,7 @@ const slides=outline.map((s,index)=>{
       // Preserve a consultation/group/architectural scene rather than crop away its subjects.
       const photoW=Math.min(0.43,0.39*sourceRatio/1.777),photoH=photoW*1.777/sourceRatio;
       photo('landscape-photo',0,frame(0.515+(0.43-photoW)/2,0.14,photoW,photoH),{shadow:F.grid==='portfolio'||F.grid==='campaign'});
-      text('landscape-caption',medical?'Fotografia ilustrativa; não demonstra resultado clínico.':s.purpose,frame(0.515,0.565,0.43,0.05),{role:'caption',size:11,font:F.accentFont,italic:F.accentFont==='DM Serif Display'});
+      text('landscape-caption',medical?'Fotografia ilustrativa; não demonstra resultado clínico.':s.image_caption||'Imagem ilustrativa.',frame(0.515,0.565,0.43,0.05),{role:'caption',size:11,font:F.accentFont,italic:F.accentFont==='DM Serif Display'});
       points.forEach((p,i)=>{
         const x=0.055+(i%2)*0.465,y=0.65+Math.floor(i/2)*0.125;
         rule('landscape-point-rule-'+i,x,y,0.425);

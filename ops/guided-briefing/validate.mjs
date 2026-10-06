@@ -7,6 +7,7 @@ import {createRequire} from 'node:module';
 import {chromium} from 'playwright-core';
 import AxeBuilder from '@axe-core/playwright';
 import {applyPalette,paletteText} from '../../shared/palette.mjs';
+import {resolveColorHierarchy} from '../../shared/color-hierarchy.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(here,'../..'),out=path.join(here,'artifacts');
 fs.mkdirSync(out,{recursive:true});
@@ -131,7 +132,8 @@ try{
    const rgb=hex=>'rgb('+[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')';
    assert.equal(style.background,rgb(palette.background));assert.equal(style.color,rgb(paletteText(palette.background,palette)));
    const panels=await preview.locator('.palette-preview-panels>div').evaluateAll(nodes=>nodes.map(e=>({fill:e.style.background,color:e.style.color})));
-   assert.deepEqual(panels,[palette.primary,palette.secondary,applyPalette({},palette).dark].map(fill=>({fill:rgb(fill),color:rgb(paletteText(fill,palette))})));
+   const hierarchy=resolveColorHierarchy(palette);
+   assert.deepEqual(panels,[hierarchy.primary_panels?palette.primary:palette.background,hierarchy.support_panels?palette.secondary:palette.background,applyPalette({},palette).dark].map(fill=>({fill:rgb(fill),color:rgb(paletteText(fill,palette))})));
    await screenshot(page,'palette-'+index);checks+=3;
   }
   assert.ok((await page.locator('.palette-feedback').innerText()).includes('preto ou branco'));
