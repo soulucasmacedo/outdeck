@@ -19,7 +19,8 @@
       },
       "license": "SIL Open Font License 1.1",
       "license_file": "OFL-Anton.txt",
-      "source": "https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/anton"
+      "source": "https://github.com/google/fonts/tree/main/ofl/anton",
+      "provenance": "Font files preserved from the imported release; sha256 records these local files."
     },
     {
       "id": "barlow-condensed",
@@ -42,7 +43,8 @@
       },
       "license": "SIL Open Font License 1.1",
       "license_file": "OFL-BarlowCondensed.txt",
-      "source": "https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/barlowcondensed"
+      "source": "https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/barlowcondensed",
+      "download_revision": "7085eb89a950e85db5b166b7a58d414544b4140c"
     },
     {
       "id": "dm-serif-display",
@@ -62,7 +64,8 @@
       },
       "license": "SIL Open Font License 1.1",
       "license_file": "OFL-DMSerifDisplay.txt",
-      "source": "https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/dmserifdisplay"
+      "source": "https://github.com/google/fonts/tree/main/ofl/dmserifdisplay",
+      "provenance": "Font files preserved from the imported release; sha256 records these local files."
     },
     {
       "id": "poppins",
@@ -86,7 +89,8 @@
       },
       "license": "SIL Open Font License 1.1",
       "license_file": "OFL-Poppins.txt",
-      "source": "https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/poppins"
+      "source": "https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/poppins",
+      "download_revision": "7085eb89a950e85db5b166b7a58d414544b4140c"
     },
     {
       "id": "montserrat",
@@ -110,7 +114,8 @@
       },
       "license": "SIL Open Font License 1.1",
       "license_file": "OFL-Montserrat.txt",
-      "source": "https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/montserrat"
+      "source": "https://github.com/google/fonts/tree/main/ofl/montserrat",
+      "provenance": "Font files preserved from the imported release; sha256 records these local files."
     },
     {
       "id": "manrope",
@@ -134,7 +139,8 @@
       },
       "license": "SIL Open Font License 1.1",
       "license_file": "OFL-Manrope.txt",
-      "source": "https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/manrope"
+      "source": "https://github.com/google/fonts/tree/main/ofl/manrope",
+      "provenance": "Font files preserved from the imported release; sha256 records these local files."
     }
   ]
 }
