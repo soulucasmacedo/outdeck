@@ -21,7 +21,7 @@ export interface NormalizedTheme {
   isDark: boolean;
 }
 
-const GOOGLE_FONT_FAMILIES = new Set(['Anton', 'DM Serif Display', 'Manrope', 'Poppins', 'Montserrat', 'Barlow Condensed']);
+const GOOGLE_FONT_FAMILIES = new Set<string>((require('../../assets/fonts/catalog.json').families as {family:string}[]).map(font => font.family));
 const palettes: Record<VisualStyle, Omit<NormalizedTheme, 'fontDisplay' | 'fontHeader' | 'fontBody' | 'aspectRatio' | 'visualStyle' | 'width' | 'height'>> = {
   editorial_minimal: {
     primaryColor: '3A2726',

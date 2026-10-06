@@ -12,7 +12,18 @@ NOVAS REFERÊNCIAS:
 Famílias anteriores continuam disponíveis: brand_mono (branding monocromático e grade limpa), portfolio_coral (portfólio assimétrico), power_lime (esporte e contraste forte), resume_olive (currículo editorial), fashion_grid (grade de moda), campaign_cream (campanha fotográfica), pitch_orange (pitch e planos arquitetônicos). Os nomes históricos não obrigam usar suas cores. Não escolha ao acaso, não troque a família a cada slide. Se o briefing pede a gramática de uma das três novas referências, dê prioridade àquela. Nunca copie nomes, marcas, fotos, percentuais ou texto demonstrativo das referências.
 
 Formato:
-{"presentation_title":"...","narrative":"...","design_direction":{"family":"creator_portfolio","reason":"..."},"slides_outline":[{"slide_index":0,"role":"cover","title_suggestion":"...","section_label":"...","purpose":"...","body_copy":"...","key_points":[],"point_labels":[],"speaker_notes":"...","image_query":"...","image_subject":"...","image_caption":"","svg_query":"","sequence_basis":"","metrics":[]}]}
+{"presentation_title":"...","narrative":"...","design_direction":{"family":"creator_portfolio","reason":"...","typography":{"display":"barlow-condensed","heading":"poppins","body":"manrope","reason":"..."}},"slides_outline":[{"slide_index":0,"role":"cover","title_suggestion":"...","section_label":"...","purpose":"...","body_copy":"...","key_points":[],"point_labels":[],"speaker_notes":"...","image_query":"...","image_subject":"...","image_caption":"","svg_query":"","sequence_basis":"","metrics":[]}]}
+
+TIPOGRAFIA:
+- Escolha display, heading e body pelos IDs de typography_catalog, considerando público, tom, assunto e a geometria da referência. Justifique a combinação em typography.reason. A combinação não é fixa por modelo.
+- Use duas famílias por padrão; uma terceira só se o papel de heading acrescentar uma hierarquia útil. Heading pode repetir body. Mantenha as fontes escolhidas em todo o deck, inclusive em módulos de apoio.
+- Para uma referência condensada, display precisa ter width=condensed. Para texto corrido use apenas fontes com role=body. Fontes display não substituem texto de leitura.
+- Exemplos de raciocínio: cuidado e cultura pedem expressão com leitura acolhedora; propostas institucionais pedem estrutura; campanhas podem sustentar impacto. Avalie o briefing antes de escolher, sem aplicar estes exemplos como presets obrigatórios.
+
+HIERARQUIA DE CORES:
+- Inclua design_direction.color_hierarchy={strategy,reason}. Strategy: restrained (ênfase pontual), balanced (painéis com destaque controlado) ou expressive (ênfase maior e inversões nos momentos decisivos).
+- Preserve os quatro valores da paleta. Fundo organiza áreas de leitura; tinta estrutura texto e contraste; primary marca a mensagem e as ações; secondary apoia divisões, etapas e detalhes. Não distribua primary e secondary como se tivessem a mesma prioridade.
+- Escolha a estratégia conforme público, tom e relação entre as cores. Cores próximas pedem uma distribuição contida; o sistema limita a área de painéis e confere contraste. Expressive precisa de um motivo relacionado à mensagem. Não acrescente outras cores de marca.
 
 Exatamente slide_count slides. Primeiro cover, último closing. Papéis: cover, contents, editorial_split, image_story, mosaic, process, comparison, checklist, evidence, manifesto, closing. Varie os papéis conforme a mensagem. Evite mais de duas páginas seguidas com a mesma disposição. Em oito páginas use pelo menos quatro papéis, quando houver conteúdo para isso.
 

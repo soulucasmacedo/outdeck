@@ -45,7 +45,7 @@ const selectMedia=(s,count=1)=>{
 };
 const frame=(x,y,width,height)=>({x,y,width,height});
 const fit=(value,box,start,role,font)=>{
-  const factor=/Anton|Barlow Condensed/.test(font)?0.48:0.56;
+  const factor=typographyWidthFactor(font);
   const weight=t=>[...t].reduce((n,c)=>n+('MW@%'.includes(c)?1.4:'il.,:!\'|'.includes(c)?0.4:c===' '?0.52:1),0);
   const wrap=size=>{const cap=(box.width*960-6)/(size*factor),lines=[];for(const paragraph of String(value).split('\n')){let line='';for(const word of paragraph.split(/\s+/).filter(Boolean)){if(weight(word)>cap) return null;if(line&&weight(line+' '+word)>cap){lines.push(line);line=word;}else line=line?line+' '+word:word;}if(line)lines.push(line);}return lines;};
   const minimum=role==='display'?27:role==='caption'?10.5:14;
@@ -63,7 +63,7 @@ const slides=outline.map((s,index)=>{
   const ink=paletteText(bg,P),onPaper=paletteText(P.background,P),onAccent=paletteText(P.primary,P),onDark=paletteText(F.dark,P);
   const elements=[],txt=(id,value,box,options={})=>{
     if(!clean(value))return;
-    const fontRole=options.role??'body',font=fontRole==='display'?F.display:F.body;
+    const fontRole=options.role??'body',font=fontRole==='display'?F.display:fontRole==='heading'?(F.header??F.body):F.body;
     const fitted=fit(value,box,options.size??17,fontRole,font);
     elements.push({id,type:'text',text:fitted.text,frame:box,font_face:font,font_role:fontRole,font_size:fitted.size,color:options.color??ink,bold:options.bold??fontRole==='display',align:options.align??'left',valign:'top',margin:0,style:{z_index:options.z??10,opacity:1,rotation:0}});
     audit.text_fits.push({slide:index,id,size:fitted.size,lines:fitted.lines});

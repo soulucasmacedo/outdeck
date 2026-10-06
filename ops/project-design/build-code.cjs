@@ -1,0 +1,24 @@
+// Code-node package only: never exports HTTP nodes, credentials or workflow state.
+const fs=require('node:fs'),path=require('node:path');
+const root=path.resolve(__dirname,'../..'),ref=path.join(root,'ops/reference-v5');
+const read=file=>fs.readFileSync(path.join(ref,file),'utf8');
+const shared=file=>fs.readFileSync(path.join(root,'shared',file),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
+const palette=shared('palette.mjs'),typography=shared('typography.mjs'),colors=shared('color-hierarchy.mjs'),dependencies=palette+'\n'+typography+'\n'+colors;
+const families=JSON.parse(read('families.json'));
+const contract=`const brief=$('Normalizar Briefing').first(0,0).json;
+const fields=['slide_count','presentation_title','prompt','source_material','language','design_family','style_selection','objective','audience','key_message','call_to_action','visual_direction','brand_palette','tone'];
+const catalog=Object.fromEntries(Object.entries(brief.available_families).map(([id,f])=>[id,{name:f.name,grid:f.grid,condensed:f.condensed}]));
+return [{json:{system_prompt:${JSON.stringify(read('copy-prompt.md'))},user_brief:{...Object.fromEntries(fields.map(k=>[k,brief[k]])),available_families:catalog,typography_catalog:typographyCatalog,attached_assets:brief.assets.map(a=>({asset_id:a.asset_id,label:a.label,alt_text:a.alt_text,source:a.source}))}}}];`;
+const compositor=dependencies+`\nif(!['brutal_editorial','creator_portfolio','rounded_brand'].includes($('Resolver direção visual').first(0,0).json.design_family)){return (()=>{\n${read('legacy-composer-adapted.js')}\n})();}\n`+read('composer.js');
+const nodes={
+  'Normalizar Briefing':palette+'\n'+read('normalizer.js').replace('__FAMILIES__',JSON.stringify(families)),
+  'Preparar contrato de copy':typography+'\n'+contract,
+  'Resolver direção visual':dependencies+'\n'+read('resolve-direction.js'),
+  'Compor slides - Regras editoriais OutDeck':compositor,
+  'Refinar canvas - Contraste e integridade':palette+'\n'+colors+'\n'+read('canvas-refiner.js'),
+  'Conferir canvas final':palette+'\n'+colors+'\n'+read('canvas-refiner.js'),
+};
+for(const [name,code]of Object.entries(nodes))new Function('$input','$items','$',code);
+const output=process.argv[2];
+if(output)fs.writeFileSync(output,JSON.stringify({workflow_id:'outdeckrefv5a1005',code_nodes:nodes},null,2));
+console.log(JSON.stringify({code_nodes:Object.keys(nodes),syntax:'valid',http_credentials_and_recovery:'not_in_package'}));
