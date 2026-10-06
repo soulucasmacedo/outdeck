@@ -25,4 +25,8 @@ Depende dos PRs de tipografia e de paleta. A base deste PR é `feat/palette-hier
 
 ## Evidências
 
-O prompt atual exige uma única família para todos os slides, e o compositor despacha pelo modelo do deck inteiro. Implementação e verificações serão adicionadas após a abertura deste terceiro PR.
+O prompt anterior exigia uma única família para todos os slides.
+
+Implementado após abrir os três PRs: catálogo de compatibilidade, justificativa obrigatória para o complemento, decisão por papel ou índice, limite de participação, preservação de abertura/fechamento e dispatcher por módulo. Os dois motores compartilham fontes, paleta e orçamento de fotos. Escolhas incompatíveis retornam à identidade principal com registro no manifesto.
+
+O pacote dos seis nós passou pela compilação de sintaxe e o processador compilou com o catálogo atualizado. Foi incluído um preparador de patch que exige export atualizado com recuperação do Workers AI, guarda o resultado em pasta privada e confere a preservação dos demais nós e conexões. Este PR não foi publicado na VPS; a renderização final ainda precisa ser avaliada antes de sair do rascunho.
