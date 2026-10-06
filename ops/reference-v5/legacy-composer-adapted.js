@@ -30,7 +30,7 @@ searches.forEach((r,i)=>{
 const usedPhotos = new Set();
 const usedOnSlide = new Map();
 const uploads = (brief.assets ?? []).filter(a=>a.storage_key);
-const audit = {engine:'outdeck-reference-studio-v5',family:brief.design_family,layouts:[],photos:[],rejected_photos:[],warnings:[],text_fits:[]};
+const audit = {engine:'outdeck-reference-studio-v5',family:brief.design_family,direction:brief.design_direction,layouts:[],photos:[],rejected_photos:[],warnings:[],text_fits:[]};
 const allowPhoto = p => {
   const alt = tokens(p.alt ?? p.alt_text).join(' ');
   if (medical && /make.?up|cosmetic|tattoo|eyeliner|mascara|lipstick|beauty treatment|maquiagem|cosmetico|cilios para realce|sombra verde|cirurgi|surgery|surgical|surgeon|operacao|operating|blood|sangue|instrumento|dental|dentista/i.test(alt)) return false;
@@ -74,8 +74,7 @@ const frame = (x,y,width,height)=>({x,y,width,height});
 const style = (z=5)=>({z_index:z,rotation:0,opacity:1});
 // Conservative text fitting: wrap complete words, reduce size before rendering; never slice a sentence.
 const fitText = (text,box,size,role,font) => {
-  const condensed = /Anton|Barlow Condensed/.test(font);
-  const factor = role==='display' ? (condensed?0.47:0.64) : 0.55;
+  const factor = typographyWidthFactor(font);
   const weight = s=>[...s].reduce((n,c)=>n+("MW@%".includes(c)?1.4:"il.,:!'|".includes(c)?0.4:c===' '?0.52:1),0);
   const wrap = pts => {
     const cap=(box.width*(brief.theme_config.aspect_ratio==='4:3'?720:960)-6)/(pts*factor);
@@ -114,7 +113,7 @@ const slides=outline.map((s,index)=>{
   const text=(id,value,box,opts={})=>{
     if(!clean(value)) return;
     const fontRole=opts.role??'body';
-    const font=opts.font??(fontRole==='display'?F.display:F.body);
+    const font=opts.font??(fontRole==='display'?F.display:fontRole==='heading'?(F.header??F.body):F.body);
     const fitted=fitText(String(value),box,opts.size??17,fontRole,font);
     audit.text_fits.push({slide:index,id,size:fitted.size,lines:fitted.lines});
     elements.push({id,type:'text',frame:box,style:style(opts.z??10),text:fitted.text,font_role:fontRole,font_face:font,
