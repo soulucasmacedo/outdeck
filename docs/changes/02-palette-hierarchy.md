@@ -25,4 +25,8 @@ Depende do PR de tipografia (`feat/project-typography`). O PR será revisado sob
 
 ## Evidências
 
-A implementação existente confere contraste, mas as famílias distribuem cores por posições fixas e algumas não utilizam a cor de apoio. Implementação e verificações serão adicionadas depois da abertura dos três PRs.
+A implementação anterior confere contraste, mas distribui cores por posições fixas.
+
+Implementado após abrir os três PRs: papéis semânticos, estratégia escolhida pelo agente com normalização pelo contraste e pela relação de matizes, limites diferentes para painéis principais e secundários, restrição de inversões a papéis adequados e prévia compartilhada no frontend. Os limites são um orçamento conservador de área dos painéis; não representam a porcentagem exata dos pixels finais.
+
+Os nós de código compilam e o build do frontend foi concluído. Não houve publicação na VPS nem renderização de decks novos neste PR.

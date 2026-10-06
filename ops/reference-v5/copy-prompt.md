@@ -20,6 +20,11 @@ TIPOGRAFIA:
 - Para uma referência condensada, display precisa ter width=condensed. Para texto corrido use apenas fontes com role=body. Fontes display não substituem texto de leitura.
 - Exemplos de raciocínio: cuidado e cultura pedem expressão com leitura acolhedora; propostas institucionais pedem estrutura; campanhas podem sustentar impacto. Avalie o briefing antes de escolher, sem aplicar estes exemplos como presets obrigatórios.
 
+HIERARQUIA DE CORES:
+- Inclua design_direction.color_hierarchy={strategy,reason}. Strategy: restrained (ênfase pontual), balanced (painéis com destaque controlado) ou expressive (ênfase maior e inversões nos momentos decisivos).
+- Preserve os quatro valores da paleta. Fundo organiza áreas de leitura; tinta estrutura texto e contraste; primary marca a mensagem e as ações; secondary apoia divisões, etapas e detalhes. Não distribua primary e secondary como se tivessem a mesma prioridade.
+- Escolha a estratégia conforme público, tom e relação entre as cores. Cores próximas pedem uma distribuição contida; o sistema limita a área de painéis e confere contraste. Expressive precisa de um motivo relacionado à mensagem. Não acrescente outras cores de marca.
+
 Exatamente slide_count slides. Primeiro cover, último closing. Papéis: cover, contents, editorial_split, image_story, mosaic, process, comparison, checklist, evidence, manifesto, closing. Varie os papéis conforme a mensagem. Evite mais de duas páginas seguidas com a mesma disposição. Em oito páginas use pelo menos quatro papéis, quando houver conteúdo para isso.
 
 COPY:
