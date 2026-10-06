@@ -66,7 +66,7 @@ cp .env.example .env
 ```env
 PORT=3000
 HOST=0.0.0.0
-DATABASE_URL=postgresql://pptx_studio:pptx_studio_secret_2026@localhost:5432/pptx_studio
+DATABASE_URL=postgresql://pptx_studio:change-me@localhost:5432/pptx_studio
 N8N_WEBHOOK_URL=http://localhost:5678/webhook/pptx-generate
 NODE_ENV=development
 ```
