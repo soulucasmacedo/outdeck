@@ -25,4 +25,8 @@ Base: `main`. A importação inicial é preservada como referência. Alteraçõe
 
 ## Evidências
 
-Leitura inicial: seis fontes Google instaladas no processador; pares fixos nas dez famílias e Manrope presente no texto de todas. A implementação e suas verificações serão adicionadas depois da abertura dos três PRs.
+Leitura inicial: seis fontes Google instaladas no processador; pares fixos nas dez famílias e Manrope presente no texto de todas.
+
+Implementado após abrir os três PRs: catálogo contextual compartilhado, escolha independente de display/heading/body, fallback por briefing, persistência no manifesto e adaptação dos dois compositores. O catálogo do processador contém arquivos estáticos, licenças e checksums; Poppins e Barlow Condensed foram incluídas no build, que confere as seis famílias.
+
+O pacote `ops/project-design/build-code.cjs` compila apenas os nós de código afetados, preservando configurações de HTTP e retentativas. A compilação de sintaxe foi executada; renderização final e publicação na VPS ainda não foram executadas neste PR.

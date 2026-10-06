@@ -51,7 +51,10 @@ COPY assets/fonts/*.txt /usr/local/share/fonts/truetype/outdeck/
 RUN rm -f /usr/local/share/fonts/truetype/outdeck/Manrope-Variable.ttf /usr/local/share/fonts/truetype/outdeck/Montserrat-Variable.ttf && chmod -R a+rX /app/assets /usr/local/share/fonts/truetype/outdeck && fc-cache -f /usr/local/share/fonts/truetype/outdeck \
     && fc-match 'Anton' | grep -q 'Anton' \
     && fc-match 'DM Serif Display' | grep -q 'DM Serif Display' \
-    && fc-match 'Manrope' | grep -q 'Manrope'
+    && fc-match 'Manrope' | grep -q 'Manrope' \
+    && fc-match 'Poppins' | grep -q 'Poppins' \
+    && fc-match 'Montserrat' | grep -q 'Montserrat' \
+    && fc-match 'Barlow Condensed' | grep -q 'Barlow Condensed'
 
 # Create dedicated non-root user and prepare /data volume permissions
 RUN groupadd --gid 1001 processor \
