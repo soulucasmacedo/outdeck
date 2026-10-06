@@ -1,0 +1,5 @@
+{
+  "brutal_editorial": {"name":"08 · Editorial tipográfico","display":"Anton","body":"Manrope","accentFont":"Manrope","paper":"FFF2CC","ink":"181816","accent":"D3342A","dark":"181816","condensed":true,"uppercase":true,"grid":"brutal","texture":false,"radius":0},
+  "creator_portfolio": {"name":"09 · Portfólio de criador","display":"Barlow Condensed","body":"Manrope","accentFont":"DM Serif Display","paper":"EDDAA5","ink":"20232D","accent":"5E688D","dark":"5E688D","condensed":true,"uppercase":true,"grid":"creator","texture":false,"radius":0.08},
+  "rounded_brand": {"name":"10 · Marca em blocos arredondados","display":"Anton","body":"Manrope","accentFont":"Manrope","paper":"FFF1AE","ink":"26231F","accent":"D4B74D","dark":"26231F","condensed":true,"uppercase":true,"grid":"bento","texture":false,"radius":0.20}
+}

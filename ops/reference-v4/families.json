@@ -1,0 +1,9 @@
+{
+  "brand_mono": {"name":"01 · Branding monocromático","display":"Poppins","body":"Manrope","accentFont":"Poppins","paper":"F5F5F2","ink":"252525","accent":"646464","dark":"262626","condensed":false,"uppercase":true,"grid":"brand","texture":false,"radius":0},
+  "portfolio_coral": {"name":"02 · Portfólio coral","display":"Montserrat","body":"Manrope","accentFont":"Montserrat","paper":"FAF9F7","ink":"27262A","accent":"EF4A46","dark":"27262A","condensed":false,"uppercase":true,"grid":"portfolio","texture":false,"radius":0.035},
+  "power_lime": {"name":"03 · Power fitness","display":"Barlow Condensed","body":"Manrope","accentFont":"Barlow Condensed","paper":"080A08","ink":"F5F7EE","accent":"C5F41A","dark":"080A08","condensed":true,"uppercase":true,"grid":"power","texture":false,"radius":0.025},
+  "resume_olive": {"name":"04 · Currículo editorial","display":"Barlow Condensed","body":"Manrope","accentFont":"Barlow Condensed","paper":"F1F0E5","ink":"20211D","accent":"8A8D56","dark":"242520","condensed":true,"uppercase":true,"grid":"resume","texture":true,"radius":0},
+  "fashion_grid": {"name":"05 · Moda e grade editorial","display":"Montserrat","body":"Manrope","accentFont":"DM Serif Display","paper":"F8F4EA","ink":"282721","accent":"6C6558","dark":"292923","condensed":false,"uppercase":true,"grid":"fashion","texture":true,"radius":0},
+  "campaign_cream": {"name":"06 · Campanha fotográfica","display":"Barlow Condensed","body":"Manrope","accentFont":"DM Serif Display","paper":"F6EFE4","ink":"28221E","accent":"542A35","dark":"382824","condensed":true,"uppercase":true,"grid":"campaign","texture":true,"radius":0.02},
+  "pitch_orange": {"name":"07 · Pitch arquitetônico","display":"Montserrat","body":"Manrope","accentFont":"Montserrat","paper":"F9F7F5","ink":"252627","accent":"E9531C","dark":"28292A","condensed":false,"uppercase":true,"grid":"pitch","texture":false,"radius":0}
+}

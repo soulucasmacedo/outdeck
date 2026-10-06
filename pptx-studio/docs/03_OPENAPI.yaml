@@ -1,0 +1,938 @@
+openapi: 3.1.0
+info:
+  title: PPTX Studio API
+  version: 1.0.0
+  description: >
+    API interna do PPTX Studio para gerenciamento de projetos, apresentações,
+    orquestração assíncrona de jobs via n8n e renderização de decks via pptx-processor.
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Ambiente de Desenvolvimento Local (Docker Compose)
+  - url: https://pptx-studio.internal.empresa.com/api/v1
+    description: Servidor VPS de Produção / Staging
+
+tags:
+  - name: Auth
+    description: Autenticação e sessão de usuários internos
+  - name: Projects
+    description: Gerenciamento de projetos organizacionais
+  - name: Presentations
+    description: Configuração e metadados de apresentações
+  - name: Slide Specs
+    description: Estrutura, layouts e conteúdo dos slides
+  - name: Jobs
+    description: Ciclo de vida e monitoramento em tempo real de geração de decks
+  - name: Revisions
+    description: Versionamento imutável e rollback de apresentações
+  - name: Assets
+    description: Upload e catálogo de logos, ícones e imagens
+  - name: Files
+    description: Download seguro de arquivos gerados (.pptx, .pdf, previews)
+  - name: Health
+    description: Verificações de liveness e readiness do sistema
+  - name: Internal Callbacks
+    description: Webhooks autenticados de n8n e pptx-processor
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness Probe
+      description: Verifica se o processo está vivo e respondendo a requisições
+      operationId: checkHealth
+      responses:
+        '200':
+          description: Processo operacional
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: "ok" }
+                  uptime_seconds: { type: integer, example: 3600 }
+                  timestamp: { type: string, format: date-time }
+
+  /ready:
+    get:
+      tags: [Health]
+      summary: Readiness Probe
+      description: Verifica permissões de storage /data e binários do sistema
+      operationId: checkReady
+      responses:
+        '200':
+          description: Sistema pronto para aceitar requisições de renderização
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: "ready" }
+                  checks:
+                    type: object
+                    properties:
+                      storage_writable: { type: boolean }
+                      soffice_available: { type: boolean }
+                      pdftoppm_available: { type: boolean }
+        '503':
+          description: Sistema não está pronto (ex. sem permissão de escrita em disco)
+
+  /auth/login:
+    post:
+      tags: [Auth]
+
+      summary: Login de usuário
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Autenticado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Dados do usuário autenticado
+      operationId: getCurrentUser
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Usuário recuperado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /projects:
+    get:
+      tags: [Projects]
+      summary: Listar projetos do usuário/organização
+      operationId: listProjects
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lista paginada de projetos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Project'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+    post:
+      tags: [Projects]
+      summary: Criar novo projeto
+      operationId: createProject
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+      responses:
+        '201':
+          description: Projeto criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+
+  /projects/{projectId}:
+    get:
+      tags: [Projects]
+      summary: Obter detalhes do projeto
+      operationId: getProject
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /projects/{projectId}/presentations:
+    get:
+      tags: [Presentations]
+      summary: Listar apresentações de um projeto
+      operationId: listProjectPresentations
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Presentation'
+    post:
+      tags: [Presentations]
+      summary: Criar nova apresentação no projeto
+      operationId: createPresentation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePresentationRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Presentation'
+
+  /presentations/{presentationId}:
+    get:
+      tags: [Presentations]
+      summary: Obter apresentação por ID
+      operationId: getPresentation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: presentationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Presentation'
+    patch:
+      tags: [Presentations]
+      summary: Atualizar configurações de apresentação
+      operationId: updatePresentation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: presentationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePresentationRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Presentation'
+
+  /presentations/{presentationId}/generate:
+    post:
+      tags: [Jobs]
+      summary: Disparar job assíncrono de geração de apresentação
+      operationId: triggerPresentationGeneration
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: presentationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateJobRequest'
+      responses:
+        '202':
+          description: Job enfileirado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '409':
+          description: Já existe um job em andamento para esta apresentação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /presentations/{presentationId}/slides:
+    get:
+      tags: [Slide Specs]
+      summary: Obter especificação atual dos slides
+      operationId: getSlideSpecs
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: presentationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SlideSpec'
+    put:
+      tags: [Slide Specs]
+      summary: Atualizar manualmente os slides e criar nova revisão
+      operationId: updateSlideSpecs
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: presentationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSlideSpecsRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Revision'
+
+  /presentations/{presentationId}/revisions:
+    get:
+      tags: [Revisions]
+      summary: Listar histórico de revisões da apresentação
+      operationId: listRevisions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: presentationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Revision'
+
+  /presentations/{presentationId}/revisions/{revisionId}/rollback:
+    post:
+      tags: [Revisions]
+      summary: Restaurar apresentação para uma revisão anterior
+      operationId: rollbackRevision
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: presentationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: revisionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Presentation'
+
+  /jobs/{jobId}:
+    get:
+      tags: [Jobs]
+      summary: Obter status e progresso do job
+      operationId: getJob
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+
+  /jobs/{jobId}/cancel:
+    post:
+      tags: [Jobs]
+      summary: Cancelar job em andamento
+      operationId: cancelJob
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+
+  /jobs/{jobId}/events:
+    get:
+      tags: [Jobs]
+      summary: Obter histórico de eventos do job
+      operationId: getJobEvents
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/JobEvent'
+
+  /jobs/{jobId}/events/stream:
+    get:
+      tags: [Jobs]
+      summary: Stream Server-Sent Events (SSE) do progresso do job
+      operationId: streamJobEvents
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Fluxo contínuo SSE de eventos do job
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: |
+                  event: job_progress
+                  data: {"job_id":"550e8400-e29b-41d4-a716-446655440000","status":"EXPANDING_SLIDES","progress":50,"step":"Generating slide 3/10"}
+
+  /projects/{projectId}/assets:
+    post:
+      tags: [Assets]
+      summary: Upload de asset (logo, imagem, ícone)
+      operationId: uploadAsset
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                asset_type:
+                  type: string
+                  enum: [logo, image, icon, background, template_base]
+                metadata:
+                  type: string
+                  description: JSON com dimensões ou tags
+              required: [file, asset_type]
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+
+  /files/{fileId}/download:
+    get:
+      tags: [Files]
+      summary: Download de arquivo gerado (.pptx, thumbnail, pdf)
+      operationId: downloadFile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Binário do arquivo
+          content:
+            application/vnd.openxmlformats-officedocument.presentationml.presentation:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+
+  /internal/n8n/callbacks:
+    post:
+      tags: [Internal Callbacks]
+      summary: Callback de progresso/conclusão do workflow n8n
+      operationId: n8nCallback
+      security:
+        - InternalSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/N8nCallbackPayload'
+      responses:
+        '200':
+          description: Evento registrado com sucesso
+
+  /internal/processor/callbacks:
+    post:
+      tags: [Internal Callbacks]
+      summary: Callback de conclusão da renderização do pptx-processor
+      operationId: processorCallback
+      security:
+        - InternalSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProcessorCallbackPayload'
+      responses:
+        '200':
+          description: Renderização registrada com sucesso
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    InternalSignature:
+      type: apiKey
+      in: header
+      name: X-Internal-Signature
+
+  responses:
+    UnauthorizedError:
+      description: Token ausente, expirado ou inválido
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFoundError:
+      description: Recurso não encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        name: { type: string }
+        role: { type: string, enum: [admin, member, viewer] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      required: [id, email, name, role, created_at, updated_at]
+
+    Project:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        settings: { type: object }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      required: [id, user_id, name, created_at, updated_at]
+
+    Presentation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        current_revision_id: { type: string, format: uuid, nullable: true }
+        active_job_id: { type: string, format: uuid, nullable: true, description: "ID do job ativo em execução, ou null se ocioso" }
+        title: { type: string }
+        theme_config:
+          $ref: '#/components/schemas/ThemeConfig'
+        status:
+          type: string
+          enum: [draft, generating, ready, failed]
+          description: >
+            Estado de alto nível do produto:
+            - draft: Rascunho inicial sem geração concluída.
+            - generating: Job assíncrono em execução (QUEUED até PERSISTING_RESULTS).
+            - ready: Geração finalizada com sucesso (ou regeneração falhou mas deck anterior segue disponível).
+            - failed: Falha terminal no pipeline de geração ou timeout em apresentação virgem.
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      required: [id, project_id, title, theme_config, status, created_at, updated_at]
+
+    ThemeConfig:
+      type: object
+      properties:
+        primary_color: { type: string, example: "#0F172A" }
+        secondary_color: { type: string, example: "#3B82F6" }
+        accent_color: { type: string, example: "#10B981" }
+        background_color: { type: string, example: "#FFFFFF" }
+        font_header: { type: string, example: "Inter" }
+        font_body: { type: string, example: "Inter" }
+        aspect_ratio: { type: string, enum: ["16:9", "4:3"], default: "16:9" }
+
+    SlideSpec:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        presentation_id: { type: string, format: uuid }
+        revision_id: { type: string, format: uuid }
+        slide_index: { type: integer, minimum: 0 }
+        layout_type:
+          type: string
+          enum: [title_slide, bullet_points, two_columns, stat_highlight, quote, table_grid, closing_slide]
+        title: { type: string }
+        subtitle: { type: string, nullable: true }
+        structured_content:
+          type: object
+          description: Conteúdo livre tipado conforme layout_type (bullets, cards, colunas, tabelas)
+        speaker_notes: { type: string, nullable: true }
+        asset_mappings:
+          type: array
+          items:
+            type: object
+            properties:
+              placeholder_id: { type: string }
+              asset_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+      required: [id, presentation_id, revision_id, slide_index, layout_type, title, structured_content]
+
+    Job:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        presentation_id: { type: string, format: uuid }
+        revision_id: { type: string, format: uuid, nullable: true }
+        job_type: { type: string, enum: [generate_full_deck, expand_outline, rerender_pptx] }
+        status:
+          type: string
+          enum: [QUEUED, DISPATCHED, GENERATING_OUTLINE, EXPANDING_SLIDES, WAITING_FOR_ASSETS, RENDERING_PPTX, GENERATING_PREVIEWS, PERSISTING_RESULTS, COMPLETED, RETRYING, FAILED, CANCELLED, TIMED_OUT]
+        progress_percentage: { type: integer, minimum: 0, maximum: 100 }
+        current_step: { type: string }
+        error_code: { type: string, nullable: true }
+        error_message: { type: string, nullable: true }
+        retry_count: { type: integer, default: 0 }
+        max_retries: { type: integer, default: 3 }
+        started_at: { type: string, format: date-time, nullable: true }
+        completed_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      required: [id, presentation_id, job_type, status, progress_percentage, current_step, retry_count, max_retries, created_at, updated_at]
+
+    JobEvent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        job_id: { type: string, format: uuid }
+        event_type: { type: string }
+        status: { type: string }
+        step_name: { type: string }
+        message: { type: string }
+        payload: { type: object, nullable: true }
+        created_at: { type: string, format: date-time }
+      required: [id, job_id, event_type, status, step_name, message, created_at]
+
+    Revision:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        presentation_id: { type: string, format: uuid }
+        revision_number: { type: integer }
+        change_summary: { type: string }
+        created_by: { type: string, format: uuid }
+        snapshot_spec: { type: object }
+        created_at: { type: string, format: date-time }
+      required: [id, presentation_id, revision_number, change_summary, created_by, snapshot_spec, created_at]
+
+    Asset:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        filename: { type: string }
+        file_type: { type: string }
+        mime_type: { type: string }
+        file_size_bytes: { type: integer }
+        storage_path: { type: string }
+        checksum_sha256: { type: string }
+        metadata: { type: object }
+        created_at: { type: string, format: date-time }
+      required: [id, project_id, user_id, filename, file_type, mime_type, file_size_bytes, storage_path, checksum_sha256, created_at]
+
+    GeneratedFile:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        presentation_id: { type: string, format: uuid }
+        revision_id: { type: string, format: uuid }
+        job_id: { type: string, format: uuid }
+        file_type: { type: string, enum: [pptx, pdf, slide_thumbnail, full_preview_zip] }
+        slide_index: { type: integer, nullable: true }
+        file_size_bytes: { type: integer }
+        storage_path: { type: string }
+        checksum_sha256: { type: string }
+        download_url: { type: string }
+        created_at: { type: string, format: date-time }
+      required: [id, presentation_id, revision_id, job_id, file_type, file_size_bytes, storage_path, checksum_sha256, download_url, created_at]
+
+    GenerateJobRequest:
+      type: object
+      properties:
+        prompt: { type: string, minLength: 5 }
+        source_text: { type: string, nullable: true }
+        slide_count_target: { type: integer, minimum: 3, maximum: 30, default: 10 }
+        tone: { type: string, enum: [executive, technical, sales, inspirational, educational], default: executive }
+        language: { type: string, default: "pt-BR" }
+        target_audience: { type: string }
+        include_closing_slide: { type: boolean, default: true }
+      required: [prompt]
+
+    UpdateSlideSpecsRequest:
+      type: object
+      properties:
+        change_summary: { type: string, example: "Ajuste manual de textos e remoção do slide 4" }
+        slides:
+          type: array
+          items:
+            $ref: '#/components/schemas/SlideSpecInput'
+      required: [slides]
+
+    SlideSpecInput:
+      type: object
+      properties:
+        slide_index: { type: integer }
+        layout_type: { type: string }
+        title: { type: string }
+        subtitle: { type: string, nullable: true }
+        structured_content: { type: object }
+        speaker_notes: { type: string, nullable: true }
+      required: [slide_index, layout_type, title, structured_content]
+
+    CreateProjectRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 2 }
+        description: { type: string, nullable: true }
+      required: [name]
+
+    CreatePresentationRequest:
+      type: object
+      properties:
+        title: { type: string, minLength: 2 }
+        theme_config:
+          $ref: '#/components/schemas/ThemeConfig'
+      required: [title]
+
+    UpdatePresentationRequest:
+      type: object
+      properties:
+        title: { type: string }
+        theme_config:
+          $ref: '#/components/schemas/ThemeConfig'
+
+    LoginRequest:
+      type: object
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+      required: [email, password]
+
+    AuthTokenResponse:
+      type: object
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        token_type: { type: string, example: "Bearer" }
+        expires_in: { type: integer, example: 3600 }
+        user:
+          $ref: '#/components/schemas/User'
+      required: [access_token, refresh_token, token_type, expires_in, user]
+
+    N8nCallbackPayload:
+      type: object
+      properties:
+        job_id: { type: string, format: uuid }
+        step: { type: string }
+        status: { type: string }
+        progress_percentage: { type: integer }
+        slide_specs:
+          type: array
+          items: { type: object }
+          nullable: true
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+          nullable: true
+      required: [job_id, step, status, progress_percentage]
+
+    ProcessorCallbackPayload:
+      type: object
+      properties:
+        job_id: { type: string, format: uuid }
+        status: { type: string, enum: [SUCCESS, ERROR] }
+        pptx_path: { type: string }
+        file_size_bytes: { type: integer }
+        checksum_sha256: { type: string }
+        thumbnails:
+          type: array
+          items:
+            type: object
+            properties:
+              slide_index: { type: integer }
+              storage_path: { type: string }
+              checksum_sha256: { type: string }
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+          nullable: true
+      required: [job_id, status]
+
+    ErrorResponse:
+      type: object
+      properties:
+        status: { type: integer }
+        code: { type: string, example: "PPTX_RENDER_TIMEOUT" }
+        message: { type: string, example: "Falha na renderização de shapes do slide 3" }
+        details: { type: object, nullable: true }
+        timestamp: { type: string, format: date-time }
+        request_id: { type: string }
+      required: [status, code, message, timestamp, request_id]
+
+    PaginationMeta:
+      type: object
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total_items: { type: integer }
+        total_pages: { type: integer }
+      required: [page, limit, total_items, total_pages]

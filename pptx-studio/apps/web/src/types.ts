@@ -1,0 +1,22 @@
+export type JobStatus = 'QUEUED'|'DISPATCHED'|'GENERATING_OUTLINE'|'EXPANDING_SLIDES'|'WAITING_FOR_ASSETS'|'RENDERING_PPTX'|'GENERATING_PREVIEWS'|'PERSISTING_RESULTS'|'COMPLETED'|'RETRYING'|'FAILED'|'CANCELLED'|'TIMED_OUT';
+export type AssetReference = {asset_id:string;storage_key:string;source:'upload'|'pexels'|'cloudinary';label?:string;alt_text:string;photographer?:string;photographer_url?:string;source_url?:string};
+export type PexelsPhoto = {id:number;width:number;height:number;alt:string;photographer:string;photographer_url:string;pexels_url:string;preview_url:string;image_url:string};
+export type Family = {id:string;name:string;description:string;colors:string[];fonts:string[];condensed:boolean;grid:string};
+export type BrandPalette = {background:string;ink:string;primary:string;secondary:string};
+export type ThemeConfig = {brand_palette?:BrandPalette;style_selection?:'agent'|'explicit';resolved_design_family?:string;design_direction?:{family:string;reason:string;selected_by:string};design_family?:string;preserve_brand_palette?:boolean;background_color?:string;accent_color?:string;[key:string]:unknown};
+export type BriefingAnswers = {
+  presentationType:string;audienceKnowledge:string;deliveryContext:string;duration:string;
+  audienceQuestions:string;mustInclude:string;avoid:string;successCriteria:string;
+  contentStatus:string;brandName:string;imageDirection:string;
+};
+export type Brief = {title:string;objective:string;audience:string;keyMessage:string;sourceMaterial:string;callToAction:string;tone:string;visualDirection:string;slideCount:number;assets:AssetReference[];themeConfig:ThemeConfig;questionnaire?:BriefingAnswers;prompt?:string};
+export type Project = {id:string;name:string;description:string;settings?:Partial<Brief>;presentationCount:number;updatedAt:string};
+export type Presentation = {id:string;projectId:string;projectName?:string;title:string;status:'draft'|'generating'|'ready'|'failed';themeConfig:ThemeConfig;latestJobStatus?:JobStatus;latestJobId?:string;activeJobId?:string|null;currentRevisionId?:string|null;revisionNumber?:number|null;slideCount:number;thumbnailUrl?:string|null;storageBytes?:number;generationCount?:number;updatedAt:string};
+export type Job = {id:string;presentationId:string;presentationTitle:string;projectId:string;projectName?:string;jobType:string;status:JobStatus;progressPercentage:number;currentStep:string;errorMessage?:string|null;createdAt:string;updatedAt:string;completedAt?:string|null;revisionId?:string|null;revisionNumber?:number|null;designFamily?:string};
+export type JobEvent = {id:string;eventType:string;status:JobStatus;stepName:string;message:string;createdAt:string};
+export type GeneratedFile = {id:string;fileType:'pptx'|'pdf'|'slide_thumbnail'|'full_preview_zip';slideIndex?:number|null;sizeBytes:number;downloadUrl:string;createdAt:string;revisionId?:string;jobId?:string};
+export type Overview = {totals:{projects:number;presentations:number;activeJobs:number;completedJobs:number;failedJobs:number;storageBytes:number};statusCounts:Record<string,number>;recentJobs:Job[]};
+export type Page<T> = {items:T[];meta:{limit:number;offset:number;total:number}};
+export type JobDetail = {job:Job;events:JobEvent[];files:GeneratedFile[];brief:Partial<Brief>};
+export type PresentationDetail = {presentation:Presentation;files:GeneratedFile[];jobs:Job[];brief:Partial<Brief>};
+export type StudioConfig = {selectionMode?:'agent';defaultPalette?:BrandPalette;pipeline:string;defaultFamily:string;limits:{minSlides:number;maxSlides:number;maxAssets:number;maxUploadBytes:number};media:{pexels:boolean;textures:boolean};families:Family[]};

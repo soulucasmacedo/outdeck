@@ -1,0 +1,11 @@
+const r=require('node:module').createRequire('/usr/local/lib/node_modules/n8n/package.json');
+const fs=require('fs');
+const {Expression}=r('n8n-workflow');
+const w=JSON.parse(fs.readFileSync('/tmp/outdeck-reference-v4-workflow.json','utf8'))[0];
+const pre=w.nodes.find(n=>n.name==='Preparar contrato de copy');
+const brief={slide_count:8,prompt:'Test of narrative',language:'pt-BR'};
+const prepared=new Function('$',pre.parameters.jsCode)(()=>({item:{json:brief}}))[0].json;
+const context={$:name=>({item:{json:name==='Preparar contrato de copy'?prepared:brief}})};
+const e=new Expression('America/Sao_Paulo');
+const body=e.resolveSimpleParameterValue(w.nodes.find(n=>n.name==='Workers AI - Copy e Storyboard').parameters.jsonBody,context);
+console.log(JSON.stringify({expression:'passed',schema:body.response_format.type,slides:body.response_format.json_schema.properties.slides_outline.minItems}));

@@ -1,0 +1,2 @@
+FROM pptx-processor:baseline-20261003
+COPY --chown=processor:processor dist/ /app/dist/

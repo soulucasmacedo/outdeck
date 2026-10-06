@@ -1,0 +1,36 @@
+{
+  "name": "@outdeck/api",
+  "version": "1.0.0",
+  "description": "OutDeck orchestration API built with Fastify and TypeScript",
+  "main": "dist/main.js",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc",
+    "start": "node dist/main.js",
+    "lint": "tsc --noEmit"
+  },
+  "keywords": [
+    "outdeck",
+    "fastify",
+    "typescript",
+    "orchestration",
+    "n8n",
+    "processor"
+  ],
+  "author": "OutDeck",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@fastify/cors": "^10.0.2",
+    "@phosphor-icons/core": "2.1.1",
+    "dotenv": "^16.4.7",
+    "fastify": "^5.12.5",
+    "pg": "^8.13.3",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "@types/pg": "^8.11.11",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3"
+  }
+}

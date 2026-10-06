@@ -1,0 +1,1799 @@
+[
+  {
+    "id": "flowbite:404-not-found-shopping",
+    "slug": "404-not-found-shopping",
+    "name": "404 Not Found Shopping",
+    "svg_path": "assets/flowbite/3d/light/404-not-found-shopping.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/404-not-found-shopping.svg",
+      "dark": "assets/flowbite/3d/dark/404-not-found-shopping-dark.svg"
+    },
+    "summary": "Ilustração 3D de 404 not found shopping, relacionada a commerce and customer experience.",
+    "categories": [
+      "commerce and customer experience"
+    ],
+    "tags": [
+      "404",
+      "not",
+      "found",
+      "shopping",
+      "compras",
+      "varejo"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:404-not-found-smiley",
+    "slug": "404-not-found-smiley",
+    "name": "404 Not Found Smiley",
+    "svg_path": "assets/flowbite/3d/light/404-not-found-smiley.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/404-not-found-smiley.svg",
+      "dark": "assets/flowbite/3d/dark/404-not-found-smiley-dark.svg"
+    },
+    "summary": "Ilustração 3D de 404 not found smiley, relacionada a product states and support.",
+    "categories": [
+      "product states and support"
+    ],
+    "tags": [
+      "404",
+      "not",
+      "found",
+      "smiley"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:authentication-form-fields",
+    "slug": "authentication-form-fields",
+    "name": "Authentication Form Fields",
+    "svg_path": "assets/flowbite/3d/light/authentication-form-fields.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/authentication-form-fields.svg",
+      "dark": "assets/flowbite/3d/dark/authentication-form-fields-dark.svg"
+    },
+    "summary": "Campos de autenticação em uma tela; ideal para cadastro, login e experiência digital.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "authentication",
+      "form",
+      "fields",
+      "login",
+      "cadastro",
+      "autenticação",
+      "formulário",
+      "produto digital"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:balloon-package-flying",
+    "slug": "balloon-package-flying",
+    "name": "Balloon Package Flying",
+    "svg_path": "assets/flowbite/3d/light/balloon-package-flying.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/balloon-package-flying.svg",
+      "dark": "assets/flowbite/3d/dark/balloon-package-flying-dark.svg"
+    },
+    "summary": "Pacote segue em direção ao destino; ideal para entrega, logística e operação.",
+    "categories": [
+      "commerce and customer experience"
+    ],
+    "tags": [
+      "balloon",
+      "package",
+      "flying",
+      "entrega",
+      "logística",
+      "pacote",
+      "operação",
+      "serviço"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:couple-dancing-music",
+    "slug": "couple-dancing-music",
+    "name": "Couple Dancing Music",
+    "svg_path": "assets/flowbite/3d/light/couple-dancing-music.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/couple-dancing-music.svg",
+      "dark": "assets/flowbite/3d/dark/couple-dancing-music-dark.svg"
+    },
+    "summary": "Ilustração 3D de couple dancing music, relacionada a lifestyle and wellbeing.",
+    "categories": [
+      "lifestyle and wellbeing"
+    ],
+    "tags": [
+      "couple",
+      "dancing",
+      "music"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:credit-card-payment-receipt",
+    "slug": "credit-card-payment-receipt",
+    "name": "Credit Card Payment Receipt",
+    "svg_path": "assets/flowbite/3d/light/credit-card-payment-receipt.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/credit-card-payment-receipt.svg",
+      "dark": "assets/flowbite/3d/dark/credit-card-payment-receipt-dark.svg"
+    },
+    "summary": "Pagamento com cartão acompanhado de recibo; ideal para cobrança e comércio.",
+    "categories": [
+      "business analytics and finance"
+    ],
+    "tags": [
+      "credit",
+      "card",
+      "payment",
+      "receipt",
+      "crédito",
+      "finanças",
+      "cartão",
+      "pagamento",
+      "recibo",
+      "comércio"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:document-folders",
+    "slug": "document-folders",
+    "name": "Document Folders",
+    "svg_path": "assets/flowbite/3d/light/document-folders.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/document-folders.svg",
+      "dark": "assets/flowbite/3d/dark/document-folders-dark.svg"
+    },
+    "summary": "Documentos organizados em pastas; ideal para arquivos, conteúdo e gestão da informação.",
+    "categories": [
+      "business and lifestyle"
+    ],
+    "tags": [
+      "document",
+      "folders",
+      "documentos",
+      "arquivos",
+      "organização",
+      "conteúdo",
+      "processo"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:employees-working-charts",
+    "slug": "employees-working-charts",
+    "name": "Employees Working Charts",
+    "svg_path": "assets/flowbite/3d/light/employees-working-charts.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/employees-working-charts.svg",
+      "dark": "assets/flowbite/3d/dark/employees-working-charts-dark.svg"
+    },
+    "summary": "Profissionais analisam gráficos em equipe; ideal para métricas, resultados, estratégia e planejamento.",
+    "categories": [
+      "business analytics and finance"
+    ],
+    "tags": [
+      "employees",
+      "working",
+      "charts",
+      "equipe",
+      "colaboradores",
+      "trabalho",
+      "operação",
+      "gráficos",
+      "dados",
+      "métricas",
+      "colaboração",
+      "resultados",
+      "marketing"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:employees-working-office",
+    "slug": "employees-working-office",
+    "name": "Employees Working Office",
+    "svg_path": "assets/flowbite/3d/light/employees-working-office.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/employees-working-office.svg",
+      "dark": "assets/flowbite/3d/dark/employees-working-office-dark.svg"
+    },
+    "summary": "Equipe colaborando em um escritório; ideal para processos, organização e cultura de trabalho.",
+    "categories": [
+      "workplace and collaboration"
+    ],
+    "tags": [
+      "employees",
+      "working",
+      "office",
+      "equipe",
+      "colaboradores",
+      "trabalho",
+      "operação",
+      "escritório",
+      "negócios",
+      "colaboração",
+      "processo"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:gaming-controller-ghosts",
+    "slug": "gaming-controller-ghosts",
+    "name": "Gaming Controller Ghosts",
+    "svg_path": "assets/flowbite/3d/light/gaming-controller-ghosts.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/gaming-controller-ghosts.svg",
+      "dark": "assets/flowbite/3d/dark/gaming-controller-ghosts-dark.svg"
+    },
+    "summary": "Ilustração 3D de gaming controller ghosts, relacionada a business and lifestyle.",
+    "categories": [
+      "business and lifestyle"
+    ],
+    "tags": [
+      "gaming",
+      "controller",
+      "ghosts"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:group-brainstorming",
+    "slug": "group-brainstorming",
+    "name": "Group Brainstorming",
+    "svg_path": "assets/flowbite/3d/light/group-brainstorming.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/group-brainstorming.svg",
+      "dark": "assets/flowbite/3d/dark/group-brainstorming-dark.svg"
+    },
+    "summary": "Equipe desenvolve ideias em conjunto; ideal para criatividade, inovação e planejamento.",
+    "categories": [
+      "workplace and collaboration"
+    ],
+    "tags": [
+      "group",
+      "brainstorming",
+      "criatividade",
+      "ideias",
+      "inovação",
+      "equipe"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:laptop-404-not-found-error",
+    "slug": "laptop-404-not-found-error",
+    "name": "Laptop 404 Not Found Error",
+    "svg_path": "assets/flowbite/3d/light/laptop-404-not-found-error.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/laptop-404-not-found-error.svg",
+      "dark": "assets/flowbite/3d/dark/laptop-404-not-found-error-dark.svg"
+    },
+    "summary": "Ilustração 3D de laptop 404 not found error, relacionada a technology and digital products.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "laptop",
+      "404",
+      "not",
+      "found",
+      "error",
+      "notebook",
+      "computador",
+      "tecnologia"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:laptop-server-error",
+    "slug": "laptop-server-error",
+    "name": "Laptop Server Error",
+    "svg_path": "assets/flowbite/3d/light/laptop-server-error.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/laptop-server-error.svg",
+      "dark": "assets/flowbite/3d/dark/laptop-server-error-dark.svg"
+    },
+    "summary": "Ilustração 3D de laptop server error, relacionada a technology and digital products.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "laptop",
+      "server",
+      "error",
+      "notebook",
+      "computador",
+      "tecnologia"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-adjusting-settings",
+    "slug": "man-adjusting-settings",
+    "name": "Man Adjusting Settings",
+    "svg_path": "assets/flowbite/3d/light/man-adjusting-settings.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-adjusting-settings.svg",
+      "dark": "assets/flowbite/3d/dark/man-adjusting-settings-dark.svg"
+    },
+    "summary": "Pessoa ajusta controles de configuração; ideal para otimização e gestão de sistemas.",
+    "categories": [
+      "business and lifestyle"
+    ],
+    "tags": [
+      "man",
+      "adjusting",
+      "settings",
+      "pessoa",
+      "profissional",
+      "configuração",
+      "ajuste",
+      "otimização",
+      "sistema",
+      "processo"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-car-service-repairing",
+    "slug": "man-car-service-repairing",
+    "name": "Man Car Service Repairing",
+    "svg_path": "assets/flowbite/3d/light/man-car-service-repairing.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-car-service-repairing.svg",
+      "dark": "assets/flowbite/3d/dark/man-car-service-repairing-dark.svg"
+    },
+    "summary": "Profissional conserta um veículo; ideal para manutenção e serviços.",
+    "categories": [
+      "business and lifestyle"
+    ],
+    "tags": [
+      "man",
+      "car",
+      "service",
+      "repairing",
+      "pessoa",
+      "profissional",
+      "manutenção",
+      "reparo",
+      "serviço",
+      "operação"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-clock-shopping-charts",
+    "slug": "man-clock-shopping-charts",
+    "name": "Man Clock Shopping Charts",
+    "svg_path": "assets/flowbite/3d/light/man-clock-shopping-charts.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-clock-shopping-charts.svg",
+      "dark": "assets/flowbite/3d/dark/man-clock-shopping-charts-dark.svg"
+    },
+    "summary": "Pessoa acompanha tempo e gráficos de compra; ideal para gestão e análise comercial.",
+    "categories": [
+      "business analytics and finance"
+    ],
+    "tags": [
+      "man",
+      "clock",
+      "shopping",
+      "charts",
+      "pessoa",
+      "profissional",
+      "compras",
+      "varejo",
+      "gráficos",
+      "dados",
+      "métricas",
+      "tempo",
+      "e-commerce",
+      "análise",
+      "comércio"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-credit-card",
+    "slug": "man-credit-card",
+    "name": "Man Credit Card",
+    "svg_path": "assets/flowbite/3d/light/man-credit-card.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-credit-card.svg",
+      "dark": "assets/flowbite/3d/dark/man-credit-card-dark.svg"
+    },
+    "summary": "Ilustração 3D de man credit card, relacionada a business analytics and finance.",
+    "categories": [
+      "business analytics and finance"
+    ],
+    "tags": [
+      "man",
+      "credit",
+      "card",
+      "pessoa",
+      "profissional",
+      "crédito",
+      "finanças",
+      "cartão"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-drawing",
+    "slug": "man-drawing",
+    "name": "Man Drawing",
+    "svg_path": "assets/flowbite/3d/light/man-drawing.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-drawing.svg",
+      "dark": "assets/flowbite/3d/dark/man-drawing-dark.svg"
+    },
+    "summary": "Pessoa desenha em uma prancheta; ideal para design, criação e produção visual.",
+    "categories": [
+      "creativity and innovation"
+    ],
+    "tags": [
+      "man",
+      "drawing",
+      "pessoa",
+      "profissional",
+      "design",
+      "criação",
+      "criatividade",
+      "ilustração",
+      "conteúdo"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-pointing-smartphone",
+    "slug": "man-pointing-smartphone",
+    "name": "Man Pointing Smartphone",
+    "svg_path": "assets/flowbite/3d/light/man-pointing-smartphone.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-pointing-smartphone.svg",
+      "dark": "assets/flowbite/3d/dark/man-pointing-smartphone-dark.svg"
+    },
+    "summary": "Ilustração 3D de man pointing smartphone, relacionada a technology and digital products.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "man",
+      "pointing",
+      "smartphone",
+      "pessoa",
+      "profissional",
+      "celular",
+      "mobile"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-question-marks",
+    "slug": "man-question-marks",
+    "name": "Man Question Marks",
+    "svg_path": "assets/flowbite/3d/light/man-question-marks.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-question-marks.svg",
+      "dark": "assets/flowbite/3d/dark/man-question-marks-dark.svg"
+    },
+    "summary": "Ilustração 3D de man question marks, relacionada a product states and support.",
+    "categories": [
+      "product states and support"
+    ],
+    "tags": [
+      "man",
+      "question",
+      "marks",
+      "pessoa",
+      "profissional"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-repairing",
+    "slug": "man-repairing",
+    "name": "Man Repairing",
+    "svg_path": "assets/flowbite/3d/light/man-repairing.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-repairing.svg",
+      "dark": "assets/flowbite/3d/dark/man-repairing-dark.svg"
+    },
+    "summary": "Pessoa faz um reparo técnico; ideal para manutenção e resolução de problemas.",
+    "categories": [
+      "business and lifestyle"
+    ],
+    "tags": [
+      "man",
+      "repairing",
+      "pessoa",
+      "profissional",
+      "manutenção",
+      "reparo",
+      "suporte",
+      "solução de problemas"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-review-stars",
+    "slug": "man-review-stars",
+    "name": "Man Review Stars",
+    "svg_path": "assets/flowbite/3d/light/man-review-stars.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-review-stars.svg",
+      "dark": "assets/flowbite/3d/dark/man-review-stars-dark.svg"
+    },
+    "summary": "Pessoa avalia uma experiência com estrelas; ideal para feedback, qualidade e satisfação.",
+    "categories": [
+      "business and lifestyle"
+    ],
+    "tags": [
+      "man",
+      "review",
+      "stars",
+      "pessoa",
+      "profissional",
+      "avaliação",
+      "feedback",
+      "qualidade",
+      "cliente",
+      "satisfação"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-vr-headset",
+    "slug": "man-vr-headset",
+    "name": "Man Vr Headset",
+    "svg_path": "assets/flowbite/3d/light/man-vr-headset.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-vr-headset.svg",
+      "dark": "assets/flowbite/3d/dark/man-vr-headset-dark.svg"
+    },
+    "summary": "Ilustração 3D de man vr headset, relacionada a technology and digital products.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "man",
+      "vr",
+      "headset",
+      "pessoa",
+      "profissional"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-working-programs",
+    "slug": "man-working-programs",
+    "name": "Man Working Programs",
+    "svg_path": "assets/flowbite/3d/light/man-working-programs.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-working-programs.svg",
+      "dark": "assets/flowbite/3d/dark/man-working-programs-dark.svg"
+    },
+    "summary": "Pessoa trabalha com programas no computador; ideal para software, tecnologia e automação.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "man",
+      "working",
+      "programs",
+      "pessoa",
+      "profissional",
+      "trabalho",
+      "operação",
+      "tecnologia",
+      "software",
+      "computador",
+      "automação",
+      "desenvolvimento"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:man-working-question-mark",
+    "slug": "man-working-question-mark",
+    "name": "Man Working Question Mark",
+    "svg_path": "assets/flowbite/3d/light/man-working-question-mark.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/man-working-question-mark.svg",
+      "dark": "assets/flowbite/3d/dark/man-working-question-mark-dark.svg"
+    },
+    "summary": "Ilustração 3D de man working question mark, relacionada a product states and support.",
+    "categories": [
+      "product states and support"
+    ],
+    "tags": [
+      "man",
+      "working",
+      "question",
+      "mark",
+      "pessoa",
+      "profissional",
+      "trabalho",
+      "operação"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:password-lock-key",
+    "slug": "password-lock-key",
+    "name": "Password Lock Key",
+    "svg_path": "assets/flowbite/3d/light/password-lock-key.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/password-lock-key.svg",
+      "dark": "assets/flowbite/3d/dark/password-lock-key-dark.svg"
+    },
+    "summary": "Cadeado, chave e senha; ideal para segurança digital, controle de acesso e privacidade.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "password",
+      "lock",
+      "key",
+      "senha",
+      "segurança",
+      "acesso",
+      "privacidade",
+      "proteção"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:people-connecting",
+    "slug": "people-connecting",
+    "name": "People Connecting",
+    "svg_path": "assets/flowbite/3d/light/people-connecting.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/people-connecting.svg",
+      "dark": "assets/flowbite/3d/dark/people-connecting-dark.svg"
+    },
+    "summary": "Pessoas conectadas por uma rede; ideal para colaboração, parcerias e comunidades.",
+    "categories": [
+      "workplace and collaboration"
+    ],
+    "tags": [
+      "people",
+      "connecting",
+      "rede",
+      "parcerias",
+      "conexões",
+      "parceria",
+      "colaboração",
+      "comunidade"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:smartphone-application-features",
+    "slug": "smartphone-application-features",
+    "name": "Smartphone Application Features",
+    "svg_path": "assets/flowbite/3d/light/smartphone-application-features.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/smartphone-application-features.svg",
+      "dark": "assets/flowbite/3d/dark/smartphone-application-features-dark.svg"
+    },
+    "summary": "Aplicativo móvel com recursos em destaque; ideal para produto digital e experiência do cliente.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "smartphone",
+      "application",
+      "features",
+      "celular",
+      "mobile",
+      "aplicativo",
+      "produto",
+      "tecnologia",
+      "cliente"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:smartphone-charts",
+    "slug": "smartphone-charts",
+    "name": "Smartphone Charts",
+    "svg_path": "assets/flowbite/3d/light/smartphone-charts.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/smartphone-charts.svg",
+      "dark": "assets/flowbite/3d/dark/smartphone-charts-dark.svg"
+    },
+    "summary": "Painéis de dados em um celular; ideal para métricas, análise e acompanhamento de resultados.",
+    "categories": [
+      "business analytics and finance"
+    ],
+    "tags": [
+      "smartphone",
+      "charts",
+      "celular",
+      "mobile",
+      "gráficos",
+      "dados",
+      "métricas",
+      "análise",
+      "resultados"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:smartphone-crypto-charts",
+    "slug": "smartphone-crypto-charts",
+    "name": "Smartphone Crypto Charts",
+    "svg_path": "assets/flowbite/3d/light/smartphone-crypto-charts.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/smartphone-crypto-charts.svg",
+      "dark": "assets/flowbite/3d/dark/smartphone-crypto-charts-dark.svg"
+    },
+    "summary": "Ilustração 3D de smartphone crypto charts, relacionada a business analytics and finance.",
+    "categories": [
+      "business analytics and finance"
+    ],
+    "tags": [
+      "smartphone",
+      "crypto",
+      "charts",
+      "celular",
+      "mobile",
+      "gráficos",
+      "dados",
+      "métricas"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:store-discount-open",
+    "slug": "store-discount-open",
+    "name": "Store Discount Open",
+    "svg_path": "assets/flowbite/3d/light/store-discount-open.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/store-discount-open.svg",
+      "dark": "assets/flowbite/3d/dark/store-discount-open-dark.svg"
+    },
+    "summary": "Loja aberta com oferta em destaque; ideal para promoção, campanha e comércio.",
+    "categories": [
+      "commerce and customer experience"
+    ],
+    "tags": [
+      "store",
+      "discount",
+      "open",
+      "oferta",
+      "promoção",
+      "loja",
+      "desconto",
+      "campanha",
+      "comércio"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:wallet-money",
+    "slug": "wallet-money",
+    "name": "Wallet Money",
+    "svg_path": "assets/flowbite/3d/light/wallet-money.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/wallet-money.svg",
+      "dark": "assets/flowbite/3d/dark/wallet-money-dark.svg"
+    },
+    "summary": "Carteira com dinheiro; ideal para orçamento, finanças e planejamento financeiro.",
+    "categories": [
+      "business analytics and finance"
+    ],
+    "tags": [
+      "wallet",
+      "money",
+      "dinheiro",
+      "finanças",
+      "orçamento",
+      "planejamento"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-cooking-kitchen",
+    "slug": "woman-cooking-kitchen",
+    "name": "Woman Cooking Kitchen",
+    "svg_path": "assets/flowbite/3d/light/woman-cooking-kitchen.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-cooking-kitchen.svg",
+      "dark": "assets/flowbite/3d/dark/woman-cooking-kitchen-dark.svg"
+    },
+    "summary": "Ilustração 3D de woman cooking kitchen, relacionada a lifestyle and wellbeing.",
+    "categories": [
+      "lifestyle and wellbeing"
+    ],
+    "tags": [
+      "woman",
+      "cooking",
+      "kitchen",
+      "pessoa",
+      "profissional"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-cyber-security",
+    "slug": "woman-cyber-security",
+    "name": "Woman Cyber Security",
+    "svg_path": "assets/flowbite/3d/light/woman-cyber-security.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-cyber-security.svg",
+      "dark": "assets/flowbite/3d/dark/woman-cyber-security-dark.svg"
+    },
+    "summary": "Profissional trabalha com cibersegurança; ideal para privacidade, proteção e tecnologia.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "woman",
+      "cyber",
+      "security",
+      "pessoa",
+      "profissional",
+      "segurança",
+      "proteção",
+      "privacidade",
+      "cibersegurança",
+      "tecnologia"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-earth-hugging",
+    "slug": "woman-earth-hugging",
+    "name": "Woman Earth Hugging",
+    "svg_path": "assets/flowbite/3d/light/woman-earth-hugging.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-earth-hugging.svg",
+      "dark": "assets/flowbite/3d/dark/woman-earth-hugging-dark.svg"
+    },
+    "summary": "Ilustração 3D de woman earth hugging, relacionada a lifestyle and wellbeing.",
+    "categories": [
+      "lifestyle and wellbeing"
+    ],
+    "tags": [
+      "woman",
+      "earth",
+      "hugging",
+      "pessoa",
+      "profissional"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-exchanging-money",
+    "slug": "woman-exchanging-money",
+    "name": "Woman Exchanging Money",
+    "svg_path": "assets/flowbite/3d/light/woman-exchanging-money.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-exchanging-money.svg",
+      "dark": "assets/flowbite/3d/dark/woman-exchanging-money-dark.svg"
+    },
+    "summary": "Pessoa realiza uma troca financeira; ideal para pagamentos, câmbio e transações.",
+    "categories": [
+      "business analytics and finance"
+    ],
+    "tags": [
+      "woman",
+      "exchanging",
+      "money",
+      "pessoa",
+      "profissional",
+      "dinheiro",
+      "finanças",
+      "pagamento",
+      "transação"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-fitness-gym",
+    "slug": "woman-fitness-gym",
+    "name": "Woman Fitness Gym",
+    "svg_path": "assets/flowbite/3d/light/woman-fitness-gym.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-fitness-gym.svg",
+      "dark": "assets/flowbite/3d/dark/woman-fitness-gym-dark.svg"
+    },
+    "summary": "Ilustração 3D de woman fitness gym, relacionada a lifestyle and wellbeing.",
+    "categories": [
+      "lifestyle and wellbeing"
+    ],
+    "tags": [
+      "woman",
+      "fitness",
+      "gym",
+      "pessoa",
+      "profissional"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-laptop-chart",
+    "slug": "woman-laptop-chart",
+    "name": "Woman Laptop Chart",
+    "svg_path": "assets/flowbite/3d/light/woman-laptop-chart.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-laptop-chart.svg",
+      "dark": "assets/flowbite/3d/dark/woman-laptop-chart-dark.svg"
+    },
+    "summary": "Profissional consulta indicadores no notebook; ideal para análise, marketing e crescimento.",
+    "categories": [
+      "business analytics and finance"
+    ],
+    "tags": [
+      "woman",
+      "laptop",
+      "chart",
+      "pessoa",
+      "profissional",
+      "notebook",
+      "computador",
+      "tecnologia",
+      "dados",
+      "indicadores",
+      "análise",
+      "marketing",
+      "crescimento"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-laptop-chatting",
+    "slug": "woman-laptop-chatting",
+    "name": "Woman Laptop Chatting",
+    "svg_path": "assets/flowbite/3d/light/woman-laptop-chatting.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-laptop-chatting.svg",
+      "dark": "assets/flowbite/3d/dark/woman-laptop-chatting-dark.svg"
+    },
+    "summary": "Pessoa participa de uma conversa online pelo notebook; ideal para comunicação e atendimento.",
+    "categories": [
+      "workplace and collaboration"
+    ],
+    "tags": [
+      "woman",
+      "laptop",
+      "chatting",
+      "pessoa",
+      "profissional",
+      "notebook",
+      "computador",
+      "tecnologia",
+      "comunicação",
+      "atendimento",
+      "reunião",
+      "cliente",
+      "equipe"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-laptop-sitting",
+    "slug": "woman-laptop-sitting",
+    "name": "Woman Laptop Sitting",
+    "svg_path": "assets/flowbite/3d/light/woman-laptop-sitting.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-laptop-sitting.svg",
+      "dark": "assets/flowbite/3d/dark/woman-laptop-sitting-dark.svg"
+    },
+    "summary": "Ilustração 3D de woman laptop sitting, relacionada a technology and digital products.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "woman",
+      "laptop",
+      "sitting",
+      "pessoa",
+      "profissional",
+      "notebook",
+      "computador",
+      "tecnologia"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-laptop-standing",
+    "slug": "woman-laptop-standing",
+    "name": "Woman Laptop Standing",
+    "svg_path": "assets/flowbite/3d/light/woman-laptop-standing.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-laptop-standing.svg",
+      "dark": "assets/flowbite/3d/dark/woman-laptop-standing-dark.svg"
+    },
+    "summary": "Ilustração 3D de woman laptop standing, relacionada a technology and digital products.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "woman",
+      "laptop",
+      "standing",
+      "pessoa",
+      "profissional",
+      "notebook",
+      "computador",
+      "tecnologia"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-map",
+    "slug": "woman-map",
+    "name": "Woman Map",
+    "svg_path": "assets/flowbite/3d/light/woman-map.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-map.svg",
+      "dark": "assets/flowbite/3d/dark/woman-map-dark.svg"
+    },
+    "summary": "Ilustração 3D de woman map, relacionada a business and lifestyle.",
+    "categories": [
+      "business and lifestyle"
+    ],
+    "tags": [
+      "woman",
+      "map",
+      "pessoa",
+      "profissional"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-mindfulness-yoga",
+    "slug": "woman-mindfulness-yoga",
+    "name": "Woman Mindfulness Yoga",
+    "svg_path": "assets/flowbite/3d/light/woman-mindfulness-yoga.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-mindfulness-yoga.svg",
+      "dark": "assets/flowbite/3d/dark/woman-mindfulness-yoga-dark.svg"
+    },
+    "summary": "Pessoa pratica meditação e yoga; ideal para bem-estar e equilíbrio.",
+    "categories": [
+      "lifestyle and wellbeing"
+    ],
+    "tags": [
+      "woman",
+      "mindfulness",
+      "yoga",
+      "pessoa",
+      "profissional",
+      "bem-estar",
+      "saúde",
+      "equilíbrio",
+      "pausa"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-reading-paper-receipt",
+    "slug": "woman-reading-paper-receipt",
+    "name": "Woman Reading Paper Receipt",
+    "svg_path": "assets/flowbite/3d/light/woman-reading-paper-receipt.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-reading-paper-receipt.svg"
+    },
+    "summary": "Pessoa lê um recibo; ideal para prestação de contas e controle financeiro.",
+    "categories": [
+      "business analytics and finance"
+    ],
+    "tags": [
+      "woman",
+      "reading",
+      "paper",
+      "receipt",
+      "pessoa",
+      "profissional",
+      "recibo",
+      "finanças",
+      "controle",
+      "documento"
+    ],
+    "variants": [
+      "light"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-real-estate-selling",
+    "slug": "woman-real-estate-selling",
+    "name": "Woman Real Estate Selling",
+    "svg_path": "assets/flowbite/3d/light/woman-real-estate-selling.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-real-estate-selling.svg",
+      "dark": "assets/flowbite/3d/dark/woman-real-estate-selling-dark.svg"
+    },
+    "summary": "Ilustração 3D de woman real estate selling, relacionada a business and lifestyle.",
+    "categories": [
+      "business and lifestyle"
+    ],
+    "tags": [
+      "woman",
+      "real",
+      "estate",
+      "selling",
+      "pessoa",
+      "profissional"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-rocket-flying",
+    "slug": "woman-rocket-flying",
+    "name": "Woman Rocket Flying",
+    "svg_path": "assets/flowbite/3d/light/woman-rocket-flying.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-rocket-flying.svg",
+      "dark": "assets/flowbite/3d/dark/woman-rocket-flying-dark.svg"
+    },
+    "summary": "Pessoa acompanha um foguete em lançamento; ideal para inovação, novos projetos e crescimento.",
+    "categories": [
+      "creativity and innovation"
+    ],
+    "tags": [
+      "woman",
+      "rocket",
+      "flying",
+      "pessoa",
+      "profissional",
+      "lançamento",
+      "inovação",
+      "projeto",
+      "crescimento",
+      "startup"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-scooter-transporting",
+    "slug": "woman-scooter-transporting",
+    "name": "Woman Scooter Transporting",
+    "svg_path": "assets/flowbite/3d/light/woman-scooter-transporting.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-scooter-transporting.svg",
+      "dark": "assets/flowbite/3d/dark/woman-scooter-transporting-dark.svg"
+    },
+    "summary": "Ilustração 3D de woman scooter transporting, relacionada a business and lifestyle.",
+    "categories": [
+      "business and lifestyle"
+    ],
+    "tags": [
+      "woman",
+      "scooter",
+      "transporting",
+      "pessoa",
+      "profissional"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-shopping-cart",
+    "slug": "woman-shopping-cart",
+    "name": "Woman Shopping Cart",
+    "svg_path": "assets/flowbite/3d/light/woman-shopping-cart.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-shopping-cart.svg",
+      "dark": "assets/flowbite/3d/dark/woman-shopping-cart-dark.svg"
+    },
+    "summary": "Pessoa escolhe produtos em um carrinho; ideal para e-commerce e jornada de compra.",
+    "categories": [
+      "commerce and customer experience"
+    ],
+    "tags": [
+      "woman",
+      "shopping",
+      "cart",
+      "pessoa",
+      "profissional",
+      "compras",
+      "varejo",
+      "e-commerce",
+      "cliente",
+      "comércio",
+      "conversão"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-shopping-discount",
+    "slug": "woman-shopping-discount",
+    "name": "Woman Shopping Discount",
+    "svg_path": "assets/flowbite/3d/light/woman-shopping-discount.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-shopping-discount.svg",
+      "dark": "assets/flowbite/3d/dark/woman-shopping-discount-dark.svg"
+    },
+    "summary": "Pessoa encontra uma oferta; ideal para campanhas, descontos e varejo.",
+    "categories": [
+      "commerce and customer experience"
+    ],
+    "tags": [
+      "woman",
+      "shopping",
+      "discount",
+      "pessoa",
+      "profissional",
+      "compras",
+      "varejo",
+      "oferta",
+      "promoção",
+      "desconto",
+      "campanha",
+      "marketing"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-shopping-online",
+    "slug": "woman-shopping-online",
+    "name": "Woman Shopping Online",
+    "svg_path": "assets/flowbite/3d/light/woman-shopping-online.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-shopping-online.svg",
+      "dark": "assets/flowbite/3d/dark/woman-shopping-online-dark.svg"
+    },
+    "summary": "Pessoa compra pela internet; ideal para comércio digital e experiência de compra.",
+    "categories": [
+      "commerce and customer experience"
+    ],
+    "tags": [
+      "woman",
+      "shopping",
+      "online",
+      "pessoa",
+      "profissional",
+      "compras",
+      "varejo",
+      "e-commerce",
+      "cliente",
+      "comércio",
+      "produto digital"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-shopping-window",
+    "slug": "woman-shopping-window",
+    "name": "Woman Shopping Window",
+    "svg_path": "assets/flowbite/3d/light/woman-shopping-window.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-shopping-window.svg",
+      "dark": "assets/flowbite/3d/dark/woman-shopping-window-dark.svg"
+    },
+    "summary": "Pessoa observa produtos em uma vitrine; ideal para varejo e descoberta de produtos.",
+    "categories": [
+      "commerce and customer experience"
+    ],
+    "tags": [
+      "woman",
+      "shopping",
+      "window",
+      "pessoa",
+      "profissional",
+      "compras",
+      "varejo",
+      "produto",
+      "cliente",
+      "descoberta",
+      "comércio"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-tutoring-classroom",
+    "slug": "woman-tutoring-classroom",
+    "name": "Woman Tutoring Classroom",
+    "svg_path": "assets/flowbite/3d/light/woman-tutoring-classroom.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-tutoring-classroom.svg",
+      "dark": "assets/flowbite/3d/dark/woman-tutoring-classroom-dark.svg"
+    },
+    "summary": "Professora orienta uma turma; ideal para treinamento, educação e aprendizagem.",
+    "categories": [
+      "workplace and collaboration"
+    ],
+    "tags": [
+      "woman",
+      "tutoring",
+      "classroom",
+      "pessoa",
+      "profissional",
+      "educação",
+      "treinamento",
+      "aprendizagem",
+      "ensino",
+      "equipe"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-vr-headset",
+    "slug": "woman-vr-headset",
+    "name": "Woman Vr Headset",
+    "svg_path": "assets/flowbite/3d/light/woman-vr-headset.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-vr-headset.svg",
+      "dark": "assets/flowbite/3d/dark/woman-vr-headset-dark.svg"
+    },
+    "summary": "Ilustração 3D de woman vr headset, relacionada a technology and digital products.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "woman",
+      "vr",
+      "headset",
+      "pessoa",
+      "profissional"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  },
+  {
+    "id": "flowbite:woman-working-servers",
+    "slug": "woman-working-servers",
+    "name": "Woman Working Servers",
+    "svg_path": "assets/flowbite/3d/light/woman-working-servers.svg",
+    "variant_paths": {
+      "light": "assets/flowbite/3d/light/woman-working-servers.svg",
+      "dark": "assets/flowbite/3d/dark/woman-working-servers-dark.svg"
+    },
+    "summary": "Profissional administra servidores; ideal para infraestrutura, confiabilidade e tecnologia.",
+    "categories": [
+      "technology and digital products"
+    ],
+    "tags": [
+      "woman",
+      "working",
+      "servers",
+      "pessoa",
+      "profissional",
+      "trabalho",
+      "operação",
+      "servidores",
+      "infraestrutura",
+      "tecnologia",
+      "segurança",
+      "operações"
+    ],
+    "variants": [
+      "light",
+      "dark"
+    ],
+    "default_variant": "light",
+    "library": "flowbite",
+    "source": "themesberg/flowbite-illustrations",
+    "license": "MIT",
+    "attribution": "Berin Holy; Robert Tanislav; Zoltán Szőgyényi"
+  }
+]

@@ -1,0 +1,42 @@
+{
+  "version": 2,
+  "max_families_per_deck": 3,
+  "default_pairing": {
+    "display": "Anton",
+    "heading": "Manrope",
+    "body": "Manrope",
+    "caption": "Manrope"
+  },
+  "families": [
+    {
+      "id": "anton",
+      "family": "Anton",
+      "roles": ["display"],
+      "weights": ["400"],
+      "files": ["Anton-Regular.ttf"],
+      "license": "SIL Open Font License 1.1",
+      "license_file": "OFL-Anton.txt",
+      "source": "https://github.com/google/fonts/tree/main/ofl/anton"
+    },
+    {
+      "id": "dm-serif-display",
+      "family": "DM Serif Display",
+      "roles": ["display"],
+      "weights": ["400"],
+      "files": ["DMSerifDisplay-Regular.ttf"],
+      "license": "SIL Open Font License 1.1",
+      "license_file": "OFL-DMSerifDisplay.txt",
+      "source": "https://github.com/google/fonts/tree/main/ofl/dmserifdisplay"
+    },
+    {
+      "id": "manrope",
+      "family": "Manrope",
+      "roles": ["heading", "body", "caption"],
+      "weights": ["200-800 variable"],
+      "files": ["Manrope-Variable.ttf"],
+      "license": "SIL Open Font License 1.1",
+      "license_file": "OFL-Manrope.txt",
+      "source": "https://github.com/google/fonts/tree/main/ofl/manrope"
+    }
+  ]
+}

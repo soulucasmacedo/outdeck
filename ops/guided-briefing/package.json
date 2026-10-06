@@ -1,0 +1,12 @@
+{
+  "name": "outdeck-guided-briefing-validation",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node validate.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
+    "playwright-core": "^1.63.0"
+  }
+}

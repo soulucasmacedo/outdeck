@@ -1,0 +1,44 @@
+const fs=require('node:fs');
+const file='api/src/routes/console.js';
+let code=fs.readFileSync(file,'utf8');
+code=code.replace("const fs = require('node:fs/promises');", "const { expireStaleJobs, PRESENTATION_SELECT, presentationDto } = require('../services/studio.js');\nconst { stageJobDirectories, rollbackDirectories, purgeDirectories } = require('../services/job-storage.js');");
+code=code.replace("const path = require('node:path');",'');
+let start=code.indexOf('async function removeGeneratedJobDirectory');
+let end=code.indexOf('const consoleRoutes',start);
+code=code.slice(0,start)+code.slice(end);
+code=code.replace("        try {\n            const [projects, presentations, statusCounts, recentJobs]", "        try {\n            await expireStaleJobs();\n            const [projects, presentations, statusCounts, recentJobs]");
+// Accommodate CRLF in the existing source.
+code=code.replace(/WHERE created_at >= NOW\(\) - INTERVAL \\'30 days\\' GROUP BY status/,'GROUP BY status');
+code=code.replace(/fastify.get\('\/overview', async \(_request, reply\) => withClient\(async \(client\) => \{\s*try \{/, "$&\n            await expireStaleJobs();");
+code=code.replace("const search = typeof query.search === 'string' ? `%${query.search.trim()}%` : null;", "const search = typeof query.search === 'string' ? `%${query.search.trim()}%` : null;\n            const offset = Math.max(0, Math.floor(Number(query.offset) || 0));");
+code=code.replace('GROUP BY pr.id ORDER BY pr.updated_at DESC LIMIT $2`, [search, limit]);', 'GROUP BY pr.id ORDER BY pr.updated_at DESC LIMIT $2 OFFSET $3`, [search, limit, offset]);\n            const total = await client.query("SELECT COUNT(*)::int AS count FROM projects WHERE ($1::text IS NULL OR name ILIKE $1 OR COALESCE(description, \'\') ILIKE $1)", [search]);');
+code=code.replace('meta: { limit, returned: result.rowCount }','meta: { limit, offset, total: total.rows[0].count, returned: result.rowCount }');
+start=code.indexOf('            const result = await client.query(`SELECT p.id',code.indexOf("fastify.get('/projects/:projectId/presentations'"));
+end=code.indexOf('\n        }',start);
+code=code.slice(0,start)+`            await expireStaleJobs();
+            const project = await client.query('SELECT id FROM projects WHERE id=$1',[projectId]);
+            if (!project.rowCount) return reply.code(404).send({message:'Projeto não encontrado.'});
+            const result = await client.query(PRESENTATION_SELECT + ' WHERE p.project_id=$1 ORDER BY p.updated_at DESC',[projectId]);
+            return reply.send(result.rows.map(presentationDto));`+code.slice(end);
+start=code.indexOf("    fastify.get('/presentations/:presentationId'");
+end=code.indexOf("    fastify.get('/jobs'",start);
+if(start<0||end<0) throw new Error('Console route markers not found');
+code=code.slice(0,start)+code.slice(end);
+code=code.replace("        const query = request.query || {};\r\n        const limit", "        await expireStaleJobs();\n        const query = request.query || {};\n        const limit");
+code=code.replace("const offset = Math.max(0, Number(query.offset) || 0);", "const offset = Math.max(0, Math.floor(Number(query.offset) || 0));\n        const search = typeof query.search === 'string' ? `%${query.search.trim().slice(0,200)}%` : null;");
+code=code.replace('ORDER BY j.created_at DESC LIMIT $2 OFFSET $3`, [status, limit, offset]);', 'AND ($4::text IS NULL OR p.title ILIKE $4 OR pr.name ILIKE $4)\n                ORDER BY j.created_at DESC LIMIT $2 OFFSET $3`, [status, limit, offset, search]);');
+code=code.replace("const total = await client.query('SELECT COUNT(*)::int AS count FROM jobs WHERE ($1::job_status_enum IS NULL OR status = $1::job_status_enum)', [status]);", "const total = await client.query('SELECT COUNT(*)::int AS count FROM jobs j JOIN presentations p ON p.id=j.presentation_id JOIN projects pr ON pr.id=p.project_id WHERE ($1::job_status_enum IS NULL OR j.status=$1::job_status_enum) AND ($2::text IS NULL OR p.title ILIKE $2 OR pr.name ILIKE $2)', [status,search]);");
+// Job deletion locks presentation first, matching generation and whole-deck deletion.
+const deleteStart=code.indexOf("    fastify.delete('/jobs/:jobId'");
+let before=code.slice(0,deleteStart), deletion=code.slice(deleteStart);
+deletion=deletion.replace("        try {", "        let staged = [];\n        let committed = false;\n        await expireStaleJobs();\n        try {");
+deletion=deletion.replace("            const job = await client.query('SELECT id, presentation_id, revision_id, status FROM jobs WHERE id = $1 FOR UPDATE', [jobId]);", "            const lookup = await client.query('SELECT presentation_id FROM jobs WHERE id=$1',[jobId]);\n            if (!lookup.rowCount) { await client.query('ROLLBACK'); return reply.code(404).send({message:'Geração não encontrada.'}); }\n            await client.query('SELECT id FROM presentations WHERE id=$1 FOR UPDATE',[lookup.rows[0].presentation_id]);\n            const job = await client.query('SELECT id, presentation_id, revision_id, status FROM jobs WHERE id = $1 FOR UPDATE', [jobId]);");
+deletion=deletion.replace('const deletedDirectory = await removeGeneratedJobDirectory(jobId);', 'staged = await stageJobDirectories([jobId]);\n            const deletedDirectory = staged.length > 0;');
+deletion=deletion.replace("            await client.query('COMMIT');", "            await client.query('COMMIT'); committed = true;\n            const cleanupPending = !(await purgeDirectories(staged));");
+deletion=deletion.replace('                deletedDirectory,','                deletedDirectory,\n                cleanupPending,');
+deletion=deletion.replace("            try { await client.query('ROLLBACK'); } catch {}", "            if (!committed) { try { await client.query('ROLLBACK'); await rollbackDirectories(staged); } catch (restoreError) { fastify.log.error({err:restoreError},'Could not restore quarantined files'); } }");
+// Do not apply delete-route edits to the stream route.
+const stream=deletion.indexOf("    fastify.get('/jobs/:jobId/events/stream'");
+deletion=deletion.slice(0,stream)+code.slice(code.indexOf("    fastify.get('/jobs/:jobId/events/stream'"));
+code=before+deletion;
+fs.writeFileSync(file,code);

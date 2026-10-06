@@ -1,0 +1,10 @@
+workflow.json
+workflow-backup*.json
+execution.json
+release.tar.gz
+processor/node_modules/
+processor/dist/
+review/payloads/
+review/context.json
+vendor/
+replay-result.json

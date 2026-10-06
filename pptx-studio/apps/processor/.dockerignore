@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data/
+.env
+.env.*
+*.log
+coverage/
+.vscode/
+.git/
+review-*/
+candidate-inspection/
+Dockerfile.overlay
