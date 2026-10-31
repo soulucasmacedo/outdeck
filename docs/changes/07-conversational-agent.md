@@ -17,7 +17,7 @@ O agente usa o histórico, o slide selecionado e dados estruturados do documento
 
 Novo token validado e testado em inferência real. Modelo configurado: `@cf/openai/gpt-oss-120b`, com `reasoning_effort=medium`. Modelo e esforço podem ser trocados no servidor; nenhum plano de cobrança foi contratado.
 
-O transporte padrão usa `/ai/v1/chat/completions` com streaming real. O endpoint `/ai/run` pode entregar GPT-OSS de forma síncrona; permanece como opção explícita para outros modelos. O cliente aceita os envelopes SSE compatível e nativo, separa UTF-8 fragmentado e exige encerramento confirmado. Uma resposta truncada, cancelada ou limitada por tokens não vira operação de edição. Falhas após o início do stream não reiniciam a inferência automaticamente.
+O transporte padrão usa `/ai/v1/chat/completions` com streaming real. O endpoint `/ai/run` pode entregar GPT-OSS de forma síncrona; permanece como opção explícita para outros modelos. O cliente aceita os envelopes SSE compatível e nativo, separa UTF-8 fragmentado e exige encerramento confirmado. Uma resposta truncada, cancelada ou limitada por tokens não vira operação de edição. Falhas após o início do stream não reiniciam a inferência automaticamente. Referências: [compatibilidade da Cloudflare](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/) e [adaptador oficial](https://github.com/cloudflare/ai/blob/main/packages/workers-ai-provider/src/workersai-chat-language-model.ts).
 
 Em desenvolvimento, a API lê `.env.local` na raiz e aceita `TOKEN_WORKERAI` como alias de `WORKERS_AI_API_TOKEN`. Variáveis já definidas no processo/container têm precedência. Configuração recomendada:
 
@@ -47,6 +47,14 @@ Scripts: `npm run test:streaming` e `npm run test:reliability` na API; `npm run 
 
 ## Publicação
 
-Pacote validado em staging isolado. `ops/conversational-agent/publish.sh` prepara build canônico, backup fresco verificado, troca apenas API e frontend e preserva configuração/container anteriores. Não há migration nova ou troca do processor. Publicação usa revisão e artefato web do CI identificados; o estado implantado deve ser registrado após a execução.
+Publicado em 31/10/2026 após autorização explícita para backup e rollback. Código de runtime: `b31257b80274f6cabd380eff813fc4af38d9e694`. [PR #5](https://github.com/soulucasmacedo/outdeck/pull/5), com os [seis checks do CI aprovados](https://github.com/soulucasmacedo/outdeck/actions/runs/41243927998).
+
+`ops/conversational-agent/publish.sh` executou build canônico, backup fresco verificado e troca apenas da API e frontend. API: outdeck-api:conversation-20261031, com a revisão acima; frontend: artefato outdeck-web do mesmo CI, index-1UqLNfO3.js e index-CoBA83PU.css. Não houve migration ou troca do processor.
+
+Backup e rollback preservados na pasta /root/outdeck-release-20261031/conversation-20261031: before-publish.dump, api.env.before-publish, index.before-publish.html, engine.before-publish.wasm e fonts.before-publish.tar. Container anterior: pptx-api-before-conversation-20261031. A configuração privada nova foi gravada na configuração canônica somente depois das verificações de saúde e do frontend público. O retorno automático não precisou ser acionado.
+
+Teste após a publicação, via HTTPS público e com o novo Workers AI: 11 deltas, primeiro fragmento em 1,75 s e conclusão em 2,52 s. O pedido somente de conversa na cópia Nexora preservou versão/hash da cópia e do original. API e processor healthy; os doze containers restantes (processor mais onze serviços de outros projetos) mantiveram os IDs. Sem reinício da VPS ou troca de senha.
+
+Staging foi encerrado após o aceite para liberar memória; seus volumes sintéticos foram preservados e o banco descartável adicional removido. Não confundir o backup e o container desta entrega com os da release anterior, que também foram preservados.
 
 O suporte a visão sobre pixels do canvas, ferramentas externas e a avaliação ampliada do modelo continuam como evolução posterior. A análise atual usa a estrutura e as medidas do documento.
