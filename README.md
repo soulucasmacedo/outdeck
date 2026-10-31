@@ -43,7 +43,7 @@ Gráficos usam ECharts, com 21 tipos/variantes e três acabamentos. O modo desen
 
 O workspace interno mantém leitura compartilhada entre contas autorizadas. Alterações de projetos, apresentações e jobs são restritas ao responsável ou a administradores; a exclusão de assets compartilhados é administrativa. Não há isolamento entre empresas.
 
-Detalhes, validações e situação de publicação: [confiabilidade do estúdio](docs/changes/06-studio-reliability.md) e [agente conversacional com streaming](docs/changes/07-conversational-agent.md). O [roadmap](docs/plans/outdeck-diagnostico-roadmap-2026-10-31.md) separa a evolução futura do pacote atual.
+Detalhes, validações e situação de publicação: [confiabilidade do estúdio](docs/changes/06-studio-reliability.md), [agente conversacional com streaming](docs/changes/07-conversational-agent.md) e [redesign do workspace](docs/changes/08-workspace-redesign.md). O [roadmap](docs/plans/outdeck-diagnostico-roadmap-2026-10-31.md) separa a evolução futura do pacote atual.
 
 ## Banco e validação
 

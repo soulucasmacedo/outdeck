@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Focus, Hand, Maximize2, Minus, Plus } from 'lucide-react';
 import { toEngineScene } from '@outdeck/deck-model';
 import type { ChartPreviewRequest, Frame } from '@outdeck/deck-model';
 import { BACKGROUND_ELEMENT, OutdeckEngine } from '@outdeck/engine';
@@ -101,10 +102,16 @@ export default function Canvas({ store }: { store: StudioStore }) {
     const canvas = canvasRef.current!;
     let engine: OutdeckEngine | null = null;
     let cancelled = false;
-    OutdeckEngine.create(canvas, '/engine/outdeck_engine.wasm', '/fonts/')
+    OutdeckEngine.create(canvas, '/engine/outdeck_engine.wasm?v=workspace-2', '/fonts/')
       .then((created) => { if (cancelled) { created.destroy(); return; } engine = created; engineRef.current = created; setReady(true); })
       .catch((err) => setEngineError(err instanceof Error ? err.message : 'O canvas não pôde ser iniciado.'));
-    const observer = new ResizeObserver(() => { engine?.resize(); engine?.render(); });
+    const observer = new ResizeObserver(() => {
+      if (!engine || canvas.clientWidth < 1 || canvas.clientHeight < 1) return;
+      engine.resize();
+      const current = store.getState().selection;
+      if (current) engine.focusSlide(current.slide); else engine.fitAll();
+      engine.render();
+    });
     observer.observe(canvas);
     return () => { cancelled = true; observer.disconnect(); engine?.destroy(); engineRef.current = null; };
   }, []);
@@ -268,9 +275,14 @@ export default function Canvas({ store }: { store: StudioStore }) {
         onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick} aria-label="Canvas do deck" role="application" tabIndex={0} />
       {engineError && <div className="studio-canvas-error" role="alert">{engineError}</div>}
       {assetError && <div className="studio-canvas-error" role="alert">{assetError} <button onClick={() => { failed.current.clear(); setAssetError(''); setTexturesVersion((v) => v + 1); }}>Tentar novamente</button></div>}
+      <div className="studio-canvas-context"><span className="studio-canvas-dot"/><strong>{selection ? `Slide ${selection.slide + 1}` : 'Canvas livre'}</strong><span>{deck?.slides.length} slides</span></div>
+      <div className="studio-canvas-hint"><Hand size={13}/><kbd>Espaço</kbd> + arrastar para mover</div>
       <div className="studio-canvas-tools">
-        <button onClick={() => { engineRef.current?.fitAll(); engineRef.current?.render(); }}>Ver tudo</button>
-        <button onClick={() => { const s = store.getState().selection; if (s) { engineRef.current?.focusSlide(s.slide); engineRef.current?.render(); } }}>Focar slide</button>
+        <button aria-label="Diminuir zoom" title="Diminuir zoom" onClick={() => { const c=canvasRef.current;if(c){engineRef.current?.zoom(1/1.2,c.clientWidth/2,c.clientHeight/2);engineRef.current?.render();} }}><Minus size={16}/></button>
+        <button aria-label="Aumentar zoom" title="Aumentar zoom" onClick={() => { const c=canvasRef.current;if(c){engineRef.current?.zoom(1.2,c.clientWidth/2,c.clientHeight/2);engineRef.current?.render();} }}><Plus size={16}/></button>
+        <span/>
+        <button onClick={() => { engineRef.current?.fitAll(); engineRef.current?.render(); }}><Maximize2 size={15}/>Ver tudo</button>
+        <button disabled={!selection} onClick={() => { const s = store.getState().selection; if (s) { engineRef.current?.focusSlide(s.slide); engineRef.current?.render(); } }}><Focus size={15}/>Focar slide</button>
       </div>
     </div>
   );
