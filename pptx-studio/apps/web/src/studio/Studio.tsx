@@ -40,7 +40,7 @@ export default function Studio({ presentationId }: { presentationId: string }) {
     return () => cancelAnimationFrame(frame);
   }, [editTextRequest]);
   const showChat = () => { setChatOpen(true); setActivePanel('chat'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.studio-chat-input textarea')?.focus()); };
-  const showProperties = () => { setInspectorOpen(!inspectorOpen); setActivePanel(activePanel === 'properties' ? 'canvas' : 'properties'); };
+  const showProperties = () => { const next = !inspectorOpen; setInspectorOpen(next); setActivePanel(next ? 'properties' : 'canvas'); };
   const savedLabel = saving ? 'Salvando…' : saveFailure ? 'Falha ao salvar' : recoverableDraft ? 'Rascunho pendente' : status === 'ready' ? 'Salvo' : '';
 
   return (

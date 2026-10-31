@@ -164,6 +164,13 @@ try {
   await route(`/studio/${ids[0]}`,"document.querySelector('canvas') && document.querySelector('.studio-chat-content')");
   await wait("Number(document.querySelector('canvas')?.dataset.loadedTextures)>0",30000);await noOverflow('studio desktop');await snap('studio');
   const stageWidth=await evaluate("document.querySelector('.studio-stage').getBoundingClientRect().width");
+  await evaluate("document.querySelector('[aria-label=\"Mostrar propriedades\"]').click()");
+  await wait("getComputedStyle(document.querySelector('.studio-inspector')).visibility==='hidden'");
+  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await wait("document.querySelector('.studio-stage').getBoundingClientRect().height>300 && getComputedStyle(document.querySelector('.studio-inspector')).display==='none'");
+  await cdp('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});
+  await evaluate("document.querySelector('[aria-label=\"Mostrar propriedades\"]').click()");
+  await wait("document.querySelector('.studio-inspector').getBoundingClientRect().width>200");
   await evaluate("document.querySelector('[aria-label=\"Recolher conversa\"]').click()");
   await wait(`document.querySelector('.studio-stage').getBoundingClientRect().width>${stageWidth+100}`);await snap('studio-focus');
   await evaluate("document.querySelector('[aria-label=\"Expandir conversa\"]').click()");
