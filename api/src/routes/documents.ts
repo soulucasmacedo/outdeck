@@ -18,6 +18,7 @@ const ChatBody = z.object({
   focus_slide_id: z.string().max(80).optional(),
   selected_element_id: z.string().max(80).optional(),
   plan_id: z.string().uuid().optional(),
+  mode: z.enum(['auto','discuss']).default('auto'),
 });
 const PHOSPHOR_NAMES = new Set<string>(icons.map((icon) => icon.name));
 const PHOSPHOR_VARIANTS = new Set(['thin', 'light', 'regular', 'bold', 'fill', 'duotone']);
@@ -97,7 +98,7 @@ export const documentRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
     return chatHistory(id);
   });
 
-  // Server-sent events: status → (document | job)? → message | error → done.
+  // Public reply deltas and activities stream while commands stay server-side until validated.
   fastify.post('/presentations/:id/chat', async (request, reply) => {
     const id = parseId(request.params, reply); if (!id) return;
     const body = ChatBody.safeParse(request.body);
@@ -107,28 +108,33 @@ export const documentRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
 
     reply.hijack();
     const raw = reply.raw;
+    const controller = new AbortController();
+    const disconnected = () => { if (!raw.writableEnded) controller.abort(); };
+    raw.on('close',disconnected);
     raw.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
-    const emit = (event: AgentEvent, data: unknown) => { if (!raw.writableEnded) raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
-    const heartbeat = setInterval(() => { if (!raw.writableEnded) raw.write(': ping\n\n'); }, 15000);
+    const emit = (event: AgentEvent, data: unknown) => { if (!raw.writableEnded && !raw.destroyed) raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
+    const heartbeat = setInterval(() => { if (!raw.writableEnded && !raw.destroyed) raw.write(': ping\n\n'); }, 15000);
     try {
       await runAgentTurn({
         fastify, presentationId: id, sessionId: body.data.session_id, message: body.data.message, principal: request.principal!,
         authorization: String(request.headers.authorization ?? ''), focusSlideId: body.data.focus_slide_id,
         selectedElementId: body.data.selected_element_id, emit,
         planId: body.data.plan_id,
+        mode:body.data.mode,signal:controller.signal,
       });
     } catch (err) {
       request.log.error({ err }, 'Chat stream failed');
       emit('error', { message: 'O agente encontrou um erro inesperado.' });
     } finally {
       clearInterval(heartbeat);
+      raw.off('close',disconnected);
       emit('done', {});
-      raw.end();
+      if (!raw.destroyed) raw.end();
     }
   });
 

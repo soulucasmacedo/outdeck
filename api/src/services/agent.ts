@@ -4,10 +4,11 @@ import { applyCommands, CATALOG_FONTS, COMMAND_DOCS, Command, CommandError, Deck
 import type { OutdeckPrincipal } from '../auth.js';
 import { getClient, query } from '../db/index.js';
 import { applyToDocument, DocumentError, hasDocumentSource, loadDocument } from './documents.js';
-import { ChatMessage, completeChat, decodeJsonObject, LlmError } from './llm.js';
+import { ChatMessage, ChatOptions, checkCancelled, completeChat, decodeJsonObject, LlmError } from './llm.js';
+import { createReplyDecoder } from './agent-stream.js';
 import { advanceEmptyStep, createPlan, finishPlan, resumePlan, SavedPlan } from './plan-store.js';
 
-export type AgentEvent = 'session' | 'status' | 'message' | 'document' | 'job' | 'error' | 'done';
+export type AgentEvent = 'session' | 'status' | 'message' | 'document' | 'job' | 'error' | 'done' | 'assistant_delta' | 'assistant_reset' | 'activity';
 
 interface TurnInput {
   fastify: FastifyInstance;
@@ -19,10 +20,13 @@ interface TurnInput {
   focusSlideId?: string;
   selectedElementId?: string;
   planId?: string;
+  mode?: 'auto' | 'discuss';
+  signal?: AbortSignal;
   emit: (event: AgentEvent, data: unknown) => void;
 }
 
 const MAX_REPAIRS = 3;
+const publicReply = (value: unknown) => typeof value === 'string' ? value.trim().slice(0,12000) : '';
 const clip = (value: unknown, max: number) => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   return text.length > max ? `${text.slice(0, max)}…` : text;
@@ -58,6 +62,7 @@ export function describeElement(element: DeckElement, detailed: boolean): Record
 function deckBrief(deck: Deck, focusSlideId?: string) {
   return {
     title: deck.title,
+    context_note: 'Descrição estruturada do documento, sem inspeção de pixels. As porcentagens de largura/altura são calculadas, não estimadas visualmente.',
     size_emu: deck.size,
     theme: {
       palette: deck.theme.brand_palette ?? { primary: deck.theme.primary_color, secondary: deck.theme.secondary_color, background: deck.theme.background_color },
@@ -74,7 +79,8 @@ function deckBrief(deck: Deck, focusSlideId?: string) {
       title: slide.title,
       background_color: slide.background_color,
       locked: slide.locked || undefined,
-      elements: slide.elements.map((element) => describeElement(element, !focusSlideId || slide.id === focusSlideId)),
+      elements: slide.elements.map((element) => ({ ...describeElement(element, !focusSlideId || slide.id === focusSlideId),
+        width_pct:Number((100*element.frame.w/deck.size.w).toFixed(1)),height_pct:Number((100*element.frame.h/deck.size.h).toFixed(1)) })),
     })),
   };
 }
@@ -99,7 +105,7 @@ Gráficos (o OutDeck desenha com acabamento de designer; o mesmo resultado apare
 - Layout: o gráfico precisa de área própria (mín. 35% da largura e 35% da altura). Se o slide não tiver espaço, refaça-o com slide.replace mantendo título e textos essenciais (mais curtos) e o gráfico grande ao lado ou abaixo.
 - Acabamento: "highlight": índice ou nome da categoria a destacar; "target_value"+"target_label" para meta; "value_prefix":"R$ ", "value_suffix":"%", "decimals", "compact":true (mil/mi/bi);
   "center_label"/"center_caption" no doughnut; "show_legend" quando houver mais de uma série. "render":"native" só se o usuário pedir gráfico editável no PowerPoint.
-- Tamanho: gráfico precisa de área livre de pelo menos 40% da largura e 45% da altura do slide. Nunca sobreponha textos: se não houver espaço, reposicione/encolha os textos ou refaça o slide com slide.replace.`;
+- Tamanho: gráfico precisa de área livre de pelo menos 35% da largura e 35% da altura do slide. Nunca sobreponha textos: se não houver espaço, reposicione/encolha os textos ou refaça o slide com slide.replace.`;
 
 function familyCatalog(): string {
   return FAMILY_GUIDE.map((f) => `- ${f.id} (${f.name}): ${f.look} Ideal para: ${f.best_for.join(', ')}. Evitar: ${f.avoid_for.join(', ')}. Dados: ${f.data}. Energia: ${f.energy}.`).join('\n');
@@ -120,7 +126,17 @@ Regras:
 8. Gráfico é SEMPRE um elemento "chart". Nunca simule gráficos com formas, barras de retângulos ou textos soltos. Nunca invente números: use só dados do deck ou do usuário.
 9. Não use theme.update nem troque fontes/cores do deck a menos que o usuário peça explicitamente. Fontes permitidas: ${CATALOG_FONTS.join(', ')}.
 10. Se o pedido exigir mudanças de layout em 2 ou mais slides (ex.: colocar gráficos em vários slides, refazer vários slides), NÃO escreva os comandos desses slides agora: responda com "plan":[{"slide_id":"...","instruction":"tarefa completa e objetiva para aquele slide, incluindo os números a usar"}]. Ajustes globais pedidos pelo usuário (ex.: theme.update) vão em "commands". Cada slide do plano será editado em seguida, um por vez.
-11. Para trocar o estilo visual do deck inteiro (família), não use comandos: responda com "restyle":{"design_family":"<id>","reason":"..."} e avise que será gerada uma nova versão do deck (ajustes manuais desta versão não são levados).
+11. Para trocar o estilo visual do deck inteiro (família), não use comandos: responda com "restyle":{"design_family":"<id>","reason":"..."}. A recomposição usa o documento atual e preserva exatamente textos, dados e conteúdo protegido.
+
+Conversa e decisões:
+- Você é um parceiro de criação: pode analisar, discutir narrativa, explicar uma escolha visual, comparar direções e tirar dúvidas sem editar o deck.
+- Perguntas como "o que você acha?", "como podemos melhorar?" e "por quê?" pedem conversa: use commands:[] e apresente uma leitura concreta do deck, opções e uma recomendação. Não transforme uma consulta em alterações.
+- Quando houver pedido claro de execução, aja no escopo autorizado. Peça apenas a informação essencial que realmente falta, em uma pergunta por vez. Não faça o usuário repetir o briefing que já consta na conversa.
+- Aproveite o histórico: "sim", "faça isso" e referências a uma proposta anterior devem considerar a proposta discutida.
+- Explique decisões de design em linguagem simples. Pode usar parágrafos, listas curtas e negrito; evite respostas engessadas e resumos telegráficos. Nunca exponha raciocínio interno.
+- Fundamente críticas nos elementos reais: use width_pct, height_pct, font_size e os textos recebidos. Não confunda o tamanho mínimo permitido de um gráfico com seu tamanho atual e não afirme ter visto pixels. Não diga que títulos estão em caixa alta se o texto fornecido não estiver.
+- Separe fatos observados de hipóteses. Uma projeção sem premissas fornecidas não é evidência de retorno; peça os dados necessários antes de propor gráficos de resultados futuros. Prefira primeiro melhorias possíveis com o conteúdo existente.
+- O campo reply é transmitido antes da execução: descreva sua proposta no futuro, sem afirmar que algo já foi salvo ou alterado. O sistema confirma o resultado depois da transação.
 
 Comandos disponíveis:
 ${commands}
@@ -130,8 +146,8 @@ ${ELEMENT_REFERENCE}
 Famílias visuais disponíveis (família atual: ${String(deck.theme.design_family ?? deck.theme.resolved_design_family ?? 'desconhecida')}):
 ${familyCatalog()}
 
-Responda APENAS com um objeto JSON:
-{"reply":"mensagem curta para o usuário explicando o que mudou ou a pergunta","summary":"resumo de até 80 caracteres da alteração","commands":[{"type":"...","args":{...}}]}
+Responda APENAS com um objeto JSON. Escreva "reply" como primeiro campo para o usuário acompanhar a resposta; comandos e instruções internas vêm depois:
+{"reply":"resposta natural, proposta de alteração ou pergunta","summary":"resumo de até 80 caracteres da alteração","commands":[{"type":"...","args":{...}}]}
 ou, para trocar a família: {"reply":"...","restyle":{"design_family":"<id>","reason":"..."}}
 ou, para trabalho em vários slides: {"reply":"o que será feito","summary":"...","commands":[ajustes globais opcionais],"plan":[{"slide_id":"...","instruction":"..."}]}
 
@@ -139,13 +155,13 @@ Deck atual${focusSlideId ? ` (o usuário está olhando o slide ${focusSlideId}${
 ${JSON.stringify(deckBrief(deck, focusSlideId))}`;
 }
 
-const CREATE_SYSTEM_PROMPT = `Você é o diretor de criação do OutDeck. Conversa em português do Brasil para entender a apresentação que o usuário precisa e então dispara a criação.
+const CREATE_SYSTEM_PROMPT = `Você é o diretor de criação do OutDeck. Conversa em português do Brasil como um parceiro de design: ajuda a estruturar a narrativa, compara direções visuais e cria quando o usuário pedir.
 
 Antes de criar você precisa saber: objetivo, público, mensagem central e o conteúdo principal (ou material de referência). Tom, marca, cores e número de slides são opcionais.
-- "reply" é curto (até 600 caracteres): perguntas ou um resumo do que vai criar. Nunca escreva o conteúdo dos slides no "reply".
+- "reply" é uma resposta natural, com parágrafos e listas curtas quando ajudarem: explique propostas, responda dúvidas e faça uma pergunta essencial por vez. Não despeje o conteúdo completo dos slides na conversa. Não exponha raciocínio interno.
 - Nunca invente números, resultados, clientes ou depoimentos; use só o que o usuário informar.
-- Se faltar algo essencial, faça no máximo 3 perguntas objetivas por vez.
-- Se o usuário pedir para criar logo, ou após duas rodadas de perguntas, crie com o que tiver, sem inventar fatos.
+- Consulte o histórico antes de perguntar algo já informado. Para explorar ideias ou discutir design use generate:null; só dispare a criação diante de pedido ou aceite claro do usuário.
+- Se o usuário pedir para criar logo, crie com o que tiver, sem inventar fatos. O campo reply é transmitido antes da criação: descreva a proposta no futuro; nunca afirme que um deck já está pronto.
 
 Escolha a família visual pelo PROPÓSITO (tipo de apresentação, público, tom, quantidade de dados), não pelo nome. Pense em pelo menos 3 candidatas e escolha a de melhor encaixe; evite repetir sempre as mais neutras.
 Se o usuário trouxer cores da marca, inclua "brand_palette":{"background","ink","primary","secondary"} (hex sem #) em "themeConfig".
@@ -154,7 +170,7 @@ No "reply" ao criar, diga em uma frase a família escolhida e por quê, e cite 2
 Famílias:
 ${FAMILY_GUIDE.map((f) => `- ${f.id} (${f.name}): ${f.look} Ideal para: ${f.best_for.join(', ')}. Evitar: ${f.avoid_for.join(', ')}. Dados: ${f.data}.`).join('\n')}
 
-Responda APENAS com um objeto JSON:
+Responda APENAS com um objeto JSON, escrevendo "reply" como primeiro campo para o usuário acompanhar a resposta:
 {"reply":"mensagem para o usuário","generate":null}
 ou, quando for criar:
 {"reply":"mensagem dizendo que vai criar, a família escolhida e 2 alternativas","generate":{"title":"...","objective":"...","audience":"...","keyMessage":"...","tone":"...","sourceMaterial":"conteúdo e fatos fornecidos pelo usuário, sem inventar","callToAction":"...","slideCount":8,"prompt":"briefing completo em texto corrido","design_family":"<id>","design_reason":"...","themeConfig":{"brand_palette":{...}}}}`;
@@ -171,10 +187,48 @@ async function ensureSession(presentationId: string, userId: string, sessionId?:
 }
 
 async function saveMessage(sessionId: string, role: 'user' | 'assistant', content: string, turnId: string | null, metadata: Record<string, unknown> = {}) {
-  await query('INSERT INTO chat_messages (session_id, role, content, turn_id, metadata) VALUES ($1, $2, $3, $4, $5)',
-    [sessionId, role, content.slice(0, 20000), turnId, JSON.stringify(metadata)]);
+  const id = typeof metadata.messageId === 'string' ? metadata.messageId : randomUUID();
+  await query('INSERT INTO chat_messages (id, session_id, role, content, turn_id, metadata) VALUES ($1, $2, $3, $4, $5, $6)',
+    [id, sessionId, role, content.slice(0, 20000), turnId, JSON.stringify(metadata)]);
   await query('UPDATE chat_sessions SET updated_at = NOW() WHERE id = $1', [sessionId]);
 }
+
+interface Activity { id: string; label: string; status: 'running' | 'complete' | 'error'; detail?: string }
+
+/** Only explicit public progress and the reply string leave the model boundary. */
+function turnStream(input: TurnInput, sessionId: string) {
+  const messageId = randomUUID();
+  const activities = new Map<string,Activity>();
+  const activity = (id: string,label: string,status: Activity['status'] = 'running',detail?: string) => {
+    const item = { id: `${messageId}:${id}`,label,status,...(detail ? { detail } : {}) };
+    activities.set(id,item); input.emit('activity',item);
+  };
+  return {
+    messageId, activity,
+    async propose(messages: ChatMessage[], options: ChatOptions) {
+      checkCancelled(input.signal);
+      input.emit('assistant_reset',{ messageId });
+      let pending = '', timer: ReturnType<typeof setTimeout> | undefined;
+      const flush = () => { clearTimeout(timer); timer = undefined; if (pending) { const delta = pending; pending = ''; input.emit('assistant_delta',{messageId,delta}); } };
+      const decoder = createReplyDecoder((delta) => { pending += delta; timer ??= setTimeout(flush,35); });
+      activity('reason','Preparando a resposta');
+      try {
+        const raw = await completeChat(messages,{ ...options,signal:input.signal,onDelta:(text) => decoder.push(text),
+          onThinking:() => activity('reason','Analisando o pedido e o contexto') });
+        activity('reason','Proposta preparada','complete');
+        return raw;
+      } finally { flush(); }
+    },
+    async finish(content: string,turnId: string | null = null,metadata: Record<string,unknown> = {}) {
+      for (const [key,item] of activities) if (item.status === 'running') activity(key,item.label,metadata.error ? 'error' : 'complete');
+      const details = { ...metadata,messageId,activities:[...activities.values()] };
+      await saveMessage(sessionId,'assistant',content,turnId,details);
+      input.emit('message',{ id:messageId,role:'assistant',content,...(turnId ? { turnId } : {}),...details });
+    },
+  };
+}
+
+type TurnStream = ReturnType<typeof turnStream>;
 
 async function recentHistory(sessionId: string): Promise<ChatMessage[]> {
   const result = await query(
@@ -284,6 +338,7 @@ interface PlanContext {
   deck: Deck; globalCommands: Command[]; plan: Array<{ slide_id: string; instruction: string }>;
   version: number; saved?: SavedPlan;
   mode?: 'edit' | 'restyle';
+  signal?: AbortSignal; stream: TurnStream;
   emit: TurnInput['emit']; log: FastifyInstance['log'];
 }
 
@@ -297,6 +352,7 @@ async function runSlidePlan(ctx: PlanContext): Promise<void> {
   const done: number[] = [];
   let failure: { code: string; message: string } | undefined;
   const apply = async (commands: Command[], summary: string) => {
+    checkCancelled(ctx.signal);
     const result = await applyToDocument(ctx.presentationId, { commands, actor: 'agent', actorId: ctx.principalId, summary, turnId: plan.turn_id,
       baseVersion: version, planId: plan.id, planStep: plan.next_step });
     deck = result.deck;
@@ -307,24 +363,29 @@ async function runSlidePlan(ctx: PlanContext): Promise<void> {
     ctx.emit('document', { ...result, turnId: plan.turn_id });
   };
   try {
+    checkCancelled(ctx.signal);
     if (plan.next_step === 0) {
       if (plan.global_commands.length) {
         checkChartLayout(deck, plan.global_commands);
         ctx.emit('status', { text: 'Aplicando ajustes gerais...' });
+        ctx.stream.activity('apply','Aplicando ajustes gerais');
         await apply(plan.global_commands, plan.summary);
+        ctx.stream.activity('apply','Ajustes gerais salvos','complete');
       } else { await advanceEmptyStep(plan); plan.next_step = 1; }
     }
     for (let index = plan.next_step - 1; index < plan.steps.length; index += 1) {
+      checkCancelled(ctx.signal);
       const step = plan.steps[index];
       const number = deck.slides.findIndex((slide) => slide.id === step.slide_id) + 1;
       if (!number) throw new DocumentError(409, 'SLIDE_NOT_FOUND', 'Um slide do plano foi removido. Revise o pedido.');
       ctx.emit('status', { text: `Slide ${number} (${index + 1} de ${plan.steps.length}): ${clip(step.instruction, 70)}` });
+      ctx.stream.activity(`slide-${step.slide_id}`,`Refinando slide ${number}`,'running',clip(step.instruction,160));
       const messages: ChatMessage[] = [{ role: 'system', content: slideSystemPrompt(deck, step.slide_id) },
         { role: 'user', content: `Pedido: ${plan.request}\n\nTarefa neste slide: ${step.instruction}` }];
       for (let attempt = 0; ; attempt += 1) {
         let raw = '';
         try {
-          raw = await completeChat(messages, { maxTokens: 9000, json: true });
+          raw = await completeChat(messages, { maxTokens: 9000, json: true,signal:ctx.signal });
           const commands = parseCommands(decodeJsonObject(raw).commands);
           if (!commands.length) throw new DocumentError(422, 'AI_EMPTY_COMMANDS', 'O passo precisa de comandos para executar a tarefa.');
           if (commands.some((command) => !SLIDE_COMMANDS.includes(command.type) || command.args.slide_id !== step.slide_id)) throw new DocumentError(422, 'AI_SCOPE', `Altere apenas o slide ${step.slide_id}.`);
@@ -332,6 +393,7 @@ async function runSlidePlan(ctx: PlanContext): Promise<void> {
           if (plan.mode === 'restyle') checkRestyleContent(deck, commands, step.slide_id);
           await apply(commands, `${plan.summary} - slide ${number}`);
           done.push(number);
+          ctx.stream.activity(`slide-${step.slide_id}`,`Slide ${number} salvo`,'complete');
           break;
         } catch (err) {
           const repairable = (err instanceof DocumentError && err.statusCode === 422) || (err instanceof LlmError && err.code === 'AI_JSON') || err instanceof SyntaxError;
@@ -348,12 +410,12 @@ async function runSlidePlan(ctx: PlanContext): Promise<void> {
   let reply = done.length ? `Slides atualizados: ${done.join(', ')}.` : applied ? 'Ajustes gerais salvos.' : 'Nenhuma nova tarefa foi aplicada.';
   if (failure) reply += `\n\nPlano pausado: ${failure.message} Os passos pendentes foram salvos; use “Retomar pendências”.`;
   else reply += '\n\nPedido concluído.';
-  const metadata = { planId: failure ? plan.id : undefined, planStatus: failure ? 'paused' : 'completed', done, errorCode: failure?.code };
-  await saveMessage(ctx.sessionId, 'assistant', reply, applied ? plan.turn_id : null, metadata);
-  ctx.emit('message', { role: 'assistant', content: reply, ...(applied ? { turnId: plan.turn_id } : {}), ...metadata });
+  const metadata = { planId: failure ? plan.id : undefined, planStatus: failure ? 'paused' : 'completed', done, errorCode: failure?.code, error:Boolean(failure) };
+  await ctx.stream.finish(reply,applied ? plan.turn_id : null,metadata);
 }
 
 export async function runAgentTurn(input: TurnInput): Promise<void> {
+  checkCancelled(input.signal);
   const client = await getClient();
   let acquired = false;
   try {
@@ -372,33 +434,39 @@ async function executeAgentTurn(input: TurnInput): Promise<void> {
   const sessionId = await ensureSession(presentationId, principal.id, input.sessionId);
   emit('session', { sessionId });
   const history = await recentHistory(sessionId);
-  await saveMessage(sessionId, 'user', input.message, null, { focusSlideId: input.focusSlideId, selectedElementId: input.selectedElementId });
+  await saveMessage(sessionId, 'user', input.message, null, { focusSlideId: input.focusSlideId, selectedElementId: input.selectedElementId,mode:input.mode ?? 'auto' });
+  const stream = turnStream(input,sessionId);
+  const modePrompt = input.mode === 'discuss' ? '\n\nMODO CONVERSAR: responda apenas para discutir, analisar ou planejar. Não execute, não gere e não retome planos; retorne commands:[], sem plan, restyle ou generate, mesmo diante de pedido de execução. Explique que o usuário pode escolher o modo Agir para aplicar a proposta.' : '';
 
   try {
+    checkCancelled(input.signal);
     if (!(await hasDocumentSource(presentationId))) {
       emit('status', { text: 'Entendendo a sua ideia…' });
-      const messages: ChatMessage[] = [{ role: 'system', content: CREATE_SYSTEM_PROMPT }, ...history, { role: 'user', content: input.message }];
+      const messages: ChatMessage[] = [{ role: 'system', content: CREATE_SYSTEM_PROMPT+modePrompt }, ...history, { role: 'user', content: input.message }];
       let output: Record<string, any> | undefined;
       for (let attempt = 0; !output; attempt += 1) {
-        const raw = await completeChat(messages, { maxTokens: 6000, temperature: 0.3, json: true });
+        const raw = await stream.propose(messages, { maxTokens: 6000, temperature: 0.3, json: true });
         try {
           output = decodeJsonObject(raw);
         } catch (err) {
-          fastify.log.warn({ presentationId, sample: raw.slice(0, 500) }, 'Agent returned invalid JSON (create)');
+          fastify.log.warn({ presentationId }, 'Agent returned invalid JSON (create)');
           if (attempt === MAX_REPAIRS) throw err;
           messages.push({ role: 'assistant', content: raw.slice(0, 4000) }, { role: 'user', content: 'Sua resposta não era um JSON válido. Responda novamente apenas com o objeto JSON pedido.' });
         }
       }
-      const reply = clip(output.reply, 4000) || 'Certo.';
+      const reply = publicReply(output.reply) || 'Como você quer estruturar essa apresentação?';
       let jobId: string | undefined;
-      if (output.generate && typeof output.generate === 'object') {
+      if (input.mode !== 'discuss' && output.generate && typeof output.generate === 'object') {
+        checkCancelled(input.signal);
         emit('status', { text: 'Iniciando a criação do deck…' });
+        stream.activity('generate','Iniciando a criação do deck');
         const { design_family: family, design_reason: reason, themeConfig: rawTheme, ...generate } = output.generate as Record<string, any>;
         const slideCount = Math.max(3, Math.min(20, Number(generate.slideCount) || 8));
         const themeConfig: Record<string, unknown> = rawTheme && typeof rawTheme === 'object' ? { ...rawTheme } : {};
         // The studio agent decides the family from the purpose guide; the pipeline only lays it out.
         if (!FAMILY_IDS.has(family)) throw new DocumentError(422, 'INVALID_FAMILY', 'Escolha uma familia visual valida.');
         Object.assign(themeConfig, { design_family: family, style_selection: 'explicit', design_decision: { family, reason: clip(reason,1000), objective: clip(generate.objective,1000), audience: clip(generate.audience,500) } });
+        checkCancelled(input.signal);
         const response = await fastify.inject({
           method: 'POST',
           url: `/api/v1/presentations/${presentationId}/generate`,
@@ -409,74 +477,82 @@ async function executeAgentTurn(input: TurnInput): Promise<void> {
         if (response.statusCode >= 300) throw new DocumentError(response.statusCode, 'GENERATE_FAILED', body.message || 'Não foi possível iniciar a criação.');
         jobId = body.jobId;
         emit('job', { jobId });
+        stream.activity('generate','Criação iniciada','complete');
       }
-      await saveMessage(sessionId, 'assistant', reply, null, jobId ? { jobId } : {});
-      emit('message', { role: 'assistant', content: reply });
+      await stream.finish(reply+(jobId ? '\n\nA criação foi iniciada; você pode acompanhar o progresso aqui.' : ''),null,jobId ? { jobId } : {});
       return;
     }
 
     emit('status', { text: 'Lendo o deck…' });
+    stream.activity('context','Lendo a apresentação e a conversa');
     const state = await loadDocument(presentationId, principal.id);
-    if (input.planId || /^(retomar|continuar|tentar novamente)\b/i.test(input.message.trim())) {
+    stream.activity('context','Contexto carregado','complete');
+    const resumeRequested = /^(retomar(?: pendências)?|continuar (?:o )?plano|tentar novamente (?:o )?plano)[.!?]?$/i.test(input.message.trim());
+    const pending = resumeRequested ? await query("SELECT id FROM agent_plans WHERE presentation_id=$1 AND status IN ('running','paused') LIMIT 1",[presentationId]) : null;
+    if (input.mode !== 'discuss' && (input.planId || pending?.rowCount)) {
       const saved = await resumePlan(presentationId, state.version, input.planId);
       await runSlidePlan({ presentationId, principalId: principal.id, sessionId, request: saved.request, reply: saved.reply, summary: saved.summary,
-        deck: state.deck, version: state.version, globalCommands: saved.global_commands, plan: saved.steps, saved, emit, log: fastify.log });
+        deck: state.deck, version: state.version, globalCommands: saved.global_commands, plan: saved.steps, saved, emit, log: fastify.log,signal:input.signal,stream });
       return;
     }
     const messages: ChatMessage[] = [
-      { role: 'system', content: editSystemPrompt(state.deck, input.focusSlideId, input.selectedElementId) },
+      { role: 'system', content: editSystemPrompt(state.deck, input.focusSlideId, input.selectedElementId)+modePrompt },
       ...history,
       { role: 'user', content: input.message },
     ];
 
     for (let attempt = 0; attempt <= MAX_REPAIRS; attempt += 1) {
       emit('status', { text: attempt ? 'Corrigindo a proposta…' : 'Pensando nas alterações…' });
-      const raw = await completeChat(messages, { maxTokens: 12000, json: true });
+      const raw = await stream.propose(messages, { maxTokens: 12000, json: true });
       let output: Record<string, any>;
       try {
         output = decodeJsonObject(raw);
+        checkCancelled(input.signal);
+        // Read-only mode is enforced here, independently of model compliance.
+        if (input.mode === 'discuss') { await stream.finish(publicReply(output.reply) || 'Podemos explorar a narrativa, os dados e a direção visual antes de editar.'); return; }
         if (output.restyle && typeof output.restyle === 'object') {
           const family = String(output.restyle.design_family ?? '');
           const guide = familyGuide(family);
           if (!guide) throw new DocumentError(422, 'INVALID_FAMILY', `Família inválida: ${family}. Use um dos ids listados.`);
-          emit('status', { text: `Gerando nova versão em ${guide.name}…` });
+          emit('status', { text: `Recompondo o estilo em ${guide.name}…` });
           const editable = state.deck.slides.filter((slide) => !slide.locked);
           if (!editable.length) throw new DocumentError(409, 'LOCKED', 'Todos os slides foram travados.');
           await query('INSERT INTO document_checkpoints (presentation_id,version,doc,reason) VALUES ($1,$2,$3,$4)', [presentationId,state.version,JSON.stringify(state.deck),'before_restyle']);
           const protectedContent = state.deck.slides.some((slide) => slide.locked || slide.elements.some((element) => element.locked));
-          await runSlidePlan({ presentationId, principalId: principal.id, sessionId, request: input.message, reply: clip(output.reply,4000), summary: `Estilo ${guide.name}`,
+          await runSlidePlan({ presentationId, principalId: principal.id, sessionId, request: input.message, reply: publicReply(output.reply), summary: `Estilo ${guide.name}`,
             deck: state.deck, version: state.version, mode: 'restyle', globalCommands: protectedContent ? [] : [{ type: 'theme.update', args: { patch: { design_family: family } } }],
-            plan: editable.map((slide) => ({ slide_id: slide.id, instruction: `Recomponha este slide usando ${guide.name}: ${guide.look}. Preserve fatos, numeros e elementos travados do documento atual. Use as fontes e a paleta da marca. Graficos usam design ${guide.chart_design}. Preserve o conteudo editado pelo usuario.` })), emit, log: fastify.log });
+            plan: editable.map((slide) => ({ slide_id: slide.id, instruction: `Recomponha este slide usando ${guide.name}: ${guide.look}. Preserve fatos, numeros e elementos travados do documento atual. Use as fontes e a paleta da marca. Graficos usam design ${guide.chart_design}. Preserve o conteudo editado pelo usuario.` })), emit, log: fastify.log,signal:input.signal,stream });
           return;
         }
         const commands = parseCommands(output.commands);
         const plan = parsePlan(output.plan, state.deck);
-        const reply = clip(output.reply, 4000) || (commands.length ? 'Pronto.' : 'Certo.');
+        const reply = publicReply(output.reply) || (commands.length ? 'Vou aplicar os ajustes solicitados.' : 'Podemos explorar a narrativa ou a direção visual. Por onde você prefere começar?');
         if (plan.length) {
           if (commands.length) checkChartLayout(state.deck, commands);
           await runSlidePlan({
             presentationId, principalId: principal.id, sessionId, request: input.message, reply, summary: clip(output.summary || input.message, 80),
-            deck: state.deck, version: state.version, globalCommands: commands, plan, emit, log: fastify.log,
+            deck: state.deck, version: state.version, globalCommands: commands, plan, emit, log: fastify.log,signal:input.signal,stream,
           });
           return;
         }
         if (!commands.length) {
-          await saveMessage(sessionId, 'assistant', reply, null);
-          emit('message', { role: 'assistant', content: reply });
+          await stream.finish(reply);
           return;
         }
         checkChartLayout(state.deck, commands);
         emit('status', { text: 'Aplicando no deck…' });
+        stream.activity('apply','Validando e aplicando os ajustes');
+        checkCancelled(input.signal);
         const applied = await applyToDocument(presentationId, {
           commands, actor: 'agent', actorId: principal.id, baseVersion: state.version, summary: clip(output.summary || input.message, 80),
         });
-        await saveMessage(sessionId, 'assistant', reply, applied.turnId, { commands: commands.length, version: applied.version });
+        stream.activity('apply','Alterações salvas','complete');
         emit('document', { version: applied.version, deck: applied.deck, canUndo: applied.canUndo, canRedo: applied.canRedo, turnId: applied.turnId });
-        emit('message', { role: 'assistant', content: reply, turnId: applied.turnId });
+        await stream.finish(reply+'\n\nAlterações salvas no deck.',applied.turnId,{ commands:commands.length,version:applied.version });
         return;
       } catch (err) {
         const repairable = (err instanceof DocumentError && err.statusCode === 422) || (err instanceof LlmError && err.code === 'AI_JSON') || err instanceof SyntaxError;
-        if (!(err instanceof DocumentError)) fastify.log.warn({ presentationId, sample: raw.slice(0, 500) }, 'Agent returned invalid JSON (edit)');
+        if (!(err instanceof DocumentError)) fastify.log.warn({ presentationId }, 'Agent returned invalid JSON (edit)');
         if (!repairable || attempt === MAX_REPAIRS) throw err;
         messages.push({ role: 'assistant', content: raw.slice(0, 12000) });
         messages.push({ role: 'user', content: `Sua resposta não pôde ser aplicada: ${(err as Error).message} Corrija e responda novamente o JSON completo.` });
@@ -485,8 +561,8 @@ async function executeAgentTurn(input: TurnInput): Promise<void> {
   } catch (err) {
     const message = err instanceof LlmError || err instanceof DocumentError ? err.message : 'O agente encontrou um erro inesperado. Tente novamente.';
     if (!(err instanceof LlmError || err instanceof DocumentError)) fastify.log.error({ err, presentationId }, 'Agent turn failed');
-    await saveMessage(sessionId, 'assistant', message, null, { error: true }).catch(() => undefined);
-    emit('error', { message });
+    await stream.finish(message,null,{ error:true,errorCode:err instanceof LlmError || err instanceof DocumentError ? err.code : 'AGENT_FAILED' }).catch(() => undefined);
+    emit('error', { message,messageId:stream.messageId,code:err instanceof LlmError || err instanceof DocumentError ? err.code : 'AGENT_FAILED' });
   }
 }
 
@@ -494,7 +570,7 @@ export async function chatHistory(presentationId: string) {
   const session = await query('SELECT id FROM chat_sessions WHERE presentation_id = $1 ORDER BY updated_at DESC LIMIT 1', [presentationId]);
   if (!session.rowCount) return { sessionId: null, messages: [] };
   const messages = await query(
-    'SELECT id, role, content, turn_id, metadata, created_at FROM chat_messages WHERE session_id = $1 ORDER BY created_at LIMIT 200',
+    'SELECT * FROM (SELECT id, role, content, turn_id, metadata, created_at FROM chat_messages WHERE session_id = $1 ORDER BY created_at DESC, id DESC LIMIT 200) recent ORDER BY created_at, id',
     [session.rows[0].id],
   );
   return {

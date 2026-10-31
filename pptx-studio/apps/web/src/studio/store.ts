@@ -2,9 +2,12 @@ import { useSyncExternalStore } from 'react';
 import { applyCommands, CommandError } from '@outdeck/deck-model';
 import type { Command, Deck } from '@outdeck/deck-model';
 import { api, apiBase, ApiError, getApiToken } from '../api';
+import { appendAssistantDelta, ChatEventParser, completeAssistantMessage, resetAssistantDraft } from './chat-stream';
+import type { AgentActivity, ChatItem } from './chat-stream';
+
+export type { AgentActivity, ChatItem } from './chat-stream';
 
 export type Selection = { slide: number; elementId: string | null } | null;
-export type ChatItem = { id: string; role: 'user' | 'assistant'; content: string; turnId?: string | null; error?: boolean; planId?: string };
 export type JobState = { id: string; kind: 'generate' | 'export'; status: string; progress: number; step: string; error?: string | null };
 
 export interface StudioState {
@@ -25,17 +28,24 @@ export interface StudioState {
   sessionId: string | null;
   agentBusy: boolean;
   agentStatus: string;
+  agentMode: 'auto' | 'discuss';
+  agentActivities: AgentActivity[];
   job: JobState | null;
 }
 
 type DocumentResponse = { version: number; deck: Deck; canUndo: boolean; canRedo: boolean };
+type ChatHistoryResponse = { sessionId: string | null; messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; turnId: string | null; metadata?: { error?: boolean; errorCode?: string; planId?: string; activities?: AgentActivity[] } }> };
+const historyMessages = (history: ChatHistoryResponse): ChatItem[] => history.messages.map((m) => ({
+  id: m.id, role: m.role, content: m.content, turnId: m.turnId, planId: m.metadata?.planId, activities: m.metadata?.activities,
+  error: Boolean(m.metadata?.error) && m.metadata?.errorCode !== 'AI_CANCELLED', errorCode: m.metadata?.errorCode, interrupted: m.metadata?.errorCode === 'AI_CANCELLED',
+}));
 const TERMINAL = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT']);
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function createStudioStore(presentationId: string) {
   let state: StudioState = {
     status: 'loading', error: '', notice: '', deck: null, version: 0, canUndo: false, canRedo: false, saving: false,
-    selection: null, focusRequest: 0, editTextRequest: 0, chat: [], sessionId: null, agentBusy: false, agentStatus: '', job: null, saveFailure: '', recoverableDraft: false,
+    selection: null, focusRequest: 0, editTextRequest: 0, chat: [], sessionId: null, agentBusy: false, agentStatus: '', agentMode: 'auto', agentActivities: [], job: null, saveFailure: '', recoverableDraft: false,
   };
   const listeners = new Set<() => void>();
   /** Last deck confirmed by the server; optimistic edits are rebased on it when a request fails. */
@@ -45,6 +55,7 @@ export function createStudioStore(presentationId: string) {
   let disposed = false;
   let saveError = '';
   let editGeneration = 0;
+  let chatController: AbortController | null = null;
   type PendingEdit = { commands: Command[]; summary: string; operationId: string };
   const pending = new Map<string, PendingEdit>();
   const draftKey = `outdeck-draft:${presentationId}`;
@@ -78,9 +89,9 @@ export function createStudioStore(presentationId: string) {
     try {
       const [doc, history] = await Promise.all([
         api<DocumentResponse & { status: 'ready' | 'empty' }>(`${base}/document`).then((d) => (d.status === 'empty' ? null : d)),
-        api<{ sessionId: string | null; messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; turnId: string | null; metadata?: { error?: boolean; planId?: string } }> }>(`${base}/chat`),
+        api<ChatHistoryResponse>(`${base}/chat`),
       ]);
-      set({ sessionId: history.sessionId, chat: history.messages.map((m) => ({ id: m.id, role: m.role, content: m.content, turnId: m.turnId, planId: m.metadata?.planId, error: Boolean(m.metadata?.error) })) });
+      set({ sessionId: history.sessionId, chat: historyMessages(history) });
       if (doc) adopt(doc);
       else set({ status: 'empty' });
       if (readDraft().length) set({ recoverableDraft: true, notice: 'Há alterações locais que não foram confirmadas. Você pode recuperá-las.' });
@@ -178,16 +189,35 @@ export function createStudioStore(presentationId: string) {
   async function sendChat(message: string, planId?: string) {
     const text = message.trim();
     if (!text || state.agentBusy) return;
-    set({ chat: [...state.chat, { id: uid(), role: 'user', content: text }], agentBusy: true, agentStatus: 'Enviando…', error: '' });
-    await queue; // let pending manual edits land first so the agent sees them
-    if (saveError) { set({ agentBusy: false, agentStatus: '', error: `Salve as alterações antes de continuar. ${saveError}` }); return; }
-    const slide = state.selection && state.deck ? state.deck.slides[state.selection.slide] : undefined;
+    const controller = new AbortController();
+    chatController = controller;
+    const requestMode = planId ? 'auto' : state.agentMode;
+    const knownMessageIds = new Set(state.chat.map((item) => item.id));
+    let assistantId: string | undefined;
+    let completed = false;
+    let reportedError = false;
+    const finishActivities = (failed = false) => state.agentActivities.map((item) => item.status === 'running' ? { ...item, status: failed ? 'error' as const : 'complete' as const } : item);
+    const interruptDraft = () => set({ chat: state.chat.map((item) => item.streaming ? { ...item, streaming: false, interrupted: true, activities: finishActivities(true) } : item) });
+    const reportError = (content: string, messageId?: string) => {
+      if (reportedError) return;
+      reportedError = true;
+      if (messageId && state.chat.some((item) => item.id === messageId && (item.error || item.errorCode))) return;
+      interruptDraft();
+      set({ chat: [...state.chat, { id: uid(), role: 'assistant', content, error: true, activities: assistantId ? undefined : finishActivities(true) }] });
+    };
+    set({ chat: [...state.chat, { id: uid(), role: 'user', content: text }], agentBusy: true, agentStatus: 'Enviando…', agentActivities: [], error: '' });
     try {
+      await queue; // let pending manual edits land first so the agent sees them
+      controller.signal.throwIfAborted();
+      if (state.recoverableDraft || saveError) throw new Error(`Recupere ou salve as alterações antes de continuar.${saveError ? ` ${saveError}` : ''}`);
+      const slide = state.selection && state.deck ? state.deck.slides[state.selection.slide] : undefined;
       const response = await fetch(`${apiBase}${base}/chat`, {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${getApiToken()}` },
         body: JSON.stringify({
           message: text,
+          mode: requestMode,
           ...(planId ? { plan_id: planId } : {}),
           ...(state.sessionId ? { session_id: state.sessionId } : {}),
           ...(slide ? { focus_slide_id: slide.id } : {}),
@@ -200,31 +230,73 @@ export function createStudioStore(presentationId: string) {
       }
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      let buffer = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let boundary;
-        while ((boundary = buffer.indexOf('\n\n')) >= 0) {
-          const chunk = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          const event = /^event: (.+)$/m.exec(chunk)?.[1];
-          const data = /^data: (.+)$/m.exec(chunk)?.[1];
-          if (!event || !data) continue;
+      const parser = new ChatEventParser();
+      const consume = (events: Array<{ event: string; data: string }>) => {
+        for (const { event, data } of events) {
           const payload = JSON.parse(data);
           if (event === 'session') set({ sessionId: payload.sessionId });
           else if (event === 'status') set({ agentStatus: payload.text });
-          else if (event === 'document') adopt(payload);
+          else if (event === 'activity') {
+            const activity = payload as AgentActivity;
+            if (!activity.id || !activity.label || !['running', 'complete', 'error'].includes(activity.status)) continue;
+            const found = state.agentActivities.some((item) => item.id === activity.id);
+            set({ agentActivities: found ? state.agentActivities.map((item) => item.id === activity.id ? activity : item) : [...state.agentActivities, activity] });
+          } else if (event === 'assistant_delta') {
+            assistantId = payload.messageId || assistantId || uid();
+            if (typeof payload.delta === 'string') set({ chat: appendAssistantDelta(state.chat, assistantId!, payload.delta) });
+          } else if (event === 'assistant_reset') {
+            assistantId = payload.messageId || assistantId;
+            if (assistantId) set({ chat: resetAssistantDraft(state.chat, assistantId) });
+          } else if (event === 'document') adopt(payload);
           else if (event === 'job') watchJob(payload.jobId, 'generate');
-          else if (event === 'message') set({ chat: [...state.chat.map((item) => ({ ...item, planId: undefined })), { id: uid(), role: 'assistant', content: payload.content, turnId: payload.turnId, planId: payload.planId }] });
-          else if (event === 'error') set({ chat: [...state.chat, { id: uid(), role: 'assistant', content: payload.message, error: true }] });
+          else if (event === 'message') {
+            const id = payload.id || payload.messageId || assistantId || uid();
+            // The final, persisted message replaces its streamed draft in the same row.
+            const chat = assistantId && assistantId !== id ? state.chat.map((item) => item.id === assistantId ? { ...item, id } : item) : state.chat;
+            set({ chat: completeAssistantMessage(chat, { id, role: 'assistant', content: String(payload.content ?? ''), turnId: payload.turnId, planId: payload.planId,
+              error: Boolean(payload.error) && payload.errorCode !== 'AI_CANCELLED', errorCode: payload.errorCode, interrupted: payload.errorCode === 'AI_CANCELLED', activities: finishActivities(Boolean(payload.error)) }) });
+            assistantId = undefined;
+          } else if (event === 'error') reportError(payload.message || 'Não foi possível concluir a resposta.', payload.messageId);
+          else if (event === 'done') completed = true;
         }
+      };
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) { consume(parser.push(decoder.decode(), true)); break; }
+          consume(parser.push(decoder.decode(value, { stream: true })));
+        }
+      } finally {
+        reader.releaseLock();
       }
+      if (!completed && !reportedError) throw new Error('A conexão foi interrompida antes de concluir a resposta. O texto recebido foi preservado.');
     } catch (err) {
-      set({ chat: [...state.chat, { id: uid(), role: 'assistant', content: err instanceof Error ? err.message : 'Falha na conversa.', error: true }] });
+      if (controller.signal.aborted) {
+        interruptDraft();
+        if (!disposed) {
+          set({ notice: 'Resposta interrompida. Alterações já confirmadas foram mantidas.' });
+          // A command committed just before disconnect remains authoritative.
+          try { const doc = await api<DocumentResponse & { status: 'ready' | 'empty' }>(`${base}/document`, { signal: AbortSignal.timeout(2000) }); if (doc.status === 'ready') adopt(doc); } catch { /* next reload reconciles a transient connection failure */ }
+          // The server persists a cancellation receipt after aborting its provider call.
+          // Briefly allow that receipt to arrive so a paused plan can be resumed here.
+          for (let attempt = 0; attempt < 3 && !disposed; attempt += 1) {
+            try {
+              const history = await api<ChatHistoryResponse>(`${base}/chat`, { signal: AbortSignal.timeout(2000) });
+              const last = history.messages[history.messages.length - 1];
+              if (last?.role === 'assistant' && last.metadata?.errorCode === 'AI_CANCELLED' && !knownMessageIds.has(last.id)) {
+                set({ sessionId: history.sessionId, chat: historyMessages(history) }); break;
+              }
+            } catch { break; }
+            if (attempt < 2) await new Promise((resolve) => window.setTimeout(resolve, 120));
+          }
+        }
+      } else reportError(err instanceof TypeError
+        ? 'A conexão foi interrompida antes de concluir a resposta. O texto recebido foi preservado.'
+        : err instanceof SyntaxError ? 'Não foi possível interpretar a resposta do agente. O texto recebido foi preservado.'
+          : err instanceof Error ? err.message : 'Falha na conversa.');
     } finally {
-      set({ agentBusy: false, agentStatus: '' });
+      if (chatController === controller) chatController = null;
+      set({ agentBusy: false, agentStatus: '', agentActivities: [] });
     }
   }
 
@@ -246,10 +318,12 @@ export function createStudioStore(presentationId: string) {
     redo: () => history('redo'),
     exportDeck,
     sendChat,
+    stopChat: () => { if (chatController) { set({ agentStatus: 'Interrompendo…' }); chatController.abort(); } },
+    setAgentMode: (agentMode: StudioState['agentMode']) => { if (!state.agentBusy) set({ agentMode }); },
     select: (selection: Selection, focus = false) => set({ selection, ...(focus ? { focusRequest: state.focusRequest + 1 } : {}) }),
     requestTextEdit: () => set({ editTextRequest: state.editTextRequest + 1 }),
     clearMessages: () => set({ error: '', notice: '' }),
-    dispose: () => { disposed = true; window.clearTimeout(pollTimer); },
+    dispose: () => { disposed = true; chatController?.abort(); window.clearTimeout(pollTimer); },
   };
 }
 

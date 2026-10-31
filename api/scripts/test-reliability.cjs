@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { test, after } = require('node:test');
 const db = require('../dist/db/index.js');
 const { applyToDocument, loadDocument, undoDocument, redoDocument, startExport } = require('../dist/services/documents.js');
-const { runAgentTurn, describeElement,checkRestyleContent } = require('../dist/services/agent.js');
+const { runAgentTurn, describeElement,checkRestyleContent,chatHistory } = require('../dist/services/agent.js');
 const { processExportQueue } = require('../dist/services/export-queue.js');
 const { authorizeMutation } = require('../dist/authorization.js');
 const { buildServer } = require('../dist/server.js');
@@ -25,6 +25,8 @@ let presentationId, projectId, sessionId, server;
 after(async () => { global.fetch = originalFetch; if (server) await server.close(); await db.closePool(); });
 const command = (slide, text) => ({ type: 'text.set', args: { slide_id: slide, element_id: `text-${slide}`, text } });
 const response = (body, status=200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const sseBytes = (data) => new TextEncoder().encode(`data: ${typeof data === 'string' ? data : JSON.stringify(data)}\r\n\r\n`);
+const streamHeaders = { 'content-type': 'text/event-stream; charset=utf-8' };
 function fakeAI(outputs, onCall) {
   let calls = 0;
   global.fetch = async (url, options) => {
@@ -209,5 +211,213 @@ test('document, plan, authorization and durable export integration', async (t) =
     task=(await db.query('SELECT * FROM export_tasks WHERE job_id=$1',[jobId])).rows[0];
     assert.equal(task.state,'failed');assert.equal(fetches,1);assert.equal(callbacks,2);
     process.env.EXPORT_WORKER_DISABLED='1';
+  });
+
+  await t.test('discuss mode ignores commands, restyle, plans and generation proposed by the model', async () => {
+    const before = await loadDocument(presentationId);
+    const beforeCounts = (await db.query(`SELECT
+      (SELECT count(*) FROM document_ops WHERE presentation_id=$1) AS ops,
+      (SELECT count(*) FROM agent_plans WHERE presentation_id=$1) AS plans,
+      (SELECT count(*) FROM document_checkpoints WHERE presentation_id=$1) AS checkpoints,
+      (SELECT count(*) FROM jobs WHERE presentation_id=$1) AS jobs`, [presentationId])).rows[0];
+    const actions = [
+      { commands: [command('s1', 'UNREQUESTED_EDIT')] },
+      { restyle: { design_family: 'pitch_orange', reason: 'UNREQUESTED_STYLE' } },
+      { plan: [{ slide_id: 's1', instruction: 'UNREQUESTED_PLAN' }] },
+      { generate: { title: 'UNREQUESTED_DECK', design_family: 'brand_mono' } },
+    ];
+    for (const action of actions) {
+      const events = [];
+      const count = fakeAI([{ reply: 'Podemos discutir a hierarquia antes de alterar o deck.', ...action }]);
+      await runAgentTurn({ fastify: server, presentationId, principal, mode: 'discuss',
+        message: 'Quero conversar sobre a direção visual.', authorization: 'Bearer service-test', emit: (event, data) => events.push({ event, data }) });
+      assert.equal(count(), 1);
+      assert.equal(events.some(({ event }) => event === 'document' || event === 'job' || event === 'error'), false);
+      assert.ok(events.some(({ event, data }) => event === 'message' && data.content.includes('discutir a hierarquia')));
+      const after = await loadDocument(presentationId);
+      assert.equal(after.version, before.version);
+      assert.deepEqual(after.deck, before.deck);
+    }
+    const afterCounts = (await db.query(`SELECT
+      (SELECT count(*) FROM document_ops WHERE presentation_id=$1) AS ops,
+      (SELECT count(*) FROM agent_plans WHERE presentation_id=$1) AS plans,
+      (SELECT count(*) FROM document_checkpoints WHERE presentation_id=$1) AS checkpoints,
+      (SELECT count(*) FROM jobs WHERE presentation_id=$1) AS jobs`, [presentationId])).rows[0];
+    assert.deepEqual(afterCounts, beforeCounts);
+  });
+
+  await t.test('discuss mode on an empty presentation cannot trigger generation', async () => {
+    const emptyId = (await db.query("INSERT INTO presentations(project_id,title) VALUES ($1,'Empty conversation test') RETURNING id", [projectId])).rows[0].id;
+    let generationCalls = 0;
+    const noGenerationServer = { log: server.log, inject: async () => { generationCalls += 1; throw new Error('Discuss mode attempted to generate'); } };
+    const count = fakeAI([{ reply: 'Vamos definir público e objetivo antes de criar.', generate: {
+      title: 'Unexpected generation', objective: 'Test', audience: 'Test', keyMessage: 'Test', sourceMaterial: 'Synthetic test',
+      design_family: 'brand_mono', design_reason: 'Test', slideCount: 3,
+    } }]);
+    const events = [];
+    await runAgentTurn({ fastify: noGenerationServer, presentationId: emptyId, principal, mode: 'discuss',
+      message: 'Vamos discutir uma ideia de apresentação.', authorization: 'Bearer service-test', emit: (event, data) => events.push({ event, data }) });
+    assert.equal(count(), 1);
+    assert.equal(generationCalls, 0);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM documents WHERE presentation_id=$1', [emptyId])).rows[0].n, 0);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM jobs WHERE presentation_id=$1', [emptyId])).rows[0].n, 0);
+    assert.equal(events.some(({ event }) => event === 'job' || event === 'document' || event === 'error'), false);
+    assert.ok(events.some(({ event, data }) => event === 'message' && data.content.includes('público e objetivo')));
+  });
+
+  await t.test('SSE emits public reply deltas before completion and finalizes the same message id', async () => {
+    const before = await loadDocument(presentationId);
+    const events = [];
+    let release, observed;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const firstDelta = new Promise((resolve) => { observed = resolve; });
+    let providerFinished = false, sawEarlyDelta = false, calls = 0;
+    const reply = 'Podemos reforçar a hierarquia.\n\n**Direção:** mais espaço e menos ruído.';
+    const proposal = JSON.stringify({ reply, commands: [command('s1', 'PRIVATE_COMMAND_JSON')] });
+    const split = proposal.indexOf('hierarquia') + 'hierarquia'.length;
+    global.fetch = async (url) => {
+      assert.match(String(url), /api\.cloudflare\.com/);
+      calls += 1;
+      let part = 0;
+      return new Response(new ReadableStream({
+        async pull(stream) {
+          if (part++ === 0) {
+            stream.enqueue(sseBytes({ choices: [{ delta: { reasoning_content: 'PRIVATE_MODEL_REASONING' } }] }));
+            stream.enqueue(sseBytes({ choices: [{ delta: { content: proposal.slice(0, split) } }] }));
+            return;
+          }
+          await gate;
+          providerFinished = true;
+          stream.enqueue(sseBytes({ choices: [{ delta: { content: proposal.slice(split) } }] }));
+          stream.enqueue(sseBytes({ choices: [{ delta: {}, finish_reason: 'stop' }] }));
+          stream.enqueue(sseBytes('[DONE]'));
+          stream.close();
+        },
+      }), { headers: streamHeaders });
+    };
+    const turn = runAgentTurn({ fastify: server, presentationId, principal, mode: 'discuss',
+      message: 'Como podemos melhorar a direção visual?', authorization: 'Bearer service-test', emit: (event, data) => {
+        events.push({ event, data });
+        if (event === 'assistant_delta') { sawEarlyDelta ||= !providerFinished; observed(); }
+      } });
+    let timeout;
+    try {
+      await Promise.race([firstDelta, new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('No public delta before provider completion')), 2000); })]);
+      assert.equal(providerFinished, false);
+    } finally {
+      clearTimeout(timeout);
+      release();
+      await turn;
+    }
+    assert.equal(calls, 1);
+    assert.equal(sawEarlyDelta, true);
+    const deltas = events.filter(({ event }) => event === 'assistant_delta');
+    const final = events.filter(({ event }) => event === 'message').at(-1)?.data;
+    assert.ok(deltas.length > 0);
+    const id = deltas[0].data.messageId;
+    assert.ok(id);
+    assert.ok(deltas.every(({ data }) => data.messageId === id));
+    assert.equal(final.id ?? final.messageId, id);
+    assert.equal(deltas.map(({ data }) => data.delta).join(''), reply);
+    assert.equal(final.content, reply);
+    assert.ok(events.findIndex(({ event }) => event === 'assistant_delta') < events.findIndex(({ event }) => event === 'message'));
+    assert.doesNotMatch(JSON.stringify(events), /PRIVATE_COMMAND_JSON|PRIVATE_MODEL_REASONING/);
+    const after = await loadDocument(presentationId);
+    assert.equal(after.version, before.version);
+    assert.deepEqual(after.deck, before.deck);
+  });
+
+  await t.test('cancelling an unfinished provider response records cancellation without document changes', async () => {
+    const before = await loadDocument(presentationId);
+    const abort = new AbortController();
+    const events = [];
+    let calls = 0;
+    global.fetch = async (url, options) => {
+      assert.match(String(url), /api\.cloudflare\.com/);
+      calls += 1;
+      return new Response(new ReadableStream({
+        start(stream) {
+          options.signal.addEventListener('abort', () => stream.error(options.signal.reason), { once: true });
+          // The JSON itself is complete, but the provider never confirmed completion.
+          stream.enqueue(sseBytes({ choices: [{ delta: { content: JSON.stringify({ reply: 'Vou ajustar o título.', commands: [command('s1', 'MUST_NOT_COMMIT')] }) } }] }));
+        },
+      }), { headers: streamHeaders });
+    };
+    await runAgentTurn({ fastify: server, presentationId, principal, mode: 'auto', signal: abort.signal,
+      message: 'Ajuste o título do slide 1.', authorization: 'Bearer service-test', emit: (event, data) => {
+        events.push({ event, data });
+        if (event === 'assistant_delta') abort.abort();
+      } });
+    assert.equal(calls, 1);
+    assert.equal(abort.signal.aborted, true);
+    assert.ok(events.some(({ data }) => data.code === 'AI_CANCELLED' || data.errorCode === 'AI_CANCELLED'));
+    assert.equal(events.some(({ event }) => event === 'document'), false);
+    const after = await loadDocument(presentationId);
+    assert.equal(after.version, before.version);
+    assert.deepEqual(after.deck, before.deck);
+  });
+
+  await t.test('continuar nossa conversa without a pending plan stays conversational', async () => {
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM agent_plans WHERE presentation_id=$1 AND status IN ('paused','running')", [presentationId])).rows[0].n, 0);
+    const before = await loadDocument(presentationId);
+    const count = fakeAI([{ reply: 'Claro. Podemos aprofundar a hierarquia e o ritmo dos slides.', commands: [] }]);
+    const events = [];
+    await runAgentTurn({ fastify: server, presentationId, principal, mode: 'auto',
+      message: 'continuar nossa conversa sobre a hierarquia', authorization: 'Bearer service-test', emit: (event, data) => events.push({ event, data }) });
+    assert.equal(count(), 1);
+    assert.equal(events.some(({ event }) => event === 'error'), false);
+    assert.ok(events.some(({ event, data }) => event === 'message' && data.content.includes('aprofundar')));
+    assert.doesNotMatch(JSON.stringify(events), /NO_PENDING_PLAN/);
+    assert.equal((await loadDocument(presentationId)).version, before.version);
+  });
+
+  await t.test('cancelling between plan steps preserves the committed slide and pauses before another model call', async () => {
+    const before = await loadDocument(presentationId);
+    const abort = new AbortController();
+    const count = fakeAI([
+      { reply: 'Vou ajustar dois slides.', summary: 'Cancellation boundary test', commands: [], plan: [
+        { slide_id: 's1', instruction: 'Atualizar o título do slide 1.' },
+        { slide_id: 's2', instruction: 'Atualizar o título do slide 2.' },
+      ] },
+      { commands: [command('s1', 'Committed before cancellation')] },
+    ]);
+    const events = [];
+    await runAgentTurn({ fastify: server, presentationId, principal, mode: 'auto', signal: abort.signal,
+      message: 'Atualize os títulos dos slides 1 e 2.', authorization: 'Bearer service-test', emit: (event, data) => {
+        events.push({ event, data });
+        if (event === 'document') abort.abort();
+      } });
+    assert.equal(count(), 2, 'Cancellation must not request the next slide from the model');
+    const after = await loadDocument(presentationId);
+    assert.equal(after.version, before.version + 1);
+    assert.equal(after.deck.slides[0].elements[0].text, 'Committed before cancellation');
+    assert.deepEqual(after.deck.slides[1], before.deck.slides[1]);
+    assert.deepEqual(after.deck.slides[2], before.deck.slides[2]);
+    const plan = (await db.query('SELECT * FROM agent_plans WHERE presentation_id=$1 ORDER BY created_at DESC LIMIT 1', [presentationId])).rows[0];
+    assert.equal(plan.status, 'paused');
+    assert.equal(plan.error_code, 'AI_CANCELLED');
+    assert.equal(plan.next_step, 2);
+    assert.ok(events.some(({ event, data }) => event === 'message' && data.planId === plan.id));
+  });
+
+  await t.test('long conversation reload returns the latest 200 messages in stable chronological order', async () => {
+    const historyId = (await db.query("INSERT INTO presentations(project_id,title) VALUES ($1,'Long synthetic conversation test') RETURNING id", [projectId])).rows[0].id;
+    const historySessionId = (await db.query('INSERT INTO chat_sessions(presentation_id,user_id) VALUES ($1,$2) RETURNING id', [historyId, principal.id])).rows[0].id;
+    const messages = Array.from({ length: 205 }, (_, index) => ({
+      id: randomUUID(), role: 'assistant', content: `Synthetic message ${index}`, metadata: {},
+      created_at: new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString(),
+    }));
+    const receipt = { messageId: messages[204].id, planId: randomUUID(), planStatus: 'paused', errorCode: 'AI_CANCELLED' };
+    messages[204].metadata = receipt;
+    await db.query(`INSERT INTO chat_messages(id,session_id,role,content,metadata,created_at)
+      SELECT item.id,$2::uuid,item.role,item.content,item.metadata,item.created_at
+      FROM jsonb_to_recordset($1::jsonb) AS item(id uuid,role text,content text,metadata jsonb,created_at timestamptz)`, [JSON.stringify(messages), historySessionId]);
+    const history = await chatHistory(historyId);
+    assert.equal(history.sessionId, historySessionId);
+    assert.equal(history.messages.length, 200);
+    assert.equal(history.messages[0].content, 'Synthetic message 5');
+    assert.equal(history.messages.at(-1).content, 'Synthetic message 204');
+    assert.deepEqual(history.messages.map(({ id }) => id), messages.slice(5).map(({ id }) => id));
+    assert.deepEqual(history.messages.at(-1).metadata, receipt);
   });
 });

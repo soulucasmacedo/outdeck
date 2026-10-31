@@ -8,7 +8,8 @@
     "build": "tsc",
     "start": "node dist/main.js",
     "lint": "tsc --noEmit",
-    "test:reliability": "npm run build && node scripts/test-reliability.cjs"
+    "test:reliability": "npm run build && node scripts/test-reliability.cjs",
+    "test:streaming": "npm run build && node scripts/test-streaming.cjs"
   },
   "keywords": [
     "outdeck",
