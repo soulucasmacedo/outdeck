@@ -2,6 +2,8 @@
 
 Data: 31/10/2026. Branch: feat/security-hardening-auth.
 
+Publicado em produção após autorização explícita de backup e rollback. Revisão do código: `52696082c9e3ca67f8184d09ab699b473c923459`. [PR #4](https://github.com/soulucasmacedo/outdeck/pull/4), pronto para revisão; [CI do pacote publicado](https://github.com/soulucasmacedo/outdeck/actions/runs/41240472277), seis jobs aprovados.
+
 ## Comportamento
 
 - Chamadas públicas e do agente não executam inversas internas nem propriedades herdadas do JavaScript. O agente não move um slide travado nem apaga um slide com elementos travados.
@@ -42,6 +44,9 @@ Workspace interno com leitura compartilhada entre usuários ativos já autentica
 | QA visual | Galeria inspecionada; rótulos de fundo escuro corrigidos e quatro PNGs conferidos novamente. |
 | Chrome headless | Canvas com gráfico carregado, salvamento antes da exportação, perda simulada da resposta, recarga, recuperação e idempotência passaram. OAuth foi simulado; API, banco, WASM, PNG e exportação foram reais. |
 | Restauração de backup R2 | Download, descriptografia e pg_restore em banco separado; 9 tabelas, 3 usuários, 12 apresentações e 60 jobs do snapshot; API respondeu HTTP 200. |
+| Artefato exato do CI | Chrome executou o frontend baixado do Actions, incluindo WASM e fontes; o mesmo artefato foi publicado. |
+| Produção após publicação | API e processor healthy; /health com banco ok; bundle HTTP 200; acesso anônimo à API negado com 401; configuração autenticada e PNG real de gráfico responderam HTTP 200. Google permanece disponível no PocketBase; login OAuth completo não foi executado. |
+| Agente real na cópia Nexora | Provedor ainda retornou cota diária esgotada; erro informado de imediato, sem mudança no documento. Cópia permaneceu na versão 4; original na versão 3, com hash inalterado. |
 
 Os testes do agente usam respostas simuladas para verificar consistência e falhas sem consumir a cota. A qualidade de decisões do modelo real continua dependendo de avaliação com o corpus e de disponibilidade da inferência. Nenhum plano de cobrança foi alterado.
 
@@ -49,14 +54,25 @@ Os testes do agente usam respostas simuladas para verificar consistência e falh
 
 Cache de build não utilizado foi removido; containers, volumes e imagens de rollback de produção foram preservados. Espaço livre passou de aproximadamente 1,6 GB para 4,4–4,5 GB. Serviços dos demais projetos permaneceram ativos. Sem reboot ou troca de senha do Postgres.
 
-Staging usa rede outdeck-reliability-stage-net, Postgres próprio, volumes próprios, credenciais geradas e somente dados sintéticos; API acessível apenas pelo loopback 127.0.0.1:8094. Seus tokens não são os de produção.
+Staging usa rede outdeck-reliability-stage-net, Postgres próprio, volumes próprios, credenciais geradas e somente dados sintéticos; API acessível apenas pelo loopback 127.0.0.1:8094. Seus tokens não são os de produção. Os três containers de staging foram parados após o aceite, preservando seus volumes para reprodução. Os três bancos temporários das provas de integração/restauração foram removidos; o banco de produção não foi removido nem restaurado sobre dados existentes.
 
-O pacote está validado em staging. A produção continua na versão anterior até a aprovação explícita da publicação: a revisão automática rejeitou o primeiro plano que misturava migração e staging com recursos compartilhados. O staging foi isolado; migração de produção e troca dos containers/front permanecem ações separadas.
+Produção publicada em 31/10/2026 com as imagens outdeck-api:reliability-20261031 e outdeck-processor:reliability-20261031, ambas identificadas pela revisão acima. Frontend: index-D1QqiJiu.js, obtido do artefato outdeck-web do CI; WASM SHA-256 9dd36207957bb55416bf9ba1d97657b400f5d9dd5cb60888d481da42b241a43c e dez arquivos de fontes. Migration 002 aplicada de forma aditiva ao pptx_studio.
 
-Publicação preparada em ops/reliability/publish.sh: backup fresco, migration 002, troca apenas dos containers do OutDeck, validação de saúde e cópia atômica do index do frontend. Rollback preserva imagens e containers anteriores e restaura index/WASM; tabelas aditivas permanecem para evitar perda de operações. O monitor horário de armazenamento é instalado na mesma etapa.
+Publicação executada com ops/reliability/publish.sh: backup fresco antes da troca, catálogo verificado com pg_restore, validação de saúde e cópia atômica do index. Foram preservados before-publish.dump, index.before-publish.html, engine.before-publish.wasm e os containers pptx-api-before-reliability-20261031 e outdeck-processor-before-reliability-20261031. O script possui retorno automático em falha de publicação; não foi necessário acioná-lo nesta entrega. Tabelas aditivas permanecem em um rollback para evitar perda de operações.
+
+Os onze containers dos demais projetos mantiveram seus IDs. Monitor de armazenamento instalado em /usr/local/sbin/outdeck-check-storage.sh, com cron horário no minuto 17 e aviso local abaixo de 3 GiB livres. Após a limpeza dos recursos de teste, produção continuou saudável e havia aproximadamente 4,4 GB livres, 91% de ocupação. A meta inicial de 5 GB ainda não foi atingida; não foram apagados rollbacks para alcançá-la.
 
 Artifacts privados de QA: tmp/reliability-gallery/ e tmp/browser-reliability/ no workspace; pacote e backup na pasta /root/outdeck-release-20261031/reliability-20261031 da VPS. Não versionar dados, credenciais, dumps ou resultados de renderização.
 
 ## Continuidade
 
 Extração completa do compositor/n8n, editor avançado de dados de gráficos, edição de texto inline com IME, comparação automática de pixels, avaliação do modelo com briefings reais e cobertura de backup dos volumes/PocketBase continuam no roadmap. Este pacote fecha a base de proteção e recuperação; não representa a conclusão de todos esses marcos de produto.
+
+Próxima sequência, mantendo o [diagnóstico e os critérios de aceite](../plans/outdeck-diagnostico-roadmap-2026-10-31.md) como referência:
+
+| Ordem | Trabalho | Aceite |
+| --- | --- | --- |
+| 1 | Repetir a correção dos gráficos na cópia Nexora quando houver cota; depois executar o corpus de avaliação do agente. | Números e unidades preservados, nenhum texto coberto, original intacto; registrar qualidade, tempo e consumo. Não contratar plano pago automaticamente. |
+| 2 | Confirmar execução dos cron jobs e completar recuperação dos arquivos/volumes/PocketBase, além do Postgres já restaurado. | Restauração isolada abre os arquivos e permite autenticação; retenção e custódia da chave documentadas sem expor segredos. |
+| 3 | Editor de dados de gráficos e comparação calibrada entre canvas, PNG e PDF. | Edição manual preservada após recarga/exportação; galeria de referência sem recortes ou sobreposições. |
+| 4 | Extrair compose_slide/compose_deck com adaptador do n8n e execução durável da geração. | Equivalência nas 240 fixtures e casos renderizados; retomada sem duplicação; trocar a rota somente depois do aceite e com rollback. |
