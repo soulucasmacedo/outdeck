@@ -34,4 +34,8 @@ A busca mantém o campo montado e com foco enquanto atualiza os resultados, em v
 
 Pacote frontend preparado em ops/workspace-redesign/publish.sh. Usa o artefato web completo do CI, backup integral do frontend e troca atômica do index, preservando os assets anteriores. Falhas de verificação restauram o index, WASM e fontes. Não troca containers, não reinicia serviços, não aplica migration e não escreve no banco.
 
-O estado implantado e a revisão serão registrados após a publicação.
+Publicado em 31/10/2026, revisão de frontend `ae1de1f3af341312218d494eb5dfd170d03d5b56`. [PR #6](https://github.com/soulucasmacedo/outdeck/pull/6); [CI 6/6 aprovado](https://github.com/soulucasmacedo/outdeck/actions/runs/41247084921). O artefato outdeck-web dessa execução passou novamente pelo smoke visual antes da publicação.
+
+Entradas publicadas: index-CmOyipEN.js e index-C58MFppr.css. Backup integral e arquivos de rollback em /root/outdeck-release-20261031/workspace-redesign-20261031, incluindo web.before-publish.tar, index.before-publish.html, engine.before-publish.wasm e fonts.before-publish.tar. Os assets anteriores continuam disponíveis para o index de rollback.
+
+Após a troca, os treze containers mantiveram seus IDs; API e processor permaneceram healthy. Bundle, CSS e hash do WASM público foram verificados. Chrome sem autenticação carregou o login publicado com fontes locais, nova identidade e zero erros de runtime. O fluxo OAuth completo não foi novamente executado. O retorno automático não precisou ser acionado.
