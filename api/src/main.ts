@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './config/env.js';
 import { checkDbHealth, closePool } from './db/index.js';
 import { buildServer } from './server.js';
 

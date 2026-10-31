@@ -25,6 +25,7 @@ jobs:
         with: { node-version: 22 }
       - run: cd packages/deck-model && npm ci && npm run build
       - run: cd api && npm ci --install-links && npx tsc --noEmit
+      - run: cd api && npm run test:streaming
       - run: docker build --build-arg SOURCE_REVISION=${{ github.sha }} -f api/Dockerfile -t outdeck-api:ci .
 
   web:
@@ -38,6 +39,7 @@ jobs:
         with: { targets: wasm32-unknown-unknown }
       - run: npm ci
       - run: node ../../../engine/build.mjs
+      - run: npm run test:chat
       - run: npm run build
       - run: test -s dist/engine/outdeck_engine.wasm && test $(find dist/fonts -name '*.ttf' | wc -l) -eq 10
       - uses: actions/upload-artifact@v4
