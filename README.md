@@ -1,16 +1,20 @@
 # OutDeck
 
-Plataforma para transformar um briefing em apresentações editáveis (PPTX), PDF e prévias. Este repositório preserva a base existente e organiza as próximas mudanças por pull request.
+Estúdio para criar e editar apresentações com um agente conversacional e um canvas próprio em Rust/WASM. Exporta PPTX, PDF e prévias a partir de um documento versionado compartilhado pelo editor e pelo agente.
 
 ## Mapa do código
 
 | Caminho | Responsabilidade |
 | --- | --- |
 | `api/` | API atual em TypeScript, projetos, apresentações, jobs, assets e callbacks do n8n. |
-| `pptx-studio/apps/web/` | Dashboard React/Vite e questionário de briefing. |
+| `pptx-studio/apps/web/` | React/Vite: login Google/PocketBase, biblioteca, briefing e estúdio de edição. |
+| `packages/deck-model/` | Documento v2, geometria EMU, comandos com inversas, famílias e adaptação para canvas/exportação. |
+| `engine/` | Motor Rust/WASM, tipografia, cena, câmera, hit testing e integração WebGL2. |
 | `ops/reference-v4/processor/` | Fonte do processador usado na release atual: PPTX, LibreOffice, PDF, imagens e SVGs. |
 | `ops/reference-v5/` | Prompt editorial, contratos e compositor determinístico das dez famílias visuais. |
 | `shared/` | Catálogos e regras compartilhados de tipografia, paleta e compatibilidade visual. |
+| `api/migrations/` | Schema inicial e migrations aditivas de documentos, planos e exportações. |
+| `ops/reliability/` | Staging isolado, testes de navegador, publicação com rollback e monitor de disco. |
 | `ops/incidents/20261006/` | Correção das respostas e retentativas do Workers AI. |
 | `ops/guided-briefing/`, `ops/palette-adaptation/` | Ferramentas e relatórios das últimas validações. |
 
@@ -18,8 +22,10 @@ Plataforma para transformar um briefing em apresentações editáveis (PPTX), PD
 
 ## Desenvolvimento
 
-- API: `cd api`, `npm ci`, `npm run build`. Configure um arquivo `.env` local a partir do exemplo, com credenciais próprias.
+- Modelo: `cd packages/deck-model`, `npm ci`, `npm run build`.
+- API: depois do modelo, `cd api`, `npm ci --install-links`, `npm run build`. Configure um arquivo `.env` local a partir do exemplo, com credenciais próprias.
 - Dashboard: `cd pptx-studio/apps/web`, `npm ci`, `npm run dev`.
+- Motor e fontes: instale o target Rust `wasm32-unknown-unknown` e execute `node engine/build.mjs` na raiz antes do build web. No Windows sem MSVC, use a toolchain GNU instalada. O bundle completo deve conter `engine/outdeck_engine.wasm` e as dez fontes TTF.
 - Processador: `cd ops/reference-v4/processor`, `npm ci`, `npm run build`. A imagem Docker inclui LibreOffice, Poppler e fontes para exportação.
 - Paleta: `shared/palette.mjs` é a fonte compartilhada pelo frontend e pelo compositor.
 
@@ -29,15 +35,28 @@ O workflow Reference v5 contém alterações operacionais posteriores ao export 
 
 Os PRs não publicam automaticamente na VPS. O repositório mantém o código; credenciais, exports completos de workflows, arquivos de usuários e resultados de renderização permanecem nos ambientes apropriados e são excluídos do Git.
 
-## Próximas mudanças
+## Estado atual
 
-1. Escolha contextual de fontes por apresentação.
-2. Hierarquia adaptável da paleta do briefing.
-3. Combinações coerentes entre módulos de famílias visuais compatíveis.
+Estão implementados login, dez famílias visuais, tipografia e paleta contextual, documento v2, agente com edição por slide, canvas e exportação sem IA. O pacote de confiabilidade acrescenta travas efetivas, controle de versão, operações idempotentes, rascunho recuperável, planos persistidos e fila de exportação no Postgres.
 
-Cada frente começa com um PR em rascunho contendo escopo e critérios de aceitação; a implementação será adicionada depois da abertura desses PRs.
+Gráficos usam ECharts, com 21 tipos/variantes e três acabamentos. O modo desenhado incorpora PNG no PPTX; o modo nativo editável depende dos tipos suportados pelo PowerPoint. D3/3D ainda usam áreas reservadas no canvas.
 
-## Organização no GitHub
+O workspace interno mantém leitura compartilhada entre contas autorizadas. Alterações de projetos, apresentações e jobs são restritas ao responsável ou a administradores; a exclusão de assets compartilhados é administrativa. Não há isolamento entre empresas.
+
+Detalhes, validações e situação de publicação: [confiabilidade do estúdio](docs/changes/06-studio-reliability.md). O [roadmap](docs/plans/outdeck-diagnostico-roadmap-2026-10-31.md) separa a evolução futura do pacote atual.
+
+## Banco e validação
+
+Em banco novo, aplicar `api/migrations/000_baseline.sql`, `001_documents_chat.sql` e `002_reliability.sql`, nessa ordem. Em produção existente, aplicar somente migrations ainda não executadas, com backup anterior. O arquivo histórico em `pptx-studio/docs/04_DATABASE_SCHEMA.sql` aponta para a baseline canônica.
+
+- Modelo: `npm test` em `packages/deck-model/`.
+- Motor: `cargo test` em `engine/`.
+- Composição: `node ops/project-design/validate.mjs` na raiz, com 240 cenários.
+- Gráficos: `npm run test:charts` no processor, com 126 combinações de tipo, acabamento e fundo.
+- Integração: `npm run test:reliability` em `api/`, exclusivamente com um banco de teste cujo nome comece com `outdeck_reliability_test_`. A suíte rejeita nomes de produção e limpa somente os dados desse banco isolado.
+- O CI executa tipos, testes e o empacotamento web completo com WASM e fontes.
+
+## Histórico de branches no GitHub
 
 - Repositório privado: `soulucasmacedo/outdeck`.
 - `main` preserva a importação inicial; a tag `baseline-20261006` identifica essa base.

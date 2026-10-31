@@ -8,6 +8,7 @@ import { storageService } from '../services/storage.service';
 import { NormalizedTheme, curatedFont } from './theme';
 import { renderD3Visual } from './visuals/d3-visual';
 import { renderThreeScene } from './visuals/three-scene';
+import { renderChartPng } from './visuals/echarts-visual';
 
 function fittedImage(source: string, box: {x:number;y:number;w:number;h:number}, mode: 'cover'|'contain') {
   const bytes = source.startsWith('data:') ? Buffer.from(source.slice(source.indexOf('base64,') + 7), 'base64') : fs.readFileSync(source);
@@ -124,6 +125,10 @@ function shadow(element: DesignElement) {
   };
 }
 
+const NATIVE_CHARTS: Partial<Record<string, 'bar' | 'line' | 'area' | 'pie' | 'doughnut' | 'radar'>> = {
+  bar: 'bar', bar_horizontal: 'bar', bar_stacked: 'bar', line: 'line', area: 'area', pie: 'pie', doughnut: 'doughnut', radar: 'radar',
+};
+
 async function addElement(slide: pptxgen.Slide, element: DesignElement, theme: NormalizedTheme): Promise<void> {
   const box = position(element, theme);
   const opacity = element.style.opacity;
@@ -202,10 +207,10 @@ async function addElement(slide: pptxgen.Slide, element: DesignElement, theme: N
     return;
   }
 
-  if (element.type === 'chart') {
-    const data = element.series.map((series) => ({ name: series.name, labels: element.categories, values: series.values }));
+  if (element.type === 'chart' && element.render === 'native' && NATIVE_CHARTS[element.chart_type]) {
+    const data = (element.series ?? []).map((series) => ({ name: series.name, labels: element.categories ?? [], values: series.values }));
     const chartColors = element.colors.length ? element.colors.map(hex) : [theme.primaryColor, theme.secondaryColor, theme.accentColor, theme.mutedColor];
-    slide.addChart(element.chart_type, data, {
+    slide.addChart(NATIVE_CHARTS[element.chart_type]!, data, {
       ...box,
       objectName: `outdeck-chart-${element.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
       altText: element.title || 'Gráfico editável',
@@ -217,7 +222,7 @@ async function addElement(slide: pptxgen.Slide, element: DesignElement, theme: N
       titleFontSize: 15,
       showLegend: element.show_legend,
       showValue: element.show_values,
-      showPercent: element.chart_type === 'doughnut' && element.show_values,
+      showPercent: (element.chart_type === 'doughnut' || element.chart_type === 'pie') && element.show_values,
       dataLabelColor: hex(theme.textColor),
       dataLabelFontFace: theme.fontBody,
       dataLabelFontSize: 10,
@@ -232,11 +237,25 @@ async function addElement(slide: pptxgen.Slide, element: DesignElement, theme: N
       valGridLine: { color: hex(theme.borderColor), style: 'solid', size: 0.5 },
       chartArea: { fill: { transparency: 100 }, roundedCorners: true },
       plotArea: { fill: { transparency: 100 } },
-      barDir: 'col',
-      barGrouping: 'clustered',
+      barDir: element.chart_type === 'bar_horizontal' ? 'bar' : 'col',
+      barGrouping: element.chart_type === 'bar_stacked' ? 'stacked' : 'clustered',
       barGapWidthPct: 75,
       holeSize: element.hole_size,
       shadow: effect,
+    });
+    return;
+  }
+
+  if (element.type === 'chart') {
+    const png = await renderChartPng(element, theme, theme.raw ?? {}, box.w, box.h);
+    slide.addImage({
+      data: `data:image/png;base64,${png.toString('base64')}`,
+      ...box,
+      rotate: element.style.rotation,
+      transparency: transparency(0, opacity),
+      shadow: effect,
+      altText: element.title || `Gráfico ${element.chart_type}`,
+      objectName: `outdeck-chart-${element.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
     });
     return;
   }
@@ -309,7 +328,10 @@ export async function renderDesignSlide(slide: pptxgen.Slide, spec: SlideSpec, t
   const credits = new Map<string, string>();
 
   for (const element of sorted) {
-    await addElement(slide, element, theme);
+    const background = spec.background_color || theme.backgroundColor;
+    const elementTheme = element.type === 'chart' ? { ...theme, backgroundColor: background,
+      raw: { ...theme.raw, background_color: background, brand_palette: { ...(theme.raw?.brand_palette as Record<string, unknown> ?? {}), background } } } : theme;
+    await addElement(slide, element, elementTheme);
     if (element.type === 'svg_asset' && element.asset_id.startsWith('flowbite:')) {
       credits.set('flowbite-illustrations', 'Ilustrações: Berin Holy e Robert Tanislav; integração Figma por Robert Tanislav; código por Zoltán Szőgyényi. Flowbite Illustrations, MIT: https://github.com/themesberg/flowbite-illustrations');
     }

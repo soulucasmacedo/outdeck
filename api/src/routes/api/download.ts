@@ -52,7 +52,7 @@ export const downloadRoutes: FastifyPlugin = async (fastify: any) => {
       return reply.send(file);
     } catch (err: any) {
       logger.error(`Error: ${err.message}`);
-      return reply.code(500).send({ error: 'Internal Error', message: err.message });
+      return reply.code(500).send({ error: 'Internal Error', message: 'Não foi possível abrir o arquivo.' });
     }
   });
 

@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
-import { RenderRequestSchema } from '../schemas/render.schema';
+import { ChartElementSchema, RenderRequestSchema, ThemeConfigSchema } from '../schemas/render.schema';
+import { normalizeTheme } from '../pptx/theme';
+import { renderChartPng } from '../pptx/visuals/echarts-visual';
 import { renderService } from '../services/render.service';
 
 export const renderRouter = Router();
@@ -38,5 +40,28 @@ renderRouter.post('/render', async (req: Request, res: Response, next: NextFunct
         message: err.message || 'Internal rendering error',
       },
     });
+  }
+});
+
+/**
+ * Chart preview for the studio canvas: the exact PNG that the export embeds.
+ * POST /api/v1/charts/render  { element, theme_config }
+ */
+renderRouter.post('/charts/render', async (req: Request, res: Response) => {
+  const element = ChartElementSchema.safeParse(req.body?.element);
+  if (!element.success) {
+    const issue = element.error.issues[0];
+    return res.status(422).json({ error: { code: 'INVALID_CHART', message: `${issue?.path.join('.') || 'chart'}: ${issue?.message}` } });
+  }
+  try {
+    const rawTheme = (req.body?.theme_config ?? {}) as Record<string, unknown>;
+    const theme = normalizeTheme(ThemeConfigSchema.passthrough().parse(rawTheme));
+    theme.raw = rawTheme;
+    const { width, height } = element.data.frame;
+    const png = await renderChartPng(element.data, theme, rawTheme, width * theme.width, height * theme.height);
+    return res.status(200).type('image/png').set('Cache-Control', 'private, max-age=86400').send(png);
+  } catch (err: any) {
+    console.error('[ChartPreview] failed:', err);
+    return res.status(500).json({ error: { code: 'CHART_RENDER_FAILED', message: 'Não foi possível desenhar o gráfico.' } });
   }
 });

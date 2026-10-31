@@ -33,8 +33,12 @@ const nodes={
   'Compor slides - Regras editoriais OutDeck':compositor,
   'Refinar canvas - Contraste e integridade':palette+'\n'+colors+'\n'+read('canvas-refiner.js'),
   'Conferir canvas final':palette+'\n'+colors+'\n'+read('canvas-refiner.js'),
+  'Validar presentation_spec':read('presentation-validator.js'),
 };
 for(const [name,code]of Object.entries(nodes))new Function('$input','$items','$',code);
-const output=process.argv[2];
-if(output)fs.writeFileSync(output,JSON.stringify({workflow_id:'outdeckrefv5a1005',code_nodes:nodes},null,2));
-console.log(JSON.stringify({code_nodes:Object.keys(nodes),syntax:'valid',http_credentials_and_recovery:'not_in_package'}));
+module.exports={code_nodes:nodes};
+if(require.main===module){
+ const output=process.argv[2];
+ if(output)fs.writeFileSync(output,JSON.stringify({workflow_id:'outdeckrefv5a1005',code_nodes:nodes},null,2));
+ console.log(JSON.stringify({code_nodes:Object.keys(nodes),syntax:'valid',http_credentials_and_recovery:'not_in_package'}));
+}

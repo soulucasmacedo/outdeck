@@ -1,0 +1,72 @@
+{
+  "slide_w": 12192000,
+  "slide_h": 6858000,
+  "slides": [
+    {
+      "id": "s1",
+      "background": "F5EFE6",
+      "elements": [
+        { "id": "title", "kind": "text", "x": 685800, "y": 457200, "w": 10820400, "h": 1143000, "z": 2,
+          "text": "Ação, coração, ênfase, já, você", "font_id": 3, "size_pt": 48, "color": "382824",
+          "align": "left", "valign": "middle" },
+        { "id": "body", "kind": "text", "x": 685800, "y": 1828800, "w": 6096000, "h": 3657600, "z": 2,
+          "text": "Quebra automática de linha em espaços, hífens e barras/sem dependências — o texto em português mantém acentuação: ação, coração, ênfase, já, você.\nQuebra forçada aqui.", "font_id": 4, "size_pt": 20, "color": "5A4640",
+          "align": "left", "valign": "top", "line_height": 1.2 },
+        { "id": "card", "kind": "round_rect", "x": 7315200, "y": 1828800, "w": 4191000, "h": 3657600, "z": 1,
+          "fill": "C49A78", "corner_radius": 0.08 },
+        { "id": "card-text", "kind": "text", "x": 7315200, "y": 1828800, "w": 4191000, "h": 3657600, "z": 3,
+          "text": "Você já viu?", "font_id": 9, "size_pt": 32, "color": "FFFFFF", "align": "center", "valign": "middle",
+          "margin": 182880 },
+        { "id": "rule", "kind": "line", "x": 685800, "y": 6035040, "w": 10820400, "h": 0, "z": 1,
+          "stroke": "382824", "stroke_width": 19050 },
+        { "id": "dot", "kind": "ellipse", "x": 10972800, "y": 5669280, "w": 365760, "h": 365760, "z": 4,
+          "fill": "E07A5F", "stroke": "382824", "stroke_width": 25400 },
+        { "id": "foot", "kind": "text", "x": 685800, "y": 6126480, "w": 10820400, "h": 457200, "z": 2,
+          "text": "OutDeck · motor de canvas em Rust/WASM", "font_id": 6, "size_pt": 12, "color": "8A7A72",
+          "align": "right", "valign": "middle" }
+      ]
+    },
+    {
+      "id": "s2",
+      "background": "1F2A44",
+      "elements": [
+        { "id": "photo", "kind": "image", "x": 6858000, "y": 685800, "w": 4648200, "h": 3200400, "z": 1,
+          "texture_id": 3, "fit": "cover", "corner_radius": 0.08 },
+        { "id": "photo-contain", "kind": "image", "x": 6858000, "y": 4114800, "w": 4648200, "h": 2057400, "z": 1,
+          "texture_id": 3, "fit": "contain", "fill": "2B3A5C" },
+        { "id": "tilted", "kind": "rect", "x": 914400, "y": 4114800, "w": 2286000, "h": 1371600, "z": 2,
+          "rotation": 15, "opacity": 0.7, "fill": "E07A5F", "stroke": "FFFFFF", "stroke_width": 38100 },
+        { "id": "circle", "kind": "ellipse", "x": 3657600, "y": 4206240, "w": 1371600, "h": 1371600, "z": 3,
+          "fill": "81B29A", "fill_alpha": 0.85 },
+        { "id": "snip", "kind": "cut_rect", "x": 5120640, "y": 4297680, "w": 1280160, "h": 1188720, "z": 2,
+          "fill": "F2CC8F", "corner_radius": 0.25, "rotation": -10 },
+        { "id": "outline", "kind": "round_rect", "x": 640080, "y": 594360, "w": 5852160, "h": 3291840, "z": 1,
+          "stroke": "F2CC8F", "stroke_width": 28575, "corner_radius": 0.1 },
+        { "id": "heading", "kind": "text", "x": 914400, "y": 777240, "w": 5303520, "h": 914400, "z": 4,
+          "text": "Ênfase à direita", "font_id": 7, "size_pt": 32, "color": "FFFFFF", "align": "right", "valign": "middle" },
+        { "id": "justified", "kind": "text", "x": 914400, "y": 1783080, "w": 5303520, "h": 1920240, "z": 4,
+          "text": "Parágrafo justificado com Manrope: cada linha, exceto a última, ocupa toda a largura disponível da caixa, distribuindo o espaço entre as palavras.", "font_id": 4, "size_pt": 16, "color": "E8E4DC", "align": "justify", "line_height": 1.25 },
+        { "id": "diag", "kind": "line", "x": 914400, "y": 5852160, "w": 5486400, "h": 457200, "z": 5,
+          "stroke": "F2CC8F", "stroke_width": 12700, "opacity": 0.8 }
+      ]
+    },
+    {
+      "id": "s3",
+      "background": "FFFFFF",
+      "elements": [
+        { "id": "big", "kind": "text", "x": 685800, "y": 365760, "w": 10820400, "h": 1371600, "z": 1,
+          "text": "ÊNFASE TOTAL", "font_id": 0, "size_pt": 72, "color": "1F2A44", "align": "center", "valign": "middle" },
+        { "id": "chart", "kind": "placeholder", "x": 685800, "y": 1920240, "w": 5212080, "h": 3474720, "z": 1,
+          "label": "Gráfico" },
+        { "id": "scene3d", "kind": "placeholder", "x": 6294120, "y": 1920240, "w": 5212080, "h": 3474720, "z": 1,
+          "label": "Cena 3D", "size_pt": 20, "color": "3B82F6", "stroke": "3B82F6" },
+        { "id": "cond", "kind": "text", "x": 685800, "y": 5577840, "w": 5212080, "h": 914400, "z": 2,
+          "text": "Barlow Condensed alinhado embaixo — coração", "font_id": 2, "size_pt": 24, "color": "1F2A44",
+          "valign": "bottom" },
+        { "id": "rotated", "kind": "text", "x": 6766560, "y": 5669280, "w": 4572000, "h": 640080, "z": 3,
+          "text": "Texto girado −6° — você", "font_id": 8, "size_pt": 20, "color": "E07A5F", "align": "center",
+          "valign": "middle", "rotation": -6, "fill": "FFF4E6", "stroke": "E07A5F", "stroke_width": 9525 }
+      ]
+    }
+  ]
+}

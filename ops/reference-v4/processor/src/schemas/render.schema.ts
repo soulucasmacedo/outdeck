@@ -157,34 +157,85 @@ const TextureElementSchema = z.object({
   alt_text: z.string().max(500).default('Textura visual'),
 });
 
-const ChartElementSchema = z.object({
+export const CHART_TYPES = [
+  'bar', 'bar_horizontal', 'bar_stacked', 'combo', 'waterfall', 'progress',
+  'line', 'area', 'area_stacked',
+  'pie', 'doughnut', 'rose',
+  'radar', 'funnel', 'gauge',
+  'scatter', 'bubble', 'heatmap',
+  'treemap', 'sunburst', 'sankey',
+] as const;
+const CATEGORY_CHARTS = new Set(['bar', 'bar_horizontal', 'bar_stacked', 'combo', 'waterfall', 'progress', 'line', 'area', 'area_stacked', 'pie', 'doughnut', 'rose', 'radar', 'funnel', 'heatmap']);
+const ChartNumber = z.number().finite().min(-1_000_000_000_000).max(1_000_000_000_000);
+type ChartTreeNode = { name: string; value?: number; children?: ChartTreeNode[] };
+const ChartTreeSchema: z.ZodType<ChartTreeNode> = z.lazy(() => z.object({
+  name: z.string().min(1).max(80),
+  value: ChartNumber.min(0).optional(),
+  children: z.array(ChartTreeSchema).max(24).optional(),
+}));
+
+export const ChartElementSchema = z.object({
   id: z.string().min(1).max(80),
   type: z.literal('chart'),
   frame: FrameSchema,
   style: ElementStyleSchema.default({}),
-  chart_type: z.enum(['bar', 'line', 'doughnut']),
+  chart_type: z.enum(CHART_TYPES),
+  /** designed = rendered by OutDeck (ECharts → PNG, identical in canvas/PDF/PPTX); native = editable PowerPoint chart. */
+  render: z.enum(['designed', 'native']).default('designed'),
+  design: z.enum(['auto', 'editorial', 'bold', 'minimal']).default('auto'),
   title: z.string().max(200).default(''),
-  categories: z.array(z.string().min(1).max(80)).min(2).max(16),
+  categories: z.array(z.string().min(1).max(80)).max(24).optional(),
   series: z.array(z.object({
     name: z.string().min(1).max(80),
-    values: z.array(z.number().finite().min(-1_000_000_000_000).max(1_000_000_000_000)).min(2).max(16),
-  })).min(1).max(4),
+    values: z.array(ChartNumber).min(1).max(24),
+    kind: z.enum(['bar', 'line']).optional(),
+    axis: z.enum(['left', 'right']).optional(),
+  })).max(6).optional(),
+  points: z.array(z.object({ x: ChartNumber, y: ChartNumber, size: ChartNumber.min(0).optional(), label: z.string().max(60).optional(), group: z.string().max(60).optional() })).max(200).optional(),
+  tree: z.array(ChartTreeSchema).max(24).optional(),
+  nodes: z.array(z.object({ name: z.string().min(1).max(60) })).max(30).optional(),
+  links: z.array(z.object({ source: z.string().min(1).max(60), target: z.string().min(1).max(60), value: ChartNumber.min(0) })).max(60).optional(),
+  value: ChartNumber.optional(),
+  min: ChartNumber.optional(),
+  max: ChartNumber.optional(),
+  highlight: z.union([z.number().int().min(0), z.string().max(80)]).optional(),
+  target_value: ChartNumber.optional(),
+  target_label: z.string().max(40).optional(),
+  value_prefix: z.string().max(8).optional(),
+  value_suffix: z.string().max(12).optional(),
+  decimals: z.number().int().min(0).max(4).optional(),
+  compact: z.boolean().default(false),
+  center_label: z.string().max(24).optional(),
+  center_caption: z.string().max(40).optional(),
+  show_percent: z.boolean().optional(),
+  waterfall_total: z.boolean().default(false),
+  waterfall_total_label: z.string().max(40).optional(),
+  x_label: z.string().max(40).optional(),
+  y_label: z.string().max(40).optional(),
   colors: z.array(HexColorSchema).max(6).default([]),
   show_legend: z.boolean().default(false),
-  show_values: z.boolean().default(false),
+  show_values: z.boolean().default(true),
   hole_size: z.number().int().min(25).max(80).default(58),
 }).superRefine((chart, ctx) => {
-  chart.series.forEach((series, index) => {
-    if (series.values.length !== chart.categories.length) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['series', index, 'values'], message: 'Chart series values must match the category count.' });
+  const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
+  if (CATEGORY_CHARTS.has(chart.chart_type)) {
+    if (!chart.categories?.length || !chart.series?.length) return issue(['series'], `${chart.chart_type} precisa de categories e series.`);
+    chart.series.forEach((series, index) => {
+      if (series.values.length !== chart.categories!.length) issue(['series', index, 'values'], 'Cada série precisa ter um valor por categoria.');
+    });
+    if (['pie', 'doughnut', 'rose', 'funnel'].includes(chart.chart_type)) {
+      if (chart.series.length !== 1) issue(['series'], `${chart.chart_type} usa exatamente uma série.`);
+      if (chart.series[0]?.values.some((value) => value < 0)) issue(['series', 0, 'values'], 'Valores não podem ser negativos neste gráfico.');
     }
-    if (chart.chart_type === 'doughnut' && series.values.some((value) => value < 0)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['series', index, 'values'], message: 'Doughnut chart values cannot be negative.' });
-    }
-  });
-  if (chart.chart_type === 'doughnut' && chart.series.length !== 1) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['series'], message: 'A doughnut chart must contain exactly one series.' });
   }
+  if (['scatter', 'bubble'].includes(chart.chart_type) && !chart.points?.length) issue(['points'], `${chart.chart_type} precisa de points [{x, y, size?, label?}].`);
+  if (['treemap', 'sunburst'].includes(chart.chart_type) && !chart.tree?.length) issue(['tree'], `${chart.chart_type} precisa de tree [{name, value?, children?}].`);
+  if (chart.chart_type === 'sankey') {
+    if (!chart.nodes?.length || !chart.links?.length) return issue(['links'], 'sankey precisa de nodes e links.');
+    const names = new Set(chart.nodes.map((node) => node.name));
+    chart.links.forEach((link, index) => { if (!names.has(link.source) || !names.has(link.target)) issue(['links', index], 'Cada link deve ligar nodes existentes.'); });
+  }
+  if (chart.chart_type === 'gauge' && chart.value === undefined && !chart.series?.[0]?.values?.length) issue(['value'], 'gauge precisa de value (e max opcional).');
 });
 
 const D3NodeSchema = z.object({

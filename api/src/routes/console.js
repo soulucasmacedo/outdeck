@@ -116,7 +116,9 @@ const consoleRoutes = async (fastify) => {
             return reply.code(400).send({ error: 'Invalid Request', message: 'Project settings are too large.' });
         }
         try {
-            const owner = await client.query('SELECT id FROM users ORDER BY created_at ASC LIMIT 1');
+            const owner = request.principal?.kind === 'user'
+                ? { rowCount: 1, rows: [{ id: request.principal.id }] }
+                : await client.query('SELECT id FROM users ORDER BY created_at ASC LIMIT 1');
             if (!owner.rowCount) {
                 return reply.code(409).send({ error: 'USER_REQUIRED', message: 'Create an OutDeck user before creating a project.' });
             }

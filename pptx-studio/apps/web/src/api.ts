@@ -1,16 +1,39 @@
+import PocketBase, { ClientResponseError } from 'pocketbase';
 import type { AssetReference } from './types';
 const configuredBase = import.meta.env.VITE_API_BASE_URL as string | undefined;
 export const apiBase = (configuredBase || '/api/v1').replace(/\/$/, '');
 
-let token = sessionStorage.getItem('outdeck-api-token') || '';
+const pocketBaseUrl = (import.meta.env.VITE_POCKETBASE_URL as string | undefined) || 'https://pocketbase.figueira.cloud';
+const authCollection = (import.meta.env.VITE_POCKETBASE_AUTH_COLLECTION as string | undefined) || 'users_copylot';
+export const pb = new PocketBase(pocketBaseUrl);
+sessionStorage.removeItem('outdeck-api-token');
 
-export function setApiToken(value: string) {
-  token = value.trim();
-  if (token) sessionStorage.setItem('outdeck-api-token', token);
-  else sessionStorage.removeItem('outdeck-api-token');
+export function getApiToken() { return pb.authStore.isValid ? pb.authStore.token : ''; }
+
+export function currentUserLabel() {
+  const record = pb.authStore.record;
+  return record ? String(record.nome || record.email || '') : '';
 }
 
-export function getApiToken() { return token; }
+export async function signInWithGoogle() {
+  try {
+    await pb.collection(authCollection).authWithOAuth2({ provider: 'google' });
+  } catch (err) {
+    pb.authStore.clear();
+    if (err instanceof ClientResponseError && err.isAbort) throw new Error('O login foi cancelado.');
+    if (err instanceof ClientResponseError && [400, 401, 403].includes(err.status)) throw new Error('Seu e-mail não tem acesso ativo ao OutDeck. Peça um convite à equipe responsável.');
+    throw new Error('Não foi possível entrar com o Google agora. Tente novamente.');
+  }
+}
+
+/** Renews the PocketBase session; it also re-checks that the account is still active. */
+export async function refreshSession() {
+  if (!pb.authStore.isValid) return false;
+  try { await pb.collection(authCollection).authRefresh(); return true; }
+  catch (err) { if (err instanceof ClientResponseError && [401, 403, 404].includes(err.status)) { pb.authStore.clear(); return false; } return true; }
+}
+
+export function signOut() { pb.authStore.clear(); }
 
 export class ApiError extends Error {
   status: number;
@@ -29,6 +52,7 @@ async function parseResponse(response: Response) {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
+  const token = getApiToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const response = await fetch(`${apiBase}${path}`, { ...init, headers, signal: init.signal || AbortSignal.timeout(15000) });
@@ -37,6 +61,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export async function downloadBlob(path: string, signal?: AbortSignal): Promise<Blob> {
   const headers = new Headers();
+  const token = getApiToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const response = await fetch(resolveApiPath(path), { headers, signal: signal || AbortSignal.timeout(45000) });
   if (!response.ok) {
@@ -48,6 +73,7 @@ export async function downloadBlob(path: string, signal?: AbortSignal): Promise<
 
 export async function uploadAsset(file: File): Promise<AssetReference> {
   const headers = new Headers({ Accept: 'application/json', 'Content-Type': 'application/octet-stream' });
+  const token = getApiToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const response = await fetch(`${apiBase}/media/uploads`, {
     method: 'POST', headers, body: file, signal: AbortSignal.timeout(45000),

@@ -1,0 +1,9 @@
+# Code-only candidate, based on an explicitly preserved production image.
+# The canonical api/Dockerfile remains the clean-checkout build.
+ARG BASE_IMAGE=outdeck-api:before-reliability-20261031
+FROM ${BASE_IMAGE}
+ARG SOURCE_REVISION=working-tree
+LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
+COPY --chown=1001:1001 api-dist/ /app/api/dist/
+COPY --chown=1001:1001 deck-model-dist/ /app/api/node_modules/@outdeck/deck-model/dist/
+COPY --chown=1001:1001 scripts/ /app/api/scripts/

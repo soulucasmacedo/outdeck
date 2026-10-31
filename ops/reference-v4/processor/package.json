@@ -8,7 +8,8 @@
     "start": "node dist/server.js",
     "dev": "node --watch -r ts-node/register src/server.ts",
     "test:render": "ts-node scripts/validate-pptx.ts",
-    "test:http": "ts-node scripts/test-http-server.ts"
+    "test:http": "ts-node scripts/test-http-server.ts",
+    "test:charts": "npm run build && node scripts/test-charts.cjs"
   },
   "keywords": [
     "pptx",
@@ -24,6 +25,7 @@
     "cors": "^2.8.5",
     "d3": "7.9.0",
     "dotenv": "^16.4.7",
+    "echarts": "6.1.0",
     "express": "^4.22.3",
     "image-size": "2.0.4",
     "jsdom": "26.1.0",

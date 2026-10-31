@@ -124,7 +124,6 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
             return reply.status(500).send({
                 error: 'Internal Server Error',
                 message: 'Could not fetch job details.',
-                details: err.message,
             });
         } finally {
             client.release();

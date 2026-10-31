@@ -1,0 +1,21 @@
+[package]
+name = "outdeck-engine"
+version = "0.1.0"
+edition = "2024"
+description = "OutDeck canvas engine: scene layout, text and vector rasterization to a WebGL2 draw list"
+publish = false
+
+[lib]
+name = "outdeck_engine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[dev-dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
