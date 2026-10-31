@@ -162,7 +162,7 @@ export const presentationRoutes: FastifyPluginAsync = async (fastify: FastifyIns
           'QUEUED',
           'ENQUEUE',
           'Job de geração enfileirado com sucesso',
-          JSON.stringify({ presentationId, title: presentation.title, inputPayload }),
+          JSON.stringify({ presentationId, title: presentation.title, inputPayload, requestedBy: request.principal?.id || null }),
         ]
       );
 
@@ -173,7 +173,6 @@ export const presentationRoutes: FastifyPluginAsync = async (fastify: FastifyIns
       return reply.status(500).send({
         error: 'Internal Server Error',
         message: 'Could not enqueue generation job.',
-        details: err.message,
       });
     } finally {
       client.release();
@@ -187,6 +186,7 @@ export const presentationRoutes: FastifyPluginAsync = async (fastify: FastifyIns
         headers: {
           'Content-Type': 'application/json',
           'X-Source': 'pptx-api',
+          'X-OutDeck-Webhook-Secret': process.env.N8N_WEBHOOK_SECRET || '',
         },
         body: JSON.stringify({
           jobId,

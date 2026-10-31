@@ -19,6 +19,8 @@ export interface NormalizedTheme {
   width: number;
   height: number;
   isDark: boolean;
+  /** Original theme_config (brand palette, family) for renderers that need more than the normalized colors. */
+  raw?: Record<string, unknown>;
 }
 
 const GOOGLE_FONT_FAMILIES = new Set<string>((require('../../assets/fonts/catalog.json').families as {family:string}[]).map(font => font.family));
@@ -86,5 +88,6 @@ export function normalizeTheme(config?: Partial<ThemeConfig>): NormalizedTheme {
     visualStyle,
     width: aspectRatio === '4:3' ? 10 : 13.333,
     height: 7.5,
+    raw: (config ?? {}) as Record<string, unknown>,
   };
 }

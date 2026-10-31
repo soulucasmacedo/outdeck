@@ -17,6 +17,8 @@ RUN npm run build
 # Stage 2: Production Runner with LibreOffice, Poppler & Fonts
 # ============================================================================
 FROM node:22-bookworm-slim AS runner
+ARG SOURCE_REVISION=development
+LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV NODE_ENV=production

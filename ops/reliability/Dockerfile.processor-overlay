@@ -1,0 +1,5 @@
+ARG BASE_IMAGE=outdeck-processor:before-reliability-20261031
+FROM ${BASE_IMAGE}
+ARG SOURCE_REVISION=working-tree
+LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
+COPY --chown=processor:processor processor-dist/ /app/dist/

@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  deck-model:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: packages/deck-model } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm test
+      - run: node ../../ops/project-design/validate.mjs
+
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd packages/deck-model && npm ci && npm run build
+      - run: cd api && npm ci --install-links && npx tsc --noEmit
+      - run: docker build --build-arg SOURCE_REVISION=${{ github.sha }} -f api/Dockerfile -t outdeck-api:ci .
+
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: pptx-studio/apps/web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - run: npm ci
+      - run: node ../../../engine/build.mjs
+      - run: npm run build
+      - run: test -s dist/engine/outdeck_engine.wasm && test $(find dist/fonts -name '*.ttf' | wc -l) -eq 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: outdeck-web
+          path: pptx-studio/apps/web/dist
+
+  engine:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: engine } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - run: cargo test
+      - run: cargo build --release --target wasm32-unknown-unknown
+
+  processor:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: ops/reference-v4/processor } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run test:charts
+      - run: docker build --build-arg SOURCE_REVISION=${{ github.sha }} -t outdeck-processor:ci .
+
+  reliability:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: outdeck_reliability_test_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/outdeck_reliability_test_ci
+      NODE_ENV: test
+      LOG_LEVEL: fatal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd packages/deck-model && npm ci && npm run build
+      - run: cd api && npm ci --install-links
+      - run: docker exec ${{ job.services.postgres.id }} psql -U postgres -d outdeck_reliability_test_ci -c 'CREATE ROLE pptx_studio;'
+      - name: Apply clean database schema and migrations
+        run: |
+          for migration in api/migrations/*.sql; do
+            docker exec -i ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U postgres -d outdeck_reliability_test_ci < "$migration"
+          done
+      - run: cd api && npm run test:reliability

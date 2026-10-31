@@ -1,6 +1,8 @@
 import cors from '@fastify/cors';
 import Fastify, { FastifyInstance } from 'fastify';
-import { timingSafeEqual } from 'node:crypto';
+import { authConfigured, authenticate, authRoutes, tokenMatches } from './auth.js';
+import { authorizeMutation } from './authorization.js';
+import { registerExportWorker } from './services/export-queue.js';
 import { healthRoutes } from './routes/health.js';
 import { n8nCallbackRoutes } from './routes/internal/n8n.js';
 import { processorCallbackRoutes } from './routes/internal/processor.js';
@@ -12,12 +14,10 @@ import { mediaRoutes } from './routes/media.js';
 import { internalMediaRoutes } from './routes/internal/media.js';
 import { internalDesignRoutes } from './routes/internal/design.js';
 import { studioRoutes } from './routes/studio.js';
+import { documentRoutes } from './routes/documents.js';
 
-function tokenMatches(value: unknown, expected: string): boolean {
-  const actual = Buffer.from(typeof value === 'string' ? value : '');
-  const target = Buffer.from(expected);
-  return actual.length === target.length && timingSafeEqual(actual, target);
-}
+// Without explicit configuration the API refuses requests; ALLOW_INSECURE_DEV=1 opens it for local development only.
+const insecureDev = process.env.ALLOW_INSECURE_DEV === '1' && process.env.NODE_ENV !== 'production';
 
 export function buildServer(): FastifyInstance {
   const server = Fastify({
@@ -26,6 +26,8 @@ export function buildServer(): FastifyInstance {
       level: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'production' ? 'info' : 'debug'),
     },
     requestIdHeader: 'x-request-id',
+    // nginx (loopback) and Docker bridges are the only hops in front of the API.
+    trustProxy: ['127.0.0.1', '::1', '172.16.0.0/12'],
   });
 
   server.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, payload, done) => {
@@ -45,20 +47,27 @@ export function buildServer(): FastifyInstance {
     if (route === '/health') return;
     if (route.startsWith('/internal/')) {
       const expected = process.env.INTERNAL_API_TOKEN;
-      if (!expected && process.env.NODE_ENV === 'production') {
+      if (!expected) {
+        if (insecureDev) return;
         return reply.code(503).send({ error: 'API_NOT_CONFIGURED', message: 'Internal token is not configured.' });
       }
-      if (expected && !tokenMatches(request.headers['x-internal-token'], expected)) {
+      if (!tokenMatches(request.headers['x-internal-token'], expected)) {
         return reply.code(401).send({ error: 'Unauthorized' });
       }
       return;
     }
-    const expected = process.env.OUTDECK_API_TOKEN;
-    if (!expected && process.env.NODE_ENV === 'production') {
-      return reply.code(503).send({ error: 'API_NOT_CONFIGURED', message: 'API token is not configured.' });
+    if (!authConfigured()) {
+      if (insecureDev) return;
+      return reply.code(503).send({ error: 'API_NOT_CONFIGURED', message: 'Authentication is not configured.' });
     }
-    if (expected && !tokenMatches(request.headers.authorization?.replace(/^Bearer /i, ''), expected)) {
-      return reply.code(401).send({ error: 'Unauthorized' });
+    try {
+      const principal = await authenticate(request);
+      if (!principal) return reply.code(401).send({ error: 'Unauthorized', message: 'Sua sessão expirou ou seu acesso não está ativo.' });
+      request.principal = principal;
+      if (!(await authorizeMutation(request))) return reply.code(403).send({ error: 'FORBIDDEN', message: 'Somente o responsável pelo projeto ou um administrador pode fazer esta alteração.' });
+    } catch (err) {
+      request.log.error({ err }, 'Authentication provider failed');
+      return reply.code(503).send({ error: 'AUTH_UNAVAILABLE', message: 'Não foi possível validar seu acesso agora. Tente novamente em instantes.' });
     }
   });
 
@@ -71,9 +80,11 @@ export function buildServer(): FastifyInstance {
   // Jobs routes
   server.register(jobsRoutes);
   server.register(downloadRoutes);
+  server.register(authRoutes, { prefix: '/api/v1' });
   server.register(consoleRoutes, { prefix: '/api/v1' });
   server.register(studioRoutes, { prefix: '/api/v1' });
   server.register(mediaRoutes, { prefix: '/api/v1' });
+  server.register(documentRoutes, { prefix: '/api/v1' });
 
   // Also support /api/v1/ prefix alias
   server.register(presentationRoutes, { prefix: '/api/v1' });
@@ -90,12 +101,15 @@ export function buildServer(): FastifyInstance {
     request.log.error(error);
     const err = error as any;
     const statusCode = err.statusCode || 500;
+    // Client errors keep their message; server errors never expose internals.
     return reply.status(statusCode).send({
-      error: err.name || 'InternalServerError',
-      message: err.message || 'An unexpected error occurred',
+      error: statusCode < 500 ? err.name || 'BadRequest' : 'InternalServerError',
+      message: statusCode < 500 ? err.message : 'Ocorreu um erro inesperado.',
+      requestId: request.id,
       statusCode,
     });
   });
 
+  registerExportWorker(server);
   return server;
 }

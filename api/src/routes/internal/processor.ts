@@ -95,11 +95,14 @@ export const processorCallbackRoutes: FastifyPluginAsync = async (fastify: Fasti
       let effectiveRevisionId = revisionId;
 
       if (!effectiveRevisionId) {
-        // 1. Get or create a system user
+        // 1. Attribute the revision to whoever requested the generation, falling back to the system user
         const userRes = await client.query(
-          `SELECT id FROM users
-           WHERE email = 'system@pptxstudio.local'
-           LIMIT 1`
+          `SELECT u.id FROM job_events e JOIN users u ON u.id = (e.payload->>'requestedBy')::uuid
+           WHERE e.job_id = $1 AND e.event_type = 'JOB_CREATED' AND e.payload->>'requestedBy' ~ '^[0-9a-f-]{36}$'
+           UNION ALL
+           SELECT id FROM users WHERE email = 'system@pptxstudio.local'
+           LIMIT 1`,
+          [jobId]
         );
 
         let createdById: string;

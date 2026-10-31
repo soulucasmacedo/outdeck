@@ -1,0 +1,140 @@
+[
+  {
+    "query": "woman natural portrait",
+    "photo": {
+      "id": 601,
+      "width": 1200,
+      "height": 1800,
+      "alt": "Woman natural portrait in soft daylight",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "pexels_url": "https://www.pexels.com/photo/601/",
+      "preview_url": "https://images.pexels.com/photos/601/fixture.jpeg",
+      "image_url": "https://images.pexels.com/photos/601/fixture.jpeg"
+    },
+    "asset": {
+      "asset_id": "00000000-0000-4000-8000-000000000601",
+      "storage_key": "assets/00000000-0000-4000-8000-000000000601.jpg",
+      "source": "pexels",
+      "alt_text": "Woman natural portrait in soft daylight",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "source_url": "https://www.pexels.com/photo/601/"
+    }
+  },
+  {
+    "query": "woman natural portrait",
+    "photo": {
+      "id": 602,
+      "width": 1200,
+      "height": 1800,
+      "alt": "Woman natural portrait in soft daylight",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "pexels_url": "https://www.pexels.com/photo/602/",
+      "preview_url": "https://images.pexels.com/photos/602/fixture.jpeg",
+      "image_url": "https://images.pexels.com/photos/602/fixture.jpeg"
+    },
+    "asset": {
+      "asset_id": "00000000-0000-4000-8000-000000000602",
+      "storage_key": "assets/00000000-0000-4000-8000-000000000602.jpg",
+      "source": "pexels",
+      "alt_text": "Woman natural portrait in soft daylight",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "source_url": "https://www.pexels.com/photo/602/"
+    }
+  },
+  {
+    "query": "woman natural portrait",
+    "photo": {
+      "id": 603,
+      "width": 1200,
+      "height": 1800,
+      "alt": "Woman natural portrait in soft daylight",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "pexels_url": "https://www.pexels.com/photo/603/",
+      "preview_url": "https://images.pexels.com/photos/603/fixture.jpeg",
+      "image_url": "https://images.pexels.com/photos/603/fixture.jpeg"
+    },
+    "asset": {
+      "asset_id": "00000000-0000-4000-8000-000000000603",
+      "storage_key": "assets/00000000-0000-4000-8000-000000000603.jpg",
+      "source": "pexels",
+      "alt_text": "Woman natural portrait in soft daylight",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "source_url": "https://www.pexels.com/photo/603/"
+    }
+  },
+  {
+    "query": "ceramic skincare product",
+    "photo": {
+      "id": 604,
+      "width": 1600,
+      "height": 1200,
+      "alt": "Ceramic skincare product bottle on a table",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "pexels_url": "https://www.pexels.com/photo/604/",
+      "preview_url": "https://images.pexels.com/photos/604/fixture.jpeg",
+      "image_url": "https://images.pexels.com/photos/604/fixture.jpeg"
+    },
+    "asset": {
+      "asset_id": "00000000-0000-4000-8000-000000000604",
+      "storage_key": "assets/00000000-0000-4000-8000-000000000604.jpg",
+      "source": "pexels",
+      "alt_text": "Ceramic skincare product bottle on a table",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "source_url": "https://www.pexels.com/photo/604/"
+    }
+  },
+  {
+    "query": "ceramic skincare product",
+    "photo": {
+      "id": 605,
+      "width": 1600,
+      "height": 1200,
+      "alt": "Ceramic skincare product bottle on a table",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "pexels_url": "https://www.pexels.com/photo/605/",
+      "preview_url": "https://images.pexels.com/photos/605/fixture.jpeg",
+      "image_url": "https://images.pexels.com/photos/605/fixture.jpeg"
+    },
+    "asset": {
+      "asset_id": "00000000-0000-4000-8000-000000000605",
+      "storage_key": "assets/00000000-0000-4000-8000-000000000605.jpg",
+      "source": "pexels",
+      "alt_text": "Ceramic skincare product bottle on a table",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "source_url": "https://www.pexels.com/photo/605/"
+    }
+  },
+  {
+    "query": "ceramic skincare product",
+    "photo": {
+      "id": 606,
+      "width": 1600,
+      "height": 1200,
+      "alt": "Ceramic skincare product bottle on a table",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "pexels_url": "https://www.pexels.com/photo/606/",
+      "preview_url": "https://images.pexels.com/photos/606/fixture.jpeg",
+      "image_url": "https://images.pexels.com/photos/606/fixture.jpeg"
+    },
+    "asset": {
+      "asset_id": "00000000-0000-4000-8000-000000000606",
+      "storage_key": "assets/00000000-0000-4000-8000-000000000606.jpg",
+      "source": "pexels",
+      "alt_text": "Ceramic skincare product bottle on a table",
+      "photographer": "Synthetic fixture",
+      "photographer_url": "https://www.pexels.com/@fixture/",
+      "source_url": "https://www.pexels.com/photo/606/"
+    }
+  }
+]

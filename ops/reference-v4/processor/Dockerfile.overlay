@@ -1,0 +1,5 @@
+# Code-only update on top of the current production image (LibreOffice, fonts and deps unchanged).
+# Build context: a directory containing the compiled dist/ (npx tsc --outDir <ctx>/dist).
+ARG BASE_IMAGE=outdeck-processor:project-design-20261006
+FROM ${BASE_IMAGE}
+COPY --chown=processor:processor dist/ /app/dist/

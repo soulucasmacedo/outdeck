@@ -1,0 +1,17 @@
+{
+  "name": "@outdeck/deck-model",
+  "version": "2.0.0",
+  "private": true,
+  "description": "OutDeck document model v2: types, v1 migration, command registry and engine scene mapping",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && node --test dist/*.test.js"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,5 +1,5 @@
 import express, { Request, Response, NextFunction } from 'express';
-import cors from 'cors';
+import { timingSafeEqual } from 'crypto';
 import dotenv from 'dotenv';
 import { healthRouter } from './routes/health';
 import { renderRouter } from './routes/render';
@@ -10,8 +10,18 @@ const app = express();
 const PORT = parseInt(process.env.PORT || '5000', 10);
 const INTERNAL_API_TOKEN = process.env.INTERNAL_API_TOKEN || process.env.PROCESSOR_INTERNAL_API_TOKEN;
 
-// Middlewares
-app.use(cors());
+if (!INTERNAL_API_TOKEN && process.env.NODE_ENV === 'production') {
+  console.error('[Processor] INTERNAL_API_TOKEN is required in production.');
+  process.exit(1);
+}
+
+function tokenMatches(value: unknown, expected: string): boolean {
+  const actual = Buffer.from(typeof value === 'string' ? value : '');
+  const target = Buffer.from(expected);
+  return actual.length === target.length && timingSafeEqual(actual, target);
+}
+
+// Middlewares (internal service: no CORS, only reachable from the Docker network)
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
@@ -32,7 +42,7 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 // Health check routes (public to Docker internal network)
 app.use('/', healthRouter);
 
-// Authentication Guard for rendering API (if token configured)
+// Authentication Guard for rendering API (always on in production)
 if (INTERNAL_API_TOKEN) {
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
     const authHeader = req.headers['authorization'];
@@ -41,7 +51,7 @@ if (INTERNAL_API_TOKEN) {
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
     const providedToken = bearerToken || tokenHeader;
 
-    if (!providedToken || providedToken !== INTERNAL_API_TOKEN) {
+    if (!tokenMatches(providedToken, INTERNAL_API_TOKEN)) {
       return res.status(401).json({
         error: {
           code: 'UNAUTHORIZED',

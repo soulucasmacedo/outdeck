@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as fsSync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { AssetReferenceSchema, CloudinaryTextureImportBodySchema, PexelsImportBodySchema, PexelsSearchQuerySchema } from '../schemas/media.js';
 
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
@@ -205,7 +205,10 @@ async function fetchPexelsImage(startUrl: URL): Promise<Buffer | null> {
   return null;
 }
 
-function allowSearch(ip: string): boolean {
+function allowSearch(request: FastifyRequest): boolean {
+  // Internal service calls (n8n via fastify.inject) are already bounded by the generation pipeline.
+  if (request.principal?.kind === 'service') return true;
+  const ip = request.principal?.id || request.ip;
   const now = Date.now();
   let bucket = searchWindows.get(ip);
   if (!bucket || now - bucket.startedAt > SEARCH_WINDOW_MS) {
@@ -227,7 +230,7 @@ export const mediaRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_SEARCH', message: parsed.error.issues[0]?.message });
     const apiKey = pexelsApiKey();
     if (!apiKey) return reply.code(503).send({ error: 'PEXELS_NOT_CONFIGURED', message: 'Configure PEXELS_API_KEY no ambiente da API para habilitar a busca de imagens.' });
-    if (!allowSearch(request.ip)) return reply.code(429).send({ error: 'SEARCH_RATE_LIMIT', message: 'Muitas buscas em sequência. Aguarde um pouco e tente novamente.' });
+    if (!allowSearch(request)) return reply.code(429).send({ error: 'SEARCH_RATE_LIMIT', message: 'Muitas buscas em sequência. Aguarde um pouco e tente novamente.' });
 
     const { q, orientation, color, per_page } = parsed.data;
     const cacheKey = JSON.stringify([q.toLowerCase(), orientation, color || '', per_page]);
@@ -276,7 +279,7 @@ export const mediaRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_PHOTO', message: 'Informe um ID de foto válido do Pexels.' });
     const apiKey = pexelsApiKey();
     if (!apiKey) return reply.code(503).send({ error: 'PEXELS_NOT_CONFIGURED', message: 'Configure PEXELS_API_KEY no ambiente da API.' });
-    if (!allowSearch(request.ip)) return reply.code(429).send({ error: 'MEDIA_RATE_LIMIT', message: 'Muitas requisições de mídia. Aguarde um pouco e tente novamente.' });
+    if (!allowSearch(request)) return reply.code(429).send({ error: 'MEDIA_RATE_LIMIT', message: 'Muitas requisições de mídia. Aguarde um pouco e tente novamente.' });
 
     try {
       const detailsUrl = new URL(`https://api.pexels.com/v1/photos/${parsed.data.photoId}`);
@@ -319,7 +322,7 @@ export const mediaRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
         message: 'Configure CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET e CLOUDINARY_TEXTURE_FOLDER no ambiente protegido da API.',
       });
     }
-    if (!allowSearch(request.ip)) return reply.code(429).send({ error: 'SEARCH_RATE_LIMIT', message: 'Muitas buscas em sequência. Aguarde um pouco e tente novamente.' });
+    if (!allowSearch(request)) return reply.code(429).send({ error: 'SEARCH_RATE_LIMIT', message: 'Muitas buscas em sequência. Aguarde um pouco e tente novamente.' });
 
     const cacheKey = `cloudinary:${config.cloudName}:${config.textureFolder}`;
     const cached = searchCache.get(cacheKey);
@@ -371,7 +374,7 @@ export const mediaRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_CLOUDINARY_ASSETS', message: 'Informe até oito asset IDs válidos do catálogo de textures.' });
     const assetIds = [...new Set(parsed.data.assetIds)];
     if (!assetIds.length) return reply.send({ assets: [], errors: [] });
-    if (!allowSearch(request.ip)) return reply.code(429).send({ error: 'MEDIA_RATE_LIMIT', message: 'Muitas requisições de mídia. Aguarde um pouco e tente novamente.' });
+    if (!allowSearch(request)) return reply.code(429).send({ error: 'MEDIA_RATE_LIMIT', message: 'Muitas requisições de mídia. Aguarde um pouco e tente novamente.' });
 
     const config = cloudinaryConfig();
     if (!cloudinaryConfigured(config)) {
