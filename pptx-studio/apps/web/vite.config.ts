@@ -9,6 +9,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@outdeck/deck-model': repo('packages/deck-model/src/index.ts'),
+      '@outdeck/design-model': repo('packages/design-model/src/index.ts'),
+      '@outdeck/design-renderer': repo('design-renderer/web/renderer.ts'),
       '@outdeck/engine': repo('engine/web/engine.ts'),
     },
   },

@@ -1,0 +1,315 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowUp, ChevronDown, Sparkles, Square, X } from "lucide-react";
+import { api, apiBase, getApiToken } from "../api";
+import { ChatEventParser } from "../studio/chat-stream";
+import type { DesignState } from "./types";
+import "./agent.css";
+
+type Message = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  error?: boolean;
+};
+type Task = {
+  id: string;
+  status: string;
+  context?: { pending_chart?: unknown; generation_pending?: unknown };
+};
+type Activity = {
+  phase: string;
+  label: string;
+  receipt?: { changed: boolean; version: number };
+};
+export default function AgentPanel({
+  designId,
+  selected,
+  activeArtboard,
+  adopt,
+}: {
+  designId: string;
+  selected: string[];
+  activeArtboard?: string;
+  adopt: (state: DesignState) => void;
+}) {
+  const [open, setOpen] = useState(true),
+    [messages, setMessages] = useState<Message[]>([]),
+    [draft, setDraft] = useState(""),
+    [busy, setBusy] = useState(false),
+    [task, setTask] = useState<Task | null>(null),
+    [activity, setActivity] = useState<Activity[]>([]),
+    [error, setError] = useState("");
+  const abort = useRef<AbortController | null>(null),
+    bottom = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    setMessages([]);
+    setError("");
+    void api<{
+      tasks: Task[];
+      messages: Array<{
+        id: string;
+        message: string;
+        reply: string;
+        error_code?: string;
+      }>;
+    }>(`/designs/${designId}/agent/tasks`, { signal: controller.signal })
+      .then((value) => {
+        setTask(value.tasks[0] ?? null);
+        setMessages(
+          value.messages.flatMap((m) => [
+            { id: `${m.id}:user`, role: "user" as const, text: m.message },
+            ...(m.reply
+              ? [
+                  {
+                    id: `${m.id}:reply`,
+                    role: "assistant" as const,
+                    text: m.reply,
+                    error: !!m.error_code,
+                  },
+                ]
+              : []),
+          ]),
+        );
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message);
+      });
+    return () => {
+      controller.abort();
+      abort.current?.abort();
+    };
+  }, [designId]);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [messages, activity]);
+  async function send(message = draft) {
+    if (!message.trim() || busy) return;
+    setDraft("");
+    setBusy(true);
+    setError("");
+    setActivity([]);
+    const messageId = crypto.randomUUID(),
+      replyId = `${messageId}:reply`,
+      controller = new AbortController();
+    abort.current = controller;
+    setMessages((items) => [
+      ...items,
+      { id: messageId, role: "user", text: message },
+    ]);
+    let done = false,
+      publicReply = false;
+    const handle = (event: string, data: string) => {
+      const value = JSON.parse(data);
+      if (event === "document") adopt(value);
+      if (event === "task") setTask(value);
+      if (event === "activity")
+        setActivity((items) => [...items.slice(-60), value]);
+      if (event === "message") {
+        publicReply = true;
+        setMessages((items) => [
+          ...items.filter((m) => m.id !== replyId),
+          { id: replyId, role: "assistant", text: value.text },
+        ]);
+      }
+      if (event === "error") {
+        setError(value.message);
+        if (!publicReply)
+          setMessages((items) => [
+            ...items.filter((m) => m.id !== replyId),
+            {
+              id: replyId,
+              role: "assistant",
+              text: value.message,
+              error: true,
+            },
+          ]);
+      }
+      if (event === "done") done = true;
+    };
+    try {
+      const response = await fetch(
+        `${apiBase}/designs/${designId}/agent/messages`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${getApiToken()}`,
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+          },
+          body: JSON.stringify({
+            message_id: messageId,
+            message,
+            selection_ids: selected,
+            artboard_id: activeArtboard,
+            task_id: task?.id,
+          }),
+          signal: controller.signal,
+        },
+      );
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.message || "Não foi possível iniciar o agente.");
+      }
+      if (
+        !response.body ||
+        !response.headers.get("Content-Type")?.includes("text/event-stream")
+      )
+        throw new Error("A conexão do agente não retornou um fluxo válido.");
+      const reader = response.body.getReader(),
+        parser = new ChatEventParser(),
+        decoder = new TextDecoder();
+      while (true) {
+        const part = await reader.read();
+        for (const frame of parser.push(
+          decoder.decode(part.value, { stream: !part.done }),
+          part.done,
+        ))
+          handle(frame.event, frame.data);
+        if (part.done) break;
+      }
+      if (!done)
+        throw new Error(
+          "A conexão terminou antes da confirmação. O documento será recarregado para conferir as etapas salvas.",
+        );
+    } catch (e) {
+      setError(
+        controller.signal.aborted
+          ? "Pedido interrompido. As etapas já confirmadas foram preservadas."
+          : e instanceof Error
+            ? e.message
+            : "Conexão interrompida.",
+      );
+      try {
+        adopt(await api<DesignState>(`/designs/${designId}`));
+      } catch {
+        /* Existing document stays visible. */
+      }
+    } finally {
+      if (abort.current === controller) abort.current = null;
+      setBusy(false);
+    }
+  }
+  if (!open)
+    return (
+      <button className="design-agent-launch" onClick={() => setOpen(true)}>
+        <Sparkles size={17} />
+        Agente
+      </button>
+    );
+  const receipts = activity.filter((a) => a.receipt?.changed);
+  return (
+    <aside className="design-agent-panel" aria-label="Agente de design">
+      <header>
+        <Sparkles size={18} />
+        <strong>Uma ideia. Vamos dar forma?</strong>
+        <button aria-label="Minimizar agente" onClick={() => setOpen(false)}>
+          <X size={16} />
+        </button>
+      </header>
+      <div className="design-agent-messages">
+        {!messages.length && (
+          <div className="design-agent-welcome">
+            <span>SEU PARCEIRO DE CRIAÇÃO</span>
+            <h2>
+              O que vamos
+              <br />
+              criar hoje?
+            </h2>
+            <p>
+              Crie uma apresentação, transforme uma imagem ou refine o objeto
+              selecionado.
+            </p>
+            <button
+              disabled={busy}
+              onClick={() =>
+                void send(
+                  "Crie um deck de teste com 8 slides sobre o OutDeck, moderno e alegre.",
+                )
+              }
+            >
+              Criar um deck de teste ↗
+            </button>
+          </div>
+        )}
+        {messages.map((m) => (
+          <div
+            key={m.id}
+            className={`design-agent-message ${m.role}${m.error ? " failed" : ""}`}
+          >
+            <small>{m.role === "user" ? "VOCÊ" : "OUTDECK"}</small>
+            <p>{m.text}</p>
+          </div>
+        ))}
+        {activity.length > 0 && (
+          <details className="design-agent-activity" open={busy}>
+            <summary>
+              <ChevronDown size={13} />
+              {receipts.length} etapa(s) salva(s){busy ? " · trabalhando…" : ""}
+            </summary>
+            {activity.map((a, i) => (
+              <div key={i} className={a.phase}>
+                <i />
+                {a.label}
+                {a.receipt?.changed && <span>v{a.receipt.version}</span>}
+              </div>
+            ))}
+          </details>
+        )}
+        {error && (
+          <p className="design-agent-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div ref={bottom} />
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        <span>
+          {selected.length
+            ? `${selected.length} objeto(s) selecionado(s)`
+            : activeArtboard
+              ? "Prancheta ativa como contexto"
+              : "Documento completo"}
+        </span>
+        <textarea
+          aria-label="Mensagem para o agente"
+          placeholder="Descreva sua próxima ideia…"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          disabled={busy}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <footer>
+          <small>
+            {task?.status === "waiting"
+              ? "Aguardando sua continuação"
+              : "Ferramentas com confirmação de salvamento"}
+          </small>
+          {busy ? (
+            <button
+              type="button"
+              aria-label="Interromper agente"
+              onClick={() => abort.current?.abort()}
+            >
+              <Square size={14} />
+            </button>
+          ) : (
+            <button aria-label="Enviar mensagem" disabled={!draft.trim()}>
+              <ArrowUp size={17} />
+            </button>
+          )}
+        </footer>
+      </form>
+    </aside>
+  );
+}

@@ -14,6 +14,7 @@ export type PathCommand = { op:'move'; x:number;y:number }|{op:'line';x:number;y
 export type PathData = { commands:PathCommand[]; fill_rule?:'nonzero'|'evenodd' };
 export type TextRun = { text:string; font_id:string; font_size:number; fill?:Paint|null; letter_spacing?:number };
 export type TextData = { runs:TextRun[]; align?:'left'|'center'|'right'|'justify'; vertical_align?:'top'|'middle'|'bottom'; line_height?:number; wrap?:boolean; overflow?:'visible'|'clip' };
+/** crop uses source-image fractions: {x:0,y:0,w:1,h:1} is the complete image. */
 export type ImageData = { asset_id:string; fit?:'cover'|'contain'|'stretch'; crop?:Frame|null; treatment?:'original'|'grayscale' };
 export type LegacyData = { source_type:string; payload:Json; warning:string };
 export type NodeBase = { id:string; artboard_id:string; parent_id?:string|null; name?:string; frame:Frame; rotation?:number; z_index?:number; visible?:boolean; locked?:boolean; user_edited?:boolean; style?:NodeStyle; metadata?:Record<string,Json> };

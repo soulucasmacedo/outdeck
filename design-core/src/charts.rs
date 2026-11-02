@@ -234,6 +234,18 @@ pub fn compose_chart(
     operations.push(Operation::DatasetPut {
         dataset: dataset.clone(),
     });
+    let z_index = if let Some(existing) = d.nodes.get(&group) {
+        existing.z_index
+    } else {
+        d.nodes
+            .values()
+            .filter(|n| n.artboard_id == artboard_id && n.parent_id.is_none())
+            .map(|n| n.z_index)
+            .max()
+            .unwrap_or(-1)
+            .checked_add(1)
+            .ok_or_else(|| err("LAYER_LIMIT", "reorder layers before adding a chart"))?
+    };
     let mut node = base(
         group.clone(),
         artboard_id,
@@ -243,13 +255,32 @@ pub fn compose_chart(
         NodeKind::Group {
             clip_content: false,
         },
-        0,
+        z_index,
     );
     node.name = title.into();
     node.metadata = metadata(
         json!({"semantic_role":"chart","dataset_id":dataset.id,"chart_type":chart_type,"chart_spec":{"title":title,"font_id":font}}),
     );
     operations.push(Operation::NodeAdd { node });
+    let mut panel = match &board.background {
+        Some(Paint::Solid { color }) => *color,
+        _ => [0.98, 0.98, 0.96, 1.],
+    };
+    panel[3] = 1.;
+    operations.push(Operation::NodeAdd {
+        node: base(
+            format!("{group}:background"),
+            artboard_id,
+            Some(&group),
+            Frame { x: 0., y: 0., w, h },
+            NodeStyle {
+                fills: vec![solid(panel)],
+                ..Default::default()
+            },
+            NodeKind::Rect,
+            -2,
+        ),
+    });
     if !title.is_empty() {
         operations.push(Operation::NodeAdd {
             node: label(

@@ -1,0 +1,65 @@
+.design-export {
+  position: relative;
+}
+.design-export > button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: #596743;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  padding: 10px 15px;
+  font-size: 12px;
+}
+.design-export-panel {
+  position: absolute;
+  top: 45px;
+  right: 0;
+  z-index: 30;
+  width: 295px;
+  padding: 23px;
+  background: #fcfaf3;
+  border: 1px solid #ded8c9;
+  border-radius: 13px;
+  box-shadow: 0 10px 35px #0002;
+  text-align: left;
+  font-size: 12px;
+}
+.design-export-panel h3 {
+  font-weight: 500;
+  font-size: 17px;
+  letter-spacing: -0.4px;
+  margin: 4px 0 24px;
+}
+.design-export-panel .design-export-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  border: 0;
+  background: none;
+  color: #78806e;
+  padding: 5px;
+}
+.design-export-panel p {
+  font-size: 11px;
+  line-height: 1.6;
+  color: #858b78;
+  overflow-wrap: anywhere;
+}
+.design-export-panel > button:last-of-type {
+  margin-top: 16px;
+  display: block;
+  width: 100%;
+  padding: 11px;
+  background: #596743;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+}
+.design-export-panel input[type="checkbox"] {
+  margin-right: 7px;
+}
+.design-export-panel p[role="alert"] {
+  color: #985638;
+}
