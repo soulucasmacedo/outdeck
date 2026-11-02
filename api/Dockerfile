@@ -35,6 +35,7 @@ ENV NODE_ENV=production
 ENV DESIGN_CORE_BIN=/app/bin/design-core
 ENV DESIGN_EXPORT_BIN=/app/bin/outdeck-export
 ENV DESIGN_FONT_CATALOG_ROOT=/app/design-fonts
+ENV DESIGN_GOOGLE_FONT_ROOT=/app/design-google-fonts
 RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 apiuser
 WORKDIR /app/api
@@ -45,6 +46,7 @@ COPY api/scripts/ ./scripts/
 COPY --from=design-native /src/design-core/target/release/design-core /app/bin/design-core
 COPY --from=design-native /src/design-export/target/release/outdeck-export /app/bin/outdeck-export
 COPY ops/reference-v4/processor/assets/fonts/ /app/design-fonts/
+COPY api/assets/design-fonts/ /app/design-google-fonts/
 USER apiuser
 EXPOSE 8084
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

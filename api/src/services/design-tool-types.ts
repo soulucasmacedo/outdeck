@@ -1,0 +1,8 @@
+import type {DesignDocument,Operation} from '@outdeck/design-model';
+import type {OutdeckPrincipal} from '../auth.js';
+export interface DesignToolContext {
+ document:()=>DesignDocument;principal:OutdeckPrincipal;message:string;messageId:string;taskId:string;signal?:AbortSignal;
+ target?:string;selection:()=>string[];allowedBoards:()=>string[];
+ apply:(operations:Operation[],summary:string)=>Promise<{changed:boolean;version:number}>;
+ media?:(method:'GET'|'POST',path:string,body?:unknown)=>Promise<any>;
+}

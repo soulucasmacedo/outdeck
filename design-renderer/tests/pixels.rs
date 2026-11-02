@@ -67,6 +67,18 @@ fn svg_contains_embedded_font_linked_text_and_paths() {
     assert!(image.rgba.chunks_exact(4).any(|p| p[0] < 100));
 }
 #[test]
+fn font_resolution_uses_embedded_family_when_catalog_label_differs() {
+    let mut n = node("t", [0., 0., 0., 1.]);
+    n["kind"] = json!("text");
+    n["text"] = json!({"runs":[{"text":"REAL FONT","font_id":"font:manrope","font_size":14}]});
+    let mut doc = document(json!({"t":n}));
+    let reference = render_scene_cpu(&resolve_document(&doc).unwrap(), &Default::default(), &AssetStore::default()).unwrap();
+    doc.fonts.get_mut("font:manrope").unwrap().family = "A catalog label that is not a font".into();
+    let actual = render_scene_cpu(&resolve_document(&doc).unwrap(), &Default::default(), &AssetStore::default()).unwrap();
+    assert_eq!(reference.rgba, actual.rgba);
+    assert!(actual.rgba.chunks_exact(4).any(|p| p[0] < 100));
+}
+#[test]
 fn bad_dimensions_are_rejected_before_allocating() {
     let scene = resolve_document(&document(json!({}))).unwrap();
     assert!(

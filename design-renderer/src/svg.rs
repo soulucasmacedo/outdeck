@@ -254,8 +254,17 @@ impl<'a> SvgContext<'a> {
             };
             let y = offset + max_font * 0.82 + index as f64 * line_h;
             for (content, run, advance) in line {
-                let (font, _) = self.font(string(run, "font_id", "font:manrope"))?;
-                let family = xml(string(font, "family", "Manrope"));
+                let (font, bytes) = self.font(string(run, "font_id", "font:manrope"))?;
+                // Static Google instances may keep a different internal family name.
+                // Match fontdb using the actual bytes, preserving the catalog's display name.
+                let face = ttf_parser::Face::parse(bytes, 0)
+                    .map_err(|e| RenderError::Raster(format!("Invalid font: {e:?}")))?;
+                let embedded_family = [ttf_parser::name_id::TYPOGRAPHIC_FAMILY, ttf_parser::name_id::FAMILY]
+                    .into_iter()
+                    .find_map(|id| face.names().into_iter().find_map(|name| {
+                        if name.name_id == id { name.to_string() } else { None }
+                    }));
+                let family = xml(embedded_family.as_deref().unwrap_or(string(font, "family", "Manrope")));
                 let weight = num(font, "weight", 400.0);
                 let style = xml(string(font, "style", "normal"));
                 let fallback = serde_json::json!({"type":"solid","color":[0,0,0,1]});

@@ -13,7 +13,7 @@ export async function createDesignRenderer(canvas:HTMLCanvasElement,options:{for
  const engine=await module.DesignRenderer.create(canvas,forceCpu);let alive=true;
  const diagnostics={assetErrors:[]as string[],warnings:[]as string[]};
  return {backend:engine.backend==='webgpu'?'webgpu':'cpu',fallbackReason:engine.fallback_reason??null,diagnostics,
-  async setDocument(document,resources={}){if(!alive)throw new Error('Renderer destroyed');diagnostics.assetErrors=Object.values(document.assets).filter(a=>a.kind==='image'&&!resources[a.id]).map(a=>a.id);engine.set_document(JSON.stringify(document),JSON.stringify(resources));},
+  async setDocument(document,resources={}){if(!alive)throw new Error('Renderer destroyed');const used=new Set(Object.values(document.nodes).filter(n=>n.kind==='image'&&n.visible!==false).map(n=>n.kind==='image'?n.image.asset_id:''));diagnostics.assetErrors=Object.values(document.assets).filter(a=>used.has(a.id)&&!resources[a.id]).map(a=>a.id);engine.set_document(JSON.stringify(document),JSON.stringify(resources));},
   async render(viewport){if(!alive)return;const dpr=Math.max(1,Math.min(3,viewport.dpr??devicePixelRatio??1));const width=Math.max(1,Math.round(viewport.width*dpr)),height=Math.max(1,Math.round(viewport.height*dpr));engine.render(JSON.stringify({width,height,zoom:viewport.scale*dpr,pan_x:viewport.x,pan_y:viewport.y,max_pixels:16_777_216}));},
   hitTest(x,y){return alive?JSON.parse(engine.hit_test(x,y)):null;},destroy(){if(alive){alive=false;engine.free();}}
  };
