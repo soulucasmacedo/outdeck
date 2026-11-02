@@ -29,6 +29,7 @@ import type { AssetReference, PexelsPhoto } from "../types";
 import DesignCanvas from "./DesignCanvas";
 import Inspector from "./Inspector";
 import AgentPanel from "./AgentPanel";
+import ExportPanel from "./ExportPanel";
 import { rgb, uid } from "./types";
 import type { DesignDispatch, DesignState } from "./types";
 import "./design.css";
@@ -627,6 +628,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
             >
               <Redo2 size={18} />
             </button>
+            <ExportPanel document={doc} activeArtboard={board?.id} />
           </>
         )}
       </header>

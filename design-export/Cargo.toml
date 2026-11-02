@@ -1,0 +1,35 @@
+[package]
+name = "outdeck-design-export"
+version = "0.1.0"
+edition = "2024"
+description = "Scene-first native exports for OutDeck design documents"
+license = "UNLICENSED"
+
+[lib]
+name = "outdeck_design_export"
+
+[[bin]]
+name = "outdeck-export"
+path = "src/main.rs"
+
+[dependencies]
+design-core = { path = "../design-core" }
+design-renderer = { path = "../design-renderer", default-features = false }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+thiserror = "2"
+base64 = "0.22.1"
+sha2 = "0.10.9"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+resvg = "0.45.1"
+svg2pdf = "0.13.0"
+pdf-writer = "0.12.1"
+zip = { version = "4.6.1", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+roxmltree = "0.20"
+lopdf = { version = "0.38", default-features = false }
+
+[profile.release]
+lto = "thin"
+strip = true
