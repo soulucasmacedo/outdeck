@@ -9,4 +9,5 @@ test('acceptance budget atomically caps concurrent provider attempts and survive
  await assert.rejects(designAgentModel([],'chat'),e=>e.code==='DESIGN_AI_BUDGET_EXHAUSTED');assert.equal(calls,2);
  const files=await fs.readdir(process.env.DESIGN_AI_ACCEPTANCE_LEDGER);assert.equal(files.length,2);for(const file of files)assert.ok(!(await fs.readFile(path.join(process.env.DESIGN_AI_ACCEPTANCE_LEDGER,file),'utf8')).includes('private-offline-token'));
  process.env.DESIGN_AI_ACCEPTANCE_LEDGER=path.join(root,'outside');await assert.rejects(designAgentModel([],'chat'),e=>e.code==='DESIGN_AI_BUDGET_CONFIG');assert.equal(calls,2);
+ process.env.DESIGN_AI_ACCEPTANCE_LEDGER=path.join(root,'private','ten');process.env.DESIGN_AI_ACCEPTANCE_MAX_CALLS='10';const ten=await Promise.allSettled(Array.from({length:12},()=>designAgentModel([],'chat')));assert.equal(calls,12);assert.equal(ten.filter(r=>r.reason?.code==='DESIGN_AI_BUDGET_EXHAUSTED').length,2);process.env.DESIGN_AI_ACCEPTANCE_MAX_CALLS='11';await assert.rejects(designAgentModel([],'chat'),e=>e.code==='DESIGN_AI_BUDGET_CONFIG');assert.equal(calls,12);
 });
