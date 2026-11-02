@@ -172,6 +172,8 @@ test('a failed vision request cannot silently fall through to generation or muta
  const f=await fixture();let modelCalls=0;
  const result=await f.run('Crie uma apresentação baseada nesta imagem',{attachment_ids:[randomUUID()],visualReference:async()=>{throw new DesignError(429,'REFERENCE_DAILY_LIMIT','Limite visual atingido.');},model:async()=>{modelCalls++;return composition(6);}});
  assert.equal(result.error_code,'REFERENCE_DAILY_LIMIT');assert.equal(modelCalls,0);assert.equal(f.calls.length,0);assert.match(f.task.context.brief,/baseada nesta imagem/);
+ f.task.context.generation_pending=true;
+ const continuation=await f.run('continue',{model:async()=>{modelCalls++;return composition(6);}});assert.equal(continuation.status,'waiting');assert.equal(modelCalls,0);assert.match(continuation.reply,/ainda não foi interpretada/);
 });
 test('a saved art direction waits for approval and then builds without another model call',async(t)=>{
  const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});

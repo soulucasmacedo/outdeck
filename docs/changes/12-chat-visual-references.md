@@ -16,7 +16,9 @@ Uma análise concluída é reaproveitada para a mesma imagem no mesmo projeto e
 usuário. Cada mensagem tem uma reserva persistida antes da inferência; não há
 retry automático. Falhas bloqueiam a geração daquele turno e preservam o
 pedido, sem afirmar que a imagem foi interpretada. Para tentar novamente,
-o usuário envia a imagem em uma nova mensagem. Uma nova referência durante
+o usuário envia a imagem em uma nova mensagem. A pendência fica no contexto;
+uma continuação não gera o design silenciosamente sem interpretar a imagem.
+O usuário também pode escolher “continuar sem essa imagem”. Uma nova referência durante
 uma proposta pendente revisa a direção, sem executar o plano anterior.
 
 O acesso às imagens usa endpoints autenticados, exige permissão de edição
