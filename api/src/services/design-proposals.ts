@@ -12,7 +12,7 @@ export function proposalReply(message:string):ProposalAction['action']|undefined
  const text=message.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/[.!]+$/,'').trim();
  if(/^(?:descartar|descarte|cancele|cancelar|nao quero mais)(?: (?:a )?proposta)?$/.test(text))return 'discard';
  if(/^(?:nao (?:aprovo|gostei|quero assim)|desaprovo|quero (?:ajustar|revisar)|revise|revisar)(?:[\s,:;].*)?$/.test(text)||/^(?:aprovo|aprovado|pode criar|pode seguir).*(?:\bmas\b|\bporem\b|\btroque\b|\baltere\b)/.test(text))return 'revise';
- if(/^(?:aprovo|aprovad[oa]|pode criar|pode seguir|pode gerar|sim,? pode criar|aprovar e criar)$/.test(text))return 'approve';
+ if(/^(?:aprovo|aprovad[oa]|crie|cria|criar|gere|gerar|monte|montar|pode criar|pode seguir|pode gerar|pode fazer|sim,? pode criar|aprovar e criar)$/.test(text))return 'approve';
  return undefined;
 }
 export function makeProposal(plan:{deck_title?:string;theme?:string;recipes?:Array<{title:string;layout:string}>;direction?:ArtDirection},version:number,revision:number,references:DesignProposal['references']=[]):DesignProposal {

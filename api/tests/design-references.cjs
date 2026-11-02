@@ -26,7 +26,7 @@ test('canonical hashes survive PostgreSQL JSONB key order and reference excerpts
  const brief=referenceBrief(randomUUID(),1,v);assert.ok(brief.concept.length<=800);assert.ok(brief.studies[0].regions.length<=8);assert.ok(JSON.stringify(brief).length<15000);
 });
 test('approval parser accepts only an exact current-user approval and gives revision/negation priority',()=>{
- for(const s of ['aprovo','Aprovado!','pode criar','Aprovar e criar'])assert.equal(proposalReply(s),'approve');
+ for(const s of ['aprovo','Aprovado!','pode criar','Aprovar e criar','crie','cria','gere','monte'])assert.equal(proposalReply(s),'approve');
  for(const s of ['não aprovo','não gostei','Aprovo, mas troque a paleta','pode criar, porém altere o título'])assert.equal(proposalReply(s),'revise');
  for(const s of ['Ele disse "aprovo"','"pode criar"','Não escreva aprovo','aprovo?'])assert.equal(proposalReply(s),undefined);
  assert.equal(proposalReply('descartar proposta'),'discard');
