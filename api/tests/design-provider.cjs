@@ -43,6 +43,8 @@ test('provider transport uses native functions and accepts conversational text w
  expectedTools=designFunctions.length;
  next.choices[0].message.tool_calls=[{function:{name:'inspect_scene',arguments:'{"name":"apply_operations"}'}}];
  await assert.rejects(designAgentModel([],'generation'),e=>e.code==='DESIGN_TOOL_ARGUMENTS');
+ next={choices:[{message:{content:'Texto sem estrutura '.repeat(1000)},finish_reason:'stop'}]};await assert.rejects(designAgentModel([],'generation'),e=>e.code==='DESIGN_AI_RESPONSE');
+ next={choices:[{message:{content:'<think>private reasoning that must stay hidden'},finish_reason:'stop'}]};const hidden=await designAgentModel([],'chat');assert.equal(hidden.reply,'');assert.equal(hidden.tools.length,0);
  const files=await readdir(path.join(folder,'private'));assert.equal(files.length,calls);
  for(const file of files){const value=await readFile(path.join(folder,'private',file),'utf8');assert.ok(!value.includes('private-chat-test-token'));assert.ok(!value.includes('private-generation-test-token'));assert.ok(!value.includes('private reasoning'));assert.ok(!value.includes('reasoning_content'));}
 });

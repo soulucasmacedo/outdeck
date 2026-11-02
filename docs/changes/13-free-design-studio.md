@@ -67,7 +67,7 @@ o [mecanismo oficial de compatibilidade](https://zod.dev/v4/versioning).
 
 ## Verificação e limites
 
-A suíte local combinada passou 103 testes de API/contratos/exportação HTTP. O renderer
+A suíte local combinada passou 104 testes de API/contratos/exportação HTTP. O renderer
 passou oito testes de pixels, incluindo divergência entre nome interno e catálogo.
 O navegador executou a criação livre de duas artes (900×1200 e 1200×675), com fonte
 Space Grotesk, SVG com gradiente, Chart.js, aprovação persistida, alteração de título,
@@ -98,6 +98,11 @@ a cena; a revisão também reporta esses glifos, e o agente usa vetores para íc
 Esse diagnóstico não é uma revisão visual por IA nem uma garantia estética.
 Gráficos registrados antes de `compose_scene` mantêm os vínculos de configuração
 e dataset ao entrar na cena, permitindo encontrá-los e editá-los depois.
+Uma continuação natural de geração ainda sem plano, como “continue a criação a
+partir do briefing”, retoma a conta de geração e preserva o pedido original.
+Respostas textuais excessivas e sem ferramentas são identificadas como saída
+inválida do modelo, preservando o briefing; raciocínio em tags abertas também
+é removido da resposta pública e do diagnóstico de homologação.
 
 Os limites de 12 pranchetas por plano, 250 objetos por prancheta e 100.000 pixels
 lógicos por dimensão protegem recursos; exportações têm limites menores próprios.

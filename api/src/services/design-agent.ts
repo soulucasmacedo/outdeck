@@ -366,7 +366,7 @@ export async function runDesignAgentTurn(
       ));
   const continuation = Boolean(
     task.context.generation_pending &&
-      (continueWithoutVisual||/^(?:continue|continuar|prossiga|pode\s+continuar|pode\s+criar|crie|gere)[.!\s]*$/.test(
+      (continueWithoutVisual||Boolean(task.context.generation_plan&&!task.context.generation_plan.scene&&!task.context.generation_plan.recipes&&/^(?:pode\s+)?(?:continue|continuar|prossiga)\b/.test(message))||/^(?:continue|continuar|prossiga|pode\s+continuar|pode\s+criar|crie|gere)[.!\s]*$/.test(
         message,
       )),
   );

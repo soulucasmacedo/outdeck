@@ -108,6 +108,7 @@ export async function designAgentModel(
   const message = choice?.message ?? body.result ?? {};
   const content = message.content ?? message.response ?? "";
   const calls = message.tool_calls ?? [];
+  const publicContent=typeof content==='string'?content.replace(/<(think|analysis)>[\s\S]*?<\/\1>/gi,'').replace(/<(?:think|analysis)>[\s\S]*$/gi,'').trim():'';
   // Acceptance captures only final output/tool proposals, never tokens or private reasoning.
   const capture = process.env.DESIGN_AI_CAPTURE_DIR;
   if (process.env.DESIGN_STUDIO_ACCEPTANCE === "1" && capture) {
@@ -121,7 +122,7 @@ export async function designAgentModel(
           JSON.stringify({
             model,
             kind,
-            content,
+            content:publicContent,
             tool_calls: calls,
             finish_reason: choice?.finish_reason,
             usage: body.usage ?? body.result?.usage,
@@ -143,9 +144,7 @@ export async function designAgentModel(
       "DESIGN_AI_RESPONSE",
       "O modelo não retornou uma proposta completa.",
     );
-  const reply = content
-    .replace(/<(think|analysis)>[\s\S]*?<\/\1>/gi, "")
-    .trim();
+  const reply = publicContent;
   if (calls.length) {
     const tools = calls.map((call: any) => {
       const fn = call?.function ?? call;
@@ -182,7 +181,7 @@ export async function designAgentModel(
       return { name: fn.name, ...args };
     });
     return {
-      reply,
+      reply:reply.length<=12000?reply:'',
       tools,
       call_ids: calls.map((call:any,index:number)=>typeof call.id==='string'?call.id:`call_${index}`),
       done: !tools.some((tool) =>
@@ -204,5 +203,6 @@ export async function designAgentModel(
     } catch {
       /* A conversational answer does not need to be JSON. */
     }
+  if(reply.length>12000)throw new DesignError(502,'DESIGN_AI_RESPONSE','O modelo retornou uma resposta inválida para este turno. Nenhum comando foi aplicado; o briefing foi preservado para continuar.');
   return { reply, tools: [], done: true };
 }
