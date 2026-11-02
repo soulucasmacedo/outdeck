@@ -121,6 +121,12 @@ test('a semantic title request still respects locks and explains the actual bloc
   assert.equal(f.task.context.last_failure.code,'LOCKED');
 });
 
+test('an exact quoted title change is executed without an AI call even when a card is selected',async()=>{
+ const f=await fixture(1,true,false,true),card=structuredClone(f.state.document.nodes['manual-card']);
+ const result=await f.run('Mude o título para "OutDeck: apresentações e posts no mesmo espaço"',{selection_ids:['manual-card']});
+ assert.equal(result.status,'completed');assert.equal(f.state.document.nodes['manual-title'].text.runs[0].text,'OutDeck: apresentações e posts no mesmo espaço');assert.deepEqual(f.state.document.nodes['manual-card'],card);
+});
+
 test('one conversational request can change the title and round cards without narrowing away the second intent',async()=>{
  const f=await fixture(1,true,false,true);
  const result=await f.run('Mude o título e arredonde os cards da primeira página',{selection_ids:['manual-card'],model:async()=>({tools:[{name:'edit_text',role:'title',text:'Da conversa ao design'},{name:'apply_operations',summary:'Arredondar cards',operations:[{op:'node.update',id:'manual-card',patch:{style:{corner_radii:{tl:48,tr:48,bl:48,br:48}}}}]}],done:true})});

@@ -33,12 +33,14 @@ a área transparente sobre o fundo do workspace; o alpha dos exports não muda.
 Dados simples de gráfico também podem ser enviados como “Jan: 10; Fev: 20”,
 sem JSON nem chamada de modelo. Dados fictícios continuam exigindo consentimento
 e recebem identificação visível no gráfico.
+Substituições explícitas como `Mude o título para "Minha nova mensagem"` também
+são aplicadas sem IA, respeitando o título da página e suas proteções.
 
 Pedidos compostos podem editar título/subtítulo/cards no mesmo turno. “No slide
 todo” preserva as outras páginas; só pedidos explícitos de todos os slides
 ampliam o escopo para o documento.
 
-Validação offline: 39 verificações do agente/autorização/transporte; Chrome com
+Validação offline: 40 verificações do agente/autorização/transporte; Chrome com
 Rust/WASM reais cobre o pedido relatado, seis páginas, alteração do título com
 um card selecionado, foco na capa e layout móvel sem overflow. O smoke existente
 de propriedades, drag, histórico e SSE também passou. Provedores são simulados

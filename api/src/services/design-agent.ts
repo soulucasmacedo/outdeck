@@ -511,6 +511,17 @@ export async function runDesignAgentTurn(
       .filter(Boolean)
       .join("\n")
       .slice(-16000);
+    // Explicit quoted replacement text needs no inference or provider request.
+    const literalText=/^(?:mude|troque|altere)\s+(?:o|a)\s+(?:titulo|título|subtitulo|subtítulo)\s+para\s*["“]([^"”\n]{1,400})["”][.!?\s]*$/i.exec(input.message.trim());
+    if(literalText&&semanticTextRole&&['title','subtitle'].includes(semanticTextRole)){
+      if(!target)return finish('Em qual página você quer alterar o texto?','waiting');
+      const node=resolveTextNode(state.document,target,semanticTextRole);
+      if(!node||node.kind!=='text')return finish('Não encontrei esse tipo de texto na página atual. Posso criar um novo texto com essa mensagem.','waiting');
+      try{
+        const result=await commit([{op:'node.update',id:node.id,patch:{text:{runs:[{text:literalText[1]}]}}}],semanticTextRole==='title'?'Atualizar o título':'Atualizar o subtítulo');
+        return finish(result.changed?`${semanticTextRole==='title'?'O título':'O subtítulo'} agora é “${literalText[1]}”.`:'Esse texto já está assim.');
+      }catch(error){if(error instanceof DesignError&&error.code==='LOCKED')return finish('Esse elemento está bloqueado. Desbloqueie-o para permitir a alteração.','waiting');throw error;}
+    }
     // Only an exact JSON dataset supplied by the user can be labelled "provided".
     const jsonStart = input.message.indexOf("{"),
       jsonEnd = input.message.lastIndexOf("}");
