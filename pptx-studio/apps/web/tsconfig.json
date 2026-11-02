@@ -24,6 +24,12 @@
       ],
       "@outdeck/engine": [
         "../../../engine/web/engine.ts"
+      ],
+      "@outdeck/design-model": [
+        "../../../packages/design-model/src/index.ts"
+      ],
+      "@outdeck/design-renderer": [
+        "../../../design-renderer/web/renderer.ts"
       ]
     }
   },
