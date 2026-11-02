@@ -500,6 +500,17 @@ export async function runDesignAgentTurn(
     if(code==='DESIGN_TOOL_ARGUMENTS')return 'Não consegui aplicar o ajuste porque a proposta veio incompleta. Seu pedido ficou salvo para eu reformular, sem substituir seu design por conteúdo genérico.';
     return 'Não consegui aplicar esse ajuste. O pedido ficou salvo; preciso reformular a ação, sem mudar o seu design.';
   };
+  const readVisualReferences=async()=>{
+    for(const imageId of input.attachment_ids??[]){
+      task.context.pending_visual_reference=imageId;await setTask();
+      if(!deps.visualReference)throw new DesignError(503,'DESIGN_REFERENCE_DISABLED','A leitura visual não está disponível. Sua mensagem foi preservada.');
+      emit('activity',{phase:'vision',label:'Lendo sua referência visual para orientar o briefing'});
+      const visual=await deps.visualReference(imageId,signal);
+      task.context.visual_references=[...(task.context.visual_references??[]).filter(item=>item.id!==visual.id),visual].slice(-3);
+      delete task.context.pending_visual_reference;await setTask();
+      emit('activity',{phase:'vision_ready',label:'Referência visual interpretada e adicionada ao briefing'});
+    }
+  };
   const composePlannedSlides=async()=>{
     const plan=task.context.generation_plan;if(!plan?.recipes)return;
     if(plan.deck_title&&/^(?:novo|nova|sem titulo|untitled)/.test(normalize(state.document.title)))await commit([{op:'document.title',title:plan.deck_title}],'Dar nome à apresentação');
@@ -559,16 +570,7 @@ export async function runDesignAgentTurn(
       .filter(Boolean)
       .join("\n")
       .slice(-16000);
-    for(const imageId of input.attachment_ids??[]){
-      task.context.pending_visual_reference=imageId;await setTask();
-      if(!deps.visualReference)throw new DesignError(503,'DESIGN_REFERENCE_DISABLED','A leitura visual não está disponível. Sua mensagem foi preservada.');
-      emit('activity',{phase:'vision',label:'Lendo sua referência visual para orientar o briefing'});
-      const visual=await deps.visualReference(imageId,signal);
-      task.context.visual_references=[...(task.context.visual_references??[]).filter(item=>item.id!==visual.id),visual].slice(-3);
-      delete task.context.pending_visual_reference;
-      await setTask();
-      emit('activity',{phase:'vision_ready',label:'Referência visual interpretada e adicionada ao briefing'});
-    }
+    if(!generation)await readVisualReferences();
     // Explicit quoted replacement text needs no inference or provider request.
     const literalText=/^(?:mude|troque|altere)\s+(?:o|a)\s+(?:titulo|título|subtitulo|subtítulo)\s+para\s*["“]([^"”\n]{1,400})["”][.!?\s]*$/i.exec(input.message.trim());
     if(literalText&&semanticTextRole&&['title','subtitle'].includes(semanticTextRole)){
@@ -879,6 +881,7 @@ export async function runDesignAgentTurn(
         // Persist the plan before the first page. A disconnected turn can resume missing indexes.
         await setTask();
       }
+      await readVisualReferences();
       const plan = task.context.generation_plan;
       if (plan) {
         for (const board of state.document.artboards)
