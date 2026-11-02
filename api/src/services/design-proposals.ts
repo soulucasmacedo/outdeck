@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {stableJson} from './reference-contract.js';
+import type {ScenePlan} from './design-scene.js';
 const hex=z.string().regex(/^#[a-f\d]{6}$/i);
 export const directionSchema=z.object({concept:z.string().min(10).max(800),typography:z.string().min(5).max(400),imagery:z.string().min(5).max(400),rhythm:z.string().min(5).max(400),palette:z.object({paper:hex,ink:hex,accent:hex,muted:hex,card:hex,alternate:hex}).strict(),font_id:z.string().min(1).max(160).optional()}).strict();
 export type ArtDirection=z.infer<typeof directionSchema>;
@@ -15,9 +16,9 @@ export function proposalReply(message:string):ProposalAction['action']|undefined
  if(/^(?:aprovo|aprovad[oa]|crie|cria|criar|gere|gerar|monte|montar|pode criar|pode seguir|pode gerar|pode fazer|sim,? pode criar|aprovar e criar)$/.test(text))return 'approve';
  return undefined;
 }
-export function makeProposal(plan:{deck_title?:string;theme?:string;recipes?:Array<{title:string;layout:string}>;direction?:ArtDirection},version:number,revision:number,references:DesignProposal['references']=[]):DesignProposal {
+export function makeProposal(plan:{deck_title?:string;theme?:string;recipes?:Array<{title:string;layout:string}>;scene?:ScenePlan;direction?:ArtDirection},version:number,revision:number,references:DesignProposal['references']=[]):DesignProposal {
  const direction=plan.direction;
  const colors=plan.theme==='ink'?'fundo escuro e contraste claro':plan.theme==='coral'?'tons quentes, coral e lavanda':'fundo claro, verde cítrico e lavanda';
  const summary=[direction?.concept||`Uma narrativa visual para ${plan.deck_title||'sua ideia'}, com ${colors}.`,direction?`Tipografia: ${direction.typography}`:'Tipografia: títulos amplos e texto de apoio legível.',direction?`Composição: ${direction.imagery}`:'Composição: objetos vetoriais editáveis; imagens só serão inseridas quando disponíveis.',direction?`Ritmo: ${direction.rhythm}`:'Ritmo: alternar abertura, conteúdo, destaques e fechamento.',direction?.palette?`Paleta: fundo ${direction.palette.paper}, texto ${direction.palette.ink}, acento ${direction.palette.accent}.`:''].filter(Boolean).join('\n\n');
- return {id:randomUUID(),revision,status:'proposed',base_version:version,plan_hash:planHash(plan),title:plan.deck_title||'Direção de arte',summary,slides:(plan.recipes??[]).map(({title,layout})=>({title,layout})),references};
+ return {id:randomUUID(),revision,status:'proposed',base_version:version,plan_hash:planHash(plan),title:plan.deck_title||'Direção de arte',summary,slides:plan.scene?plan.scene.artboards.map(board=>({title:board.name,layout:'free'})):(plan.recipes??[]).map(({title,layout})=>({title,layout})),references};
 }
