@@ -29,8 +29,9 @@ export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:str
  const blank=document.artboards.length===1&&!Object.keys(document.nodes).length&&!document.artboards[0].locked?document.artboards[0]:undefined;
  let worldX=document.artboards.reduce((max,b)=>Math.max(max,b.frame.x+b.frame.w+80),0);
  for(const [index,spec]of plan.artboards.entries()){
-  const boardId=index===0&&blank?blank.id:`scene:${requestId}:${index}`;
-  const board:Artboard={id:boardId,name:spec.name,frame:{x:index===0&&blank?blank.frame.x:worldX,y:0,w:spec.width,h:spec.height},background:scenePaint(spec.background),clip_content:true,metadata:{generation_request_id:requestId,generation_task_id:taskId,generation_index:index,composition:'free',art_direction:plan.direction as any}};
+  const owned=document.artboards.find(b=>b.metadata?.generation_request_id===requestId&&b.metadata?.generation_task_id===taskId&&b.metadata?.generation_index===index);
+  const boardId=owned?.id??(index===0&&blank?blank.id:`scene:${requestId}:${index}`);
+  const board:Artboard={id:boardId,name:spec.name,frame:{x:owned?.frame.x??(index===0&&blank?blank.frame.x:worldX),y:owned?.frame.y??0,w:spec.width,h:spec.height},background:scenePaint(spec.background),clip_content:true,metadata:{generation_request_id:requestId,generation_task_id:taskId,generation_index:index,generation_complete:false,composition:'free',art_direction:plan.direction as any}};
   worldX=board.frame.x+spec.width+80;
   const ids=new Set(spec.nodes.map(n=>n.id));
   if(ids.size!==spec.nodes.length)throw new DesignError(422,'DESIGN_SCENE_IDS','Cada objeto da prancheta precisa de um identificador único.');
@@ -38,7 +39,7 @@ export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:str
   for(const item of spec.nodes){
    if(item.parent&&!ids.has(item.parent))throw new DesignError(422,'DESIGN_SCENE_PARENT','O grupo pai não existe nesta prancheta.');
    const style:NodeStyle={...(item.fill?{fills:[scenePaint(item.fill)]}:{}),...(item.radius!==undefined?{corner_radii:{tl:item.radius,tr:item.radius,br:item.radius,bl:item.radius}}:{}),...item.style};
-   const base={id:`${boardId}:${item.id}`,artboard_id:boardId,parent_id:item.parent?`${boardId}:${item.parent}`:undefined,name:item.name??item.id,frame:{x:item.box[0],y:item.box[1],w:item.box[2],h:item.box[3]},rotation:item.rotation??0,z_index:item.z_index??spec.nodes.indexOf(item),style,metadata:{semantic_role:item.role??(item.kind==='text'&&spec.nodes.filter(n=>n.kind==='text')[0]===item?'title':'decoration')}};
+   const base={id:`${boardId}:${item.id}`,artboard_id:boardId,parent_id:item.parent?`${boardId}:${item.parent}`:undefined,name:item.name??item.id,frame:{x:item.box[0],y:item.box[1],w:item.box[2],h:item.box[3]},rotation:item.rotation??0,z_index:item.z_index??spec.nodes.indexOf(item),style,metadata:{generation_request_id:requestId,generation_task_id:taskId,scene_node_id:item.id,semantic_role:item.role??(item.kind==='text'&&spec.nodes.filter(n=>n.kind==='text')[0]===item?'title':'decoration')}};
    let node:Node;
    if(item.kind==='text'){
     if(!item.text?.trim())throw new DesignError(422,'DESIGN_SCENE_TEXT','Objetos de texto precisam de conteúdo.');

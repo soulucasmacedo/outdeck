@@ -25,6 +25,7 @@ import {scenePlanSchema,compileScene,type ScenePlan} from './design-scene.js';
 import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './design-formats.js';
 import {isDesignExtension,executeDesignExtension} from './design-tool-extensions.js';
 import {historyDesignIntent} from './design-styles.js';
+import {reviewDesign} from './design-review.js';
 
 export interface AgentInput {
   message_id: string;
@@ -40,6 +41,7 @@ export interface AgentContext {
   brief?: string;
   visual_references?:ChatVisualReference[];
   pending_visual_reference?:string;
+  quality_review?:Awaited<ReturnType<typeof reviewDesign>>;
   target_artboard_id?: string;
   target_authorized?: boolean;
   pending_chart?: {
@@ -533,10 +535,20 @@ export async function runDesignAgentTurn(
       const compiled=compileScene(state.document,plan.scene,plan.request_id,task.id);
       for(const [index,part]of compiled.entries()){
         cancelled(signal);
-        if(state.document.artboards.some(b=>b.metadata?.generation_request_id===plan.request_id&&b.metadata?.generation_task_id===task.id&&b.metadata?.generation_index===index))continue;
-        await commit(part.operations,`Criar composição livre ${index+1}: ${part.board.name}`);
+        const existing=state.document.artboards.find(b=>b.id===part.board.id);
+        if(existing?.metadata?.generation_complete===true)continue;
+        if(!existing)await commit([part.operations[0]],`Preparar prancheta ${index+1}: ${part.board.name}`);
+        else if(existing.metadata?.generation_request_id!==plan.request_id||existing.metadata?.generation_task_id!==task.id){
+          if(Object.keys(state.document.nodes).some(id=>state.document.nodes[id].artboard_id===existing.id))throw new DesignError(409,'DESIGN_SCENE_CONFLICT','A prancheta mudou durante a criação. Preservei os objetos existentes.');
+          await commit([part.operations[0]],`Preparar prancheta ${index+1}`);
+        }
+        const missing=part.operations.slice(1).filter(op=>{if(op.op!=='node.add')return false;const node=state.document.nodes[op.node.id];if(node&&(node.metadata?.generation_request_id!==plan.request_id||node.metadata?.generation_task_id!==task.id))throw new DesignError(409,'DESIGN_SCENE_CONFLICT','Um objeto existente usa um identificador desta cena.');return !node;});
+        for(let at=0;at<missing.length;at+=10)await commit(missing.slice(at,at+10),`Construir objetos ${at+1}–${Math.min(at+10,missing.length)} da arte ${index+1}`);
+        const current=state.document.artboards.find(b=>b.id===part.board.id)!;await commit([{op:'artboard.replace',artboard:{...current,metadata:{...current.metadata,generation_complete:true}}}],`Concluir arte ${index+1}: ${part.board.name}`);
       }
-      appliedDescriptions.push(`Criei ${plan.scene.artboards.length} arte(s) com composição livre e objetos editáveis.`);return;
+      emit('activity',{phase:'review',label:'Conferindo recursos, geometria e legibilidade dos textos'});
+      task.context.quality_review=await reviewDesign(state.document,compiled.map(part=>part.board.id));await setTask();
+      appliedDescriptions.push(`Criei ${plan.scene.artboards.length} arte(s) com composição livre e objetos editáveis.${task.context.quality_review.errors||task.context.quality_review.warnings?` A revisão estrutural apontou ${task.context.quality_review.errors} erro(s) e ${task.context.quality_review.warnings} aviso(s) para conferir.`:''}`);return;
     }
     if(!plan.recipes)return;
     if(plan.deck_title&&/^(?:novo|nova|sem titulo|untitled)/.test(normalize(state.document.title)))await commit([{op:'document.title',title:plan.deck_title}],'Dar nome à apresentação');

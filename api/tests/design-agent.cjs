@@ -162,6 +162,14 @@ test('a free scene uses arbitrary dimensions, vectors, groups and effects and ap
  assert.equal(result.status,'waiting');assert.equal(f.state.document.version,1);assert.equal(Object.keys(f.state.document.nodes).length,0);assert.equal(f.task.context.proposal.slides[0].layout,'free');
  const created=await f.run('aprovo');assert.equal(created.status,'completed');assert.equal(models,1);assert.equal(f.state.document.artboards[0].frame.w,1470);assert.equal(f.state.document.artboards[0].frame.h,2090);assert.equal(Object.keys(f.state.document.nodes).length,4);assert.ok(Object.values(f.state.document.nodes).some(n=>n.kind==='path'));assert.ok(Object.values(f.state.document.nodes).some(n=>n.parent_id));
 });
+test('a cancelled free scene resumes missing objects without duplicate boards or another model call',async(t)=>{
+ const previous={DESIGN_FREE_COMPOSITION:process.env.DESIGN_FREE_COMPOSITION,DESIGN_ART_DIRECTION_APPROVAL:process.env.DESIGN_ART_DIRECTION_APPROVAL};Object.assign(process.env,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'0'});t.after(()=>{for(const[k,v]of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}});
+ const f=await fixture(),controller=new AbortController();let models=0;
+ const plan={name:'compose_scene',title:'Artes próprias',direction:composition(1).tools[0].direction,artboards:[0,1].map(index=>({name:'Arte '+index,width:640+index*160,height:480,background:'#FFFFFF',nodes:Array.from({length:25},(_,i)=>({id:'shape-'+i,kind:i%2?'ellipse':'rect',box:[20+(i%5)*100,20+Math.floor(i/5)*70,60,40],fill:'#FFAA22'}))}))};
+ const first=await f.run('Crie 2 artes próprias',{signal:controller.signal,model:async()=>{models++;return {tools:[plan],done:true};},onEvent:(event,value)=>{if(event==='document'&&Object.keys(value.document.nodes).length>=10)controller.abort();}});
+ assert.equal(first.status,'interrupted');assert.equal(Object.keys(f.state.document.nodes).length,10);assert.equal(f.state.document.artboards[0].metadata.generation_complete,false);
+ const resumed=await f.run('continue');assert.equal(resumed.status,'completed');assert.equal(models,1);assert.equal(f.state.document.artboards.length,2);assert.equal(Object.keys(f.state.document.nodes).length,50);assert.ok(f.state.document.artboards.every(b=>b.metadata.generation_complete));
+});
 test('an attached visual reference reaches the model and persists for follow-up edits without another vision call',async()=>{
  const f=await fixture(),id=randomUUID();let visionCalls=0;
  await f.run('Crie uma apresentação de 2 slides sobre o OutDeck',{attachment_ids:[id],visualReference:async imageId=>{visionCalls++;assert.equal(imageId,id);return visualObservation(id);},model:async messages=>{const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.deepEqual(c.visual_references,[visualObservation(id)]);return composition(2);}});
