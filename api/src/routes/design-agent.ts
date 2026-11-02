@@ -12,6 +12,7 @@ import {
   finishDesignAgentTurn,
   listDesignAgentTasks,
 } from "../services/design-agent-store.js";
+import {findDesignReferences} from '../services/reference-store.js';
 
 const idSchema = z.string().uuid();
 const inputSchema = z
@@ -21,6 +22,8 @@ const inputSchema = z
     selection_ids: z.array(z.string().min(1).max(160)).max(100).optional(),
     artboard_id: z.string().min(1).max(160).optional(),
     task_id: idSchema.optional(),
+    scope:z.enum(['selection','page','document']).optional(),
+    proposal_action:z.object({action:z.enum(['approve','revise','discard']),proposal_id:idSchema,revision:z.number().int().positive()}).strict().optional(),
   })
   .strict();
 export const designAgentRoutes: FastifyPluginAsync = async (app) => {
@@ -129,6 +132,7 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
               mutateDesign(id.data, principal, change, signal),
             checkpoint: (task, receipts) =>
               checkpointDesignAgent(input.data.message_id, task, receipts),
+            references:process.env.DESIGN_REFERENCES_ENABLED==='1'?findDesignReferences:undefined,
             media: async (method, path, body) => {
               if (controller.signal.aborted)
                 throw new DesignError(

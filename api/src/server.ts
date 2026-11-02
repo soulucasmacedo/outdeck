@@ -17,6 +17,7 @@ import { studioRoutes } from './routes/studio.js';
 import { designRoutes } from './routes/designs.js';
 import { designAgentRoutes } from './routes/design-agent.js';
 import { designExportRoutes } from './routes/design-exports.js';
+import { referenceRoutes } from './routes/references.js';
 import { documentRoutes } from './routes/documents.js';
 
 // Without explicit configuration the API refuses requests; ALLOW_INSECURE_DEV=1 opens it for local development only.
@@ -92,6 +93,7 @@ export function buildServer(): FastifyInstance {
   server.register(designRoutes, { prefix: '/api/v1' });
   server.register(designAgentRoutes, { prefix: '/api/v1' });
   server.register(designExportRoutes, { prefix: '/api/v1' });
+  server.register(referenceRoutes, { prefix: '/api/v1' });
 
   // Also support /api/v1/ prefix alias
   server.register(presentationRoutes, { prefix: '/api/v1' });

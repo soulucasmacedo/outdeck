@@ -19,4 +19,4 @@ export type Overview = {totals:{projects:number;presentations:number;activeJobs:
 export type Page<T> = {items:T[];meta:{limit:number;offset:number;total:number}};
 export type JobDetail = {job:Job;events:JobEvent[];files:GeneratedFile[];brief:Partial<Brief>};
 export type PresentationDetail = {presentation:Presentation;files:GeneratedFile[];jobs:Job[];brief:Partial<Brief>};
-export type StudioConfig = {designStudioEnabled?:boolean;selectionMode?:'agent';defaultPalette?:BrandPalette;pipeline:string;defaultFamily:string;limits:{minSlides:number;maxSlides:number;maxAssets:number;maxUploadBytes:number};media:{pexels:boolean;textures:boolean};families:Family[]};
+export type StudioConfig = {designStudioEnabled?:boolean;designReferencesEnabled?:boolean;selectionMode?:'agent';defaultPalette?:BrandPalette;pipeline:string;defaultFamily:string;limits:{minSlides:number;maxSlides:number;maxAssets:number;maxUploadBytes:number};media:{pexels:boolean;textures:boolean};families:Family[]};

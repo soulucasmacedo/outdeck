@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Artboard, DesignDocument, Node, Operation } from '@outdeck/design-model';
 import { DesignError } from './design-core.js';
+import type {ArtDirection} from './design-proposals.js';
 export const themeSchema=z.enum(['citrus','ink','coral']);
 export const slideRecipeSchema=z.object({layout:z.enum(['cover','split','cards','statement','steps','closing']),title:z.string().trim().min(3).max(110),subtitle:z.string().trim().min(20).max(200),kicker:z.string().trim().max(45).optional(),items:z.array(z.object({title:z.string().min(3).max(65),body:z.string().min(8).max(150)}).strict()).max(4).default([])}).strict().superRefine((slide,ctx)=>{if(['split','cards','steps'].includes(slide.layout)&&slide.items.length<2)ctx.addIssue({code:z.ZodIssueCode.custom,path:['items'],message:'Supply at least two specific points with explanatory body text for this layout.'});});
 export type SlideRecipe=z.infer<typeof slideRecipeSchema>;
@@ -13,8 +14,11 @@ const palettes={
 };
 const paint=(hex:string)=>({type:'solid' as const,color:[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).concat(1) as [number,number,number,number]});
 /** Compile a concise art direction into real, editable document objects. */
-export function composeSlide(document:DesignDocument,board:Artboard,raw:SlideRecipe,theme:DesignTheme,index:number,count:number):Operation[]{
- const recipe=slideRecipeSchema.parse(raw),p=palettes[theme],sx=board.frame.w/1600,sy=board.frame.h/900,unit=Math.min(sx,sy),font_id=Object.keys(document.fonts)[0];
+export function composeSlide(document:DesignDocument,board:Artboard,raw:SlideRecipe,theme:DesignTheme,index:number,count:number,direction?:ArtDirection):Operation[]{
+ const recipe=slideRecipeSchema.parse(raw),p={...palettes[theme],...direction?.palette},sx=board.frame.w/1600,sy=board.frame.h/900,unit=Math.min(sx,sy),font_id=direction?.font_id??Object.keys(document.fonts)[0];
+ if(font_id&&!document.fonts[font_id])throw new DesignError(422,'DESIGN_FONT_MISSING','Escolha uma fonte registrada no documento.');
+ const tint=(hex:string)=>'#'+[1,3,5].map(i=>Math.round(parseInt(hex.slice(i,i+2),16)*.55+255*.45).toString(16).padStart(2,'0')).join('');
+ const accentInk=[1,3,5].reduce((sum,i)=>sum+parseInt(p.accent.slice(i,i+2),16),0)>420?'#19302B':'#F4F4EC';
  if(!font_id)throw new DesignError(422,'DESIGN_FONT_MISSING','Registre uma fonte antes de criar texto.');
  const nodes:Node[]=[];let order=0;
  const shape=(name:string,x:number,y:number,w:number,h:number,color:string,radius=24)=>nodes.push({id:`${board.id}:${name}`,name,artboard_id:board.id,kind:'rect',frame:{x:x*sx,y:y*sy,w:w*sx,h:h*sy},z_index:order++,style:{fills:[paint(color)],corner_radii:{tl:radius*unit,tr:radius*unit,bl:radius*unit,br:radius*unit}},metadata:{semantic_role:name.startsWith('card')?'card':'decoration'}});
@@ -29,11 +33,11 @@ export function composeSlide(document:DesignDocument,board:Artboard,raw:SlideRec
   text('title',recipe.title,80,185,850,290,94);
   if(recipe.subtitle)text('subtitle',recipe.subtitle,85,510,750,170,32,p.muted);
   shape('visual-back',1090,169,360,510,p.alternate,40);shape('visual-main',1010,214,430,470,p.accent,40);
-  shape('visual-pill',1042,246,150,40,'#F7F7EF',20);
-  text('visual-label',recipe.layout==='closing'?'PRÓXIMO PASSO':'VISÃO GERAL',1060,258,320,40,16,'#19302B');
+  shape('visual-pill',1042,246,150,40,p.paper,20);
+  text('visual-label',recipe.layout==='closing'?'PRÓXIMO PASSO':'VISÃO GERAL',1060,258,320,40,16,p.ink);
   const labels=items.slice(0,4),labelGap=labels.length===4?86:92;
-  if(!labels.length)for(let i=0;i<3;i++){shape(`visual-block-${i}`,1042,335+i*90,365,70,i===1?'#F7F7EF':'#E7F2C4',18);shape(`visual-line-${i}`,1064,355+i*90,200-i*25,9,'#9BBF55',4);shape(`visual-line-small-${i}`,1064,373+i*90,255-i*20,6,'#C1D992',3);}
-  labels.forEach((item,i)=>{shape(`card-${i}`,1042,330+i*labelGap,365,72,i===1?'#F7F7EF':'#E7F2C4',18);text(`visual-item-${i}`,item.title,1064,352+i*labelGap,320,43,23,'#19302B');});
+  if(!labels.length)for(let i=0;i<3;i++){shape(`visual-block-${i}`,1042,335+i*90,365,70,i===1?p.paper:tint(p.accent),18);shape(`visual-line-${i}`,1064,355+i*90,200-i*25,9,p.muted,4);shape(`visual-line-small-${i}`,1064,373+i*90,255-i*20,6,p.accent,3);}
+  labels.forEach((item,i)=>{shape(`card-${i}`,1042,330+i*labelGap,365,72,i===1?p.paper:tint(p.accent),18);text(`visual-item-${i}`,item.title,1064,352+i*labelGap,320,43,23,i===1?p.ink:'#19302B');});
   shape('cover-rule',84,728,110,5,p.accent,2);
  }else if(recipe.layout==='statement'){
   shape('statement-stripe',80,175,10,485,p.accent,4);text('title',recipe.title,135,185,1280,320,96);
@@ -43,20 +47,20 @@ export function composeSlide(document:DesignDocument,board:Artboard,raw:SlideRec
   shape('split-panel',850,160,670,590,p.card,32);
   items.forEach((item,i)=>{
    const compact=items.length===4,gap=compact?132:171;
-   shape(`card-marker-${i}`,888,204+i*gap,47,47,p.accent,14);text(`item-index-${i}`,String(i+1).padStart(2,'0'),901,218+i*gap,35,28,17,'#19302B');
+   shape(`card-marker-${i}`,888,204+i*gap,47,47,p.accent,14);text(`item-index-${i}`,String(i+1).padStart(2,'0'),901,218+i*gap,35,28,17,accentInk);
    text(`item-title-${i}`,item.title,962,203+i*gap,500,compact?60:76,compact?29:31);text(`item-body-${i}`,item.body,964,(compact?269:280)+i*gap,490,compact?62:75,compact?21:23,p.muted);
   });
  }else{
   text('title',recipe.title,80,145,1400,160,72);if(recipe.subtitle)text('subtitle',recipe.subtitle,85,308,1280,90,27,p.muted);
   const list=items.slice(0,4);
   const cols=list.length<=4?list.length:3,rows=Math.ceil(list.length/cols),gap=22,width=(1440-gap*(cols-1))/cols,height=rows===1?310:177;
-  list.forEach((item,i)=>{const x=80+(i%cols)*(width+gap),y=420+Math.floor(i/cols)*(height+20),color=i%3===0?'#19302B':p.ink,muted=i%3===0?'#486035':p.muted;
+  list.forEach((item,i)=>{const x=80+(i%cols)*(width+gap),y=420+Math.floor(i/cols)*(height+20),color=i%3===0?accentInk:p.ink,muted=i%3===0?accentInk:p.muted;
    shape(`card-${i}`,x,y,width,height,i%3===0?p.accent:p.card,26);text(`item-index-${i}`,String(i+1).padStart(2,'0'),x+26,y+25,100,28,17,muted);
    text(`item-title-${i}`,item.title,x+26,y+68,width-52,rows===1?110:52,rows===1?36:28,color);
    if(item.body)text(`item-body-${i}`,item.body,x+26,y+(rows===1?185:121),width-52,rows===1?100:45,rows===1?24:18,muted);
   });
  }
- return [{op:document.artboards.some(b=>b.id===board.id)?'artboard.replace':'artboard.add',artboard:{...board,name:recipe.title,background:paint(p.paper),clip_content:true,metadata:{...board.metadata,design_theme:theme,layout:recipe.layout}}},
+ return [{op:document.artboards.some(b=>b.id===board.id)?'artboard.replace':'artboard.add',artboard:{...board,name:recipe.title,background:paint(p.paper),clip_content:true,metadata:{...board.metadata,design_theme:theme,layout:recipe.layout,palette:p,font_id}}},
   ...Object.values(document.nodes).filter(n=>n.artboard_id===board.id&&!n.parent_id).map((n):Operation=>({op:'node.remove',id:n.id,cascade:true})),...nodes.map((node):Operation=>({op:'node.add',node}))];
 }
 export type TextRole='title'|'subtitle'|'body'|'selected'|'document_title';
@@ -75,7 +79,7 @@ export function requestedTextRoles(message:string):TextRole[]{
  const s=message.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  if(/(?:nome|titulo)\s+d[oa]\s+(?:arquivo|projeto|documento|design|apresentacao)/.test(s))return ['document_title'];
  if(/(?:texto|titulo)\s+selecionado/.test(s))return ['selected'];
- const roles:TextRole[]=[];if(/\btitulo\b|\bheadline\b/.test(s))roles.push('title');if(/subtitulo/.test(s))roles.push('subtitle');if(/texto\s+(?:principal|de apoio)|\bcorpo\b/.test(s))roles.push('body');return roles;
+ const roles:TextRole[]=[];if(/\btitulos?\b|\bheadlines?\b/.test(s))roles.push('title');if(/subtitulos?/.test(s))roles.push('subtitle');if(/texto\s+(?:principal|de apoio)|\bcorpo\b/.test(s))roles.push('body');return roles;
 }
 export function resolveTextNode(document:DesignDocument,boardId:string|undefined,role:TextRole,selection:string[]=[]):Node|undefined{
  const all=Object.values(document.nodes).filter((n):n is Node & {kind:'text'}=>n.kind==='text'&&n.visible!==false&&(!boardId||n.artboard_id===boardId));

@@ -549,3 +549,4 @@
     padding: 40px 6%;
   }
 }
+@media(max-width:600px){.design-editor-grid:has(.design-proposal) .design-sidebar{height:60vh;min-height:300px}.design-editor-grid:has(.design-proposal) .design-stage{min-height:110px}.design-editor-grid:has(.design-proposal) .design-artboard-strip{display:none}.design-editor-grid:has(.design-proposal) .design-canvas-shell{min-height:75px}}

@@ -14,8 +14,9 @@ type Message = {
 type Task = {
   id: string;
   status: string;
-  context?: { pending_chart?: unknown; generation_pending?: unknown };
+  context?: { pending_chart?: unknown; generation_pending?: unknown;edit_scope?:string;proposal?:{id:string;revision:number;status:string;title:string;summary:string;slides:Array<{title:string;layout:string}>;references:Array<{id:string;title:string;revision:number}>} };
 };
+type ProposalAction={action:'approve'|'revise'|'discard';proposal_id:string;revision:number};
 type Activity = {
   phase: string;
   label: string;
@@ -43,11 +44,15 @@ export default function AgentPanel({
   const abort = useRef<AbortController | null>(null),
     bottom = useRef<HTMLDivElement>(null),
     messageHost=useRef<HTMLDivElement>(null);
+  const [scope,setScope]=useState<'auto'|'selection'|'page'|'document'>('auto');
   useEffect(()=>{if(!messageHost.current)return;const observer=new ResizeObserver(()=>bottom.current?.scrollIntoView({block:'nearest'}));observer.observe(messageHost.current);return()=>observer.disconnect();},[]);
   useEffect(() => {
     const controller = new AbortController();
     setMessages([]);
     setError("");
+    setTask(null);
+    setActivity([]);
+    setScope('auto');
     void api<{
       tasks: Task[];
       messages: Array<{
@@ -85,8 +90,8 @@ export default function AgentPanel({
   }, [designId]);
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [messages, activity]);
-  async function send(message = draft) {
+  }, [messages, activity, task?.context?.proposal?.id, task?.context?.proposal?.status]);
+  async function send(message = draft,proposal_action?:ProposalAction) {
     if (!message.trim() || busy) return;
     setDraft("");
     setBusy(true);
@@ -146,6 +151,8 @@ export default function AgentPanel({
             selection_ids: selected,
             artboard_id: activeArtboard,
             task_id: task?.id,
+            ...(scope!=='auto'?{scope}:{}),
+            ...(proposal_action?{proposal_action}:{}),
           }),
           signal: controller.signal,
         },
@@ -200,7 +207,7 @@ export default function AgentPanel({
       <header>
         <Sparkles size={18} />
         <strong>Vamos criar juntos.</strong>
-        <span className="design-agent-live">{busy ? 'Criando' : 'OutDeck'}</span>
+        <span className="design-agent-live">{busy ? 'Em andamento' : 'OutDeck'}</span>
       </header>
       <div className="design-agent-messages" ref={messageHost}>
         {!messages.length && (
@@ -237,6 +244,7 @@ export default function AgentPanel({
             <p>{m.text}</p>
           </div>
         ))}
+
         {busy && <div className="design-agent-working" role="status"><span />{[...activity].reverse().find(a=>a.phase!=='rejected')?.label || 'Entendendo sua ideia…'}</div>}
         {activity.length > 0 && !busy && (
           <details className="design-agent-activity">
@@ -260,14 +268,18 @@ export default function AgentPanel({
         )}
         <div ref={bottom} />
       </div>
+        {task?.context?.proposal?.status==='proposed'&&<section className="design-proposal" aria-label="Aprovar direção de arte"><span>DIREÇÃO DE ARTE · V{task.context.proposal.revision}</span><h3>{task.context.proposal.title}</h3><p>O plano está salvo. A construção começa quando você aprovar esta versão.</p><details><summary>Ver plano de {task.context.proposal.slides.length} páginas</summary><ol>{task.context.proposal.slides.map((slide,i)=><li key={i}>{slide.title}</li>)}</ol>{task.context.proposal.references.length>0&&<p>Referências: {task.context.proposal.references.map(r=>r.title).join(' · ')}</p>}</details><div><button type="button" className="proposal-approve" disabled={busy} onClick={()=>void send('Aprovar e criar',{action:'approve',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Aprovar e criar</button><button type="button" disabled={busy} onClick={()=>void send('Quero revisar a direção',{action:'revise',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Revisar direção</button><button type="button" disabled={busy} onClick={()=>void send('Descartar proposta',{action:'discard',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Descartar</button></div></section>}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void send();
         }}
       >
+        <label className="design-agent-scope">Alcance<select aria-label="Alcance da edição" value={scope} onChange={e=>setScope(e.target.value as typeof scope)} disabled={busy}><option value="auto">Pela conversa</option><option value="selection">Seleção</option><option value="page">Página</option><option value="document">Apresentação</option></select></label>
         <span>
-          {selected.length
+          {scope==='document'||(scope==='auto'&&task?.context?.edit_scope==='document')
+            ? 'Último alcance: apresentação inteira'
+            : selected.length
             ? `${selected.length} elemento${selected.length>1?'s':''} como contexto`
             : activeArtboard
               ? "Conversando sobre a página atual"

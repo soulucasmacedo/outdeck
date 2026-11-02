@@ -28,6 +28,7 @@ export const studioRoutes: FastifyPluginAsync = async fastify => {
   });
   fastify.get('/studio/config', async () => ({
     designStudioEnabled: process.env.DESIGN_STUDIO_ENABLED === '1',
+    designReferencesEnabled: process.env.DESIGN_REFERENCES_ENABLED === '1',
     pipeline: isReferencePipeline() ? referencePipelineVersion() : 'legacy', defaultFamily: DEFAULT_FAMILY, selectionMode:'agent', defaultPalette:DEFAULT_PALETTE,
     limits: { minSlides: 3, maxSlides: 20, maxAssets: 8, maxUploadBytes: 12*1024*1024 },
     media: { pexels: Boolean(process.env.PEXELS_API_KEY), textures: Boolean(process.env.CLOUDINARY_TEXTURE_FOLDER) },
