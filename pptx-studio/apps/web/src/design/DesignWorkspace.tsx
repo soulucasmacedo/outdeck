@@ -29,6 +29,7 @@ import type { AssetReference, PexelsPhoto } from "../types";
 import DesignCanvas from "./DesignCanvas";
 import Inspector from "./Inspector";
 import AgentPanel from "./AgentPanel";
+import ExportPanel from "./ExportPanel";
 import { rgb, uid } from "./types";
 import type { DesignDispatch, DesignState } from "./types";
 import "./design.css";
@@ -68,6 +69,13 @@ export default function DesignWorkspace({ id }: { id?: string }) {
       return;
     current.current = next;
     setState(next);
+    setNotice(
+      next.receipt
+        ? next.receipt.changed
+          ? `Salvo · versão ${next.document.version}`
+          : "Nenhuma alteração foi necessária."
+        : "",
+    );
     select((ids) => ids.filter((value) => !!next.document.nodes[value]));
     setActive((value) =>
       next.document.artboards.some((a) => a.id === value)
@@ -627,6 +635,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
             >
               <Redo2 size={18} />
             </button>
+            <ExportPanel document={doc} activeArtboard={board?.id} />
           </>
         )}
       </header>

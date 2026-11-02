@@ -18,8 +18,10 @@ node ../../../design-renderer/build.mjs
 npm run build
 ```
 
-Para desenvolvimento, configure um PostgreSQL isolado, autenticação existente
-ou `ALLOW_INSECURE_DEV=1` apenas fora de produção, e rode API e Vite. Abra
+Para desenvolvimento, configure um PostgreSQL isolado e uma conta autenticada
+na API, e rode API e Vite. O novo estúdio exige um usuário também em
+desenvolvimento: `ALLOW_INSECURE_DEV` não fornece um responsável válido para
+os documentos. Abra
 `#/design`. A biblioteca cria apresentação, post quadrado, story e A4. Os tamanhos
 podem ser alterados nas propriedades; a fonte de verdade usa pixels lógicos.
 
