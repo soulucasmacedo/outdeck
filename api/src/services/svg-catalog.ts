@@ -158,3 +158,8 @@ export function searchSvgCatalog(input: { query?: string; limit?: number; varian
     results,
   };
 }
+export function resolveSvgCatalogEntry(id:string,variant:string){
+ const row=catalogRows.find(row=>row.id===id);if(!row)throw new Error('SVG catalog ID not found');
+ if(row.library==='phosphor'){if(!SVG_VARIANTS.includes(variant as SvgVariant))throw new Error('SVG variant not available');return {...row,svg_path:`assets/${variant}/${row.slug}${variant==='regular'?'':`-${variant}`}.svg`};}
+ return {...row,svg_path:row.variant_paths?.[variant as 'light'|'dark']??row.svg_path};
+}

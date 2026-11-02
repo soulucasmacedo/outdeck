@@ -26,9 +26,11 @@
     "@outdeck/deck-model": "file:../packages/deck-model",
     "@outdeck/design-model": "file:../packages/design-model",
     "@phosphor-icons/core": "2.1.1",
+    "@xmldom/xmldom": "0.9.12",
     "dotenv": "^16.4.7",
     "fastify": "^5.12.5",
     "pg": "^8.13.3",
+    "svgpath": "2.6.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {
