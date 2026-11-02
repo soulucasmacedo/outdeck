@@ -33,6 +33,9 @@ export async function readBriefingImage(designId:string,principal:OutdeckPrincip
     if(!r.rowCount)throw new DesignError(404,'DESIGN_REFERENCE_MISSING','Esta imagem não pertence à sua conversa neste projeto.');return r.rows[0];
   }finally{c.release();}
 }
+export async function listBriefingImages(designId:string,principal:OutdeckPrincipal){
+ const c=await getClient();try{await requireDesignOwner(c,designId,principal,false);return (await c.query('SELECT id,name,mime,octet_length(data) AS size,analysis->>\'summary\' AS summary FROM design_briefing_images WHERE design_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 12',[designId,principal.id])).rows;}finally{c.release();}
+}
 /** Reserve before inference; reuse successful descriptions, never retry a message. */
 export async function analyzeBriefingImage(designId:string,principal:OutdeckPrincipal,imageId:string,messageId:string,signal?:AbortSignal,describe=describeBriefingImage):Promise<ChatVisualReference>{
   const image=await readBriefingImage(designId,principal,imageId);

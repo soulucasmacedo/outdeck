@@ -5,4 +5,5 @@ export interface DesignToolContext {
  target?:string;selection:()=>string[];allowedBoards:()=>string[];
  apply:(operations:Operation[],summary:string)=>Promise<{changed:boolean;version:number}>;
  media?:(method:'GET'|'POST',path:string,body?:unknown)=>Promise<any>;
+ canImportPhoto?:(id:number)=>boolean;
 }

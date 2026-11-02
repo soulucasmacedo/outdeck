@@ -1087,7 +1087,7 @@ export async function runDesignAgentTurn(
         cancelled(signal);
         try {
           if(isDesignExtension(proposal.name)){
-            const result=await executeDesignExtension(proposal,{document:()=>state.document,principal:turn.principal,message:input.message,messageId:input.message_id,taskId:task.id,signal,target,selection:scopedSelection,allowedBoards,media:deps.media,apply:async(operations,summary)=>{
+            const result=await executeDesignExtension(proposal,{document:()=>state.document,principal:turn.principal,message:input.message,messageId:input.message_id,taskId:task.id,signal,target,selection:scopedSelection,allowedBoards,media:deps.media,canImportPhoto:id=>searched.has(id),apply:async(operations,summary)=>{
               const resources=operations.filter(op=>['asset.put','font.put','dataset.put'].includes(op.op));
               const changes=validateToolOperations(operations.filter(op=>!resources.includes(op)) as any[]);
               return commit([...resources,...changes],summary);
