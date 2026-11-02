@@ -24,7 +24,11 @@ export async function organizeReference(input:DesignReference,mode:ReferenceMode
   const requestContent=mode==='vision'?[{type:'text',text:prompt},{type:'image_url',image_url:{url:`data:${mime};base64,${image!.toString('base64')}`}}]:prompt;
   try{response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${c.account}/ai/run/${c.model}`,{method:'POST',headers:{Authorization:`Bearer ${c.token}`,'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:requestContent}],max_tokens:6000,temperature:.2,stream:false}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(90000)]):AbortSignal.timeout(90000)});}
   catch{throw new DesignError(504,'REFERENCE_AI_UNKNOWN','A tentativa pode ter sido recebida pelo provedor. Não repetimos automaticamente; o original foi preservado.');}
-  if(!response.ok)throw new DesignError(response.status===429?429:502,'REFERENCE_AI_UNAVAILABLE','A conta de referências não concluiu a tentativa. O original foi preservado; não houve repetição automática.');
+  if(!response.ok){
+    const rejected=await response.json().catch(()=>null) as any;
+    if(response.status===403&&rejected?.errors?.some((error:any)=>error.code===5016))throw new DesignError(503,'REFERENCE_AI_LICENSE','A Cloudflare ainda não confirmou o aceite dos termos deste modelo na conta de visão. O original foi preservado; não houve nova tentativa.');
+    throw new DesignError(response.status===429?429:502,'REFERENCE_AI_UNAVAILABLE','A conta de referências não concluiu a tentativa. O original foi preservado; não houve repetição automática.');
+  }
   const body=await response.json() as any;
   if(body.success===false||typeof body.result?.response!=='string')throw new DesignError(502,'REFERENCE_AI_FORMAT','O provedor não retornou uma descrição válida.');
   let decoded:unknown;try{decoded=decodeJsonObject(body.result.response);}catch{throw new DesignError(502,'REFERENCE_AI_FORMAT','O provedor não retornou JSON válido. O original foi preservado.');}

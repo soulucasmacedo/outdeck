@@ -63,9 +63,13 @@ conta informada, com HTTP 200. Essas consultas de metadados não executam infer�
 O adaptador usa imagem como `data:` URI em mensagem multimodal, conforme o schema
 consultado, evitando o payload antigo de lista de bytes.
 
-`REFERENCES_AI_ENABLED` e o aceite da licença ficam desativados até ativação
-consciente do modelo na conta. Não há aceite automático de termos. A biblioteca
-manual funciona independentemente disso. O limite é de **tentativas**, não uma
+`REFERENCES_AI_ENABLED` e o aceite da licença são opt-in; o usuário aceitou a
+licença e autorizou duas requisições nesta sessão. A ativação inicial respondeu
+403/5016, mas a análise visual subsequente foi aceita. A integração foi verificada
+com exatamente duas requisições ao provedor: JSON válido, origem preservada,
+27,73 s e 68,44 neurons informados na análise. Não houve terceira requisição.
+Não há aceite automático de termos. A biblioteca manual funciona mesmo sem
+ativação. O limite é de **tentativas**, não uma
 garantia de consumo em neurons; a franquia de 10 mil neurons é compartilhada
 pelos modelos da conta. Não há fallback pago implementado.
 
@@ -82,8 +86,9 @@ pelos modelos da conta. Não há fallback pago implementado.
   sem páginas geradas antes de aprovar; aprovação constrói seis páginas sem
   outra chamada; troca de título com card selecionado; dashboard importa/publica
   JSON sem IA; botões de aprovação visíveis no desktop e celular.
-- Não houve novas chamadas reais de IA. Qualidade/compatibilidade final da
-  inferência visual ainda depende de uma análise real com orçamento autorizado.
+- A análise visual real autorizada usou uma imagem sintética do OutDeck, com
+  uma requisição de ativação e uma análise. Isso verifica integração/formato;
+  não equivale a um benchmark geral de qualidade de direção de arte.
 
 ## Operação da VPS
 

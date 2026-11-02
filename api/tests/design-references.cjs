@@ -53,6 +53,10 @@ test('provider rate limits and malformed output make one attempt and never fall 
 test('network uncertainty is explicit and has no automatic retry',async(t)=>{
  env(t,credentials);let calls=0;t.mock.method(global,'fetch',async()=>{calls++;throw Error('Disconnected');});await assert.rejects(model.organizeReference(example(),'text'),e=>e.code==='REFERENCE_AI_UNKNOWN');assert.equal(calls,1);
 });
+test('provider-side model agreement rejection is actionable and never retried',async(t)=>{
+ env(t,credentials);let calls=0;t.mock.method(global,'fetch',async()=>{calls++;return new Response(JSON.stringify({success:false,errors:[{code:5016,message:'Model agreement missing'}]}),{status:403});});
+ await assert.rejects(model.organizeReference(example(),'text'),e=>e.code==='REFERENCE_AI_LICENSE');assert.equal(calls,1);
+});
 async function app(t,role){
  env(t,{DESIGN_REFERENCES_ENABLED:'1'});const a=Fastify();
   t.mock.method(store,'lookupReferenceJob',async()=>null);
