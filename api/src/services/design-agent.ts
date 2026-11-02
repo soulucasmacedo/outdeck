@@ -22,6 +22,7 @@ import {composeSlide,newCompositionBoard,requestedTextRoles,resolveTextNode,pars
 import {directionSchema,makeProposal,planHash,proposalReply,type ArtDirection,type DesignProposal,type ProposalAction} from './design-proposals.js';
 import type {ChatVisualReference} from './design-briefing-model.js';
 import {scenePlanSchema,compileScene,type ScenePlan} from './design-scene.js';
+import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './design-formats.js';
 
 export interface AgentInput {
   message_id: string;
@@ -59,6 +60,7 @@ export interface AgentContext {
     deck_title?: string;
     direction?: ArtDirection;
     scene?:ScenePlan;
+    formats?:DesignFormat[];
   };
   last_failure?: {tool:string;code:string;message:string};
   proposal?: DesignProposal;
@@ -865,10 +867,11 @@ export async function runDesignAgentTurn(
       if (creation) {
         const requestText=/^(?:pode\s+)?(?:criar|crie|gere|gerar|monte|montar|faca|fazer)[.!\s]*$/.test(message)?normalize(task.context.brief??message):message;
         const requestedFormat=/\b(deck|apresentacao|presentation|slides?|post|arte|carrossel|instagram|story|stories|reels)\b/.exec(requestText)?.[1];
-        const countMatch = [...requestText.matchAll(/(\d{1,2})\s*(?:slides?|paginas?|pranchetas?)/g)].at(-1),
+        const formats=requestedDesignFormats(requestText);
+        const countMatch = [...requestText.matchAll(/(\d{1,2})\s*(?:slides?|paginas?|pranchetas?|artes?|pecas?|formatos?|banners?|cartazes|posts?)/g)].at(-1),
           count = countMatch
             ? Number(countMatch[1])
-            : requestedFormat==='carrossel'
+            : formats.length>1?formats.length:requestedFormat==='carrossel'
               ? 5
               : /^(?:apresentacao|presentation|deck|slides?)$/.test(requestedFormat??'')?6:1;
         if (count < 1 || count > 12)
@@ -887,8 +890,9 @@ export async function runDesignAgentTurn(
         task.context.generation_plan = {
           request_id: input.message_id,
           count,
-          width: square || portrait ? 1080 : 1600,
-          height: portrait ? 1920 : square ? 1080 : 900,
+          width: formats[0]?.width??(square || portrait ? 1080 : 1600),
+          height: formats[0]?.height??(portrait ? 1920 : square ? 1080 : 900),
+          formats,
           title: '',
         };
         // Persist the plan before the first page. A disconnected turn can resume missing indexes.
@@ -1087,6 +1091,7 @@ export async function runDesignAgentTurn(
             if(!generation||!plan)throw new DesignError(422,'DESIGN_SCENE_REQUEST','Peça a criação de uma arte ou apresentação para preparar uma cena livre.');
             if(tool.artboards.length!==plan.count)throw new DesignError(422,'DESIGN_PAGE_COUNT',`Prepare exatamente ${plan.count} pranchetas.`);
             const {name,...raw}=tool;const scene=scenePlanSchema.parse(raw);
+            assertSceneFormats(scene.artboards,plan.formats);
             const compiled=compileScene(state.document,scene,plan.request_id,task.id);
             await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:compiled.flatMap(part=>part.operations)},signal);
             plan.scene=scene;delete plan.recipes;plan.deck_title=scene.title;plan.direction=scene.direction;
