@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { z } from "zod";
+import { z } from "zod/v3";
 import type {
   Artboard,
   Dataset,
@@ -26,6 +26,7 @@ import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './des
 import {isDesignExtension,executeDesignExtension} from './design-tool-extensions.js';
 import {historyDesignIntent} from './design-styles.js';
 import {reviewDesign} from './design-review.js';
+import {createDesignDelivery,designDeliveryIntent,deliveryFromMessage,type DesignArtifact,type DeliveryInput,type DesignRender} from './design-delivery.js';
 
 export interface AgentInput {
   message_id: string;
@@ -38,6 +39,7 @@ export interface AgentInput {
   proposal_action?: ProposalAction;
 }
 export interface AgentContext {
+  artifacts?:DesignArtifact[];
   brief?: string;
   visual_references?:ChatVisualReference[];
   pending_visual_reference?:string;
@@ -82,6 +84,7 @@ export interface AgentOutcome {
   error_code?: string;
 }
 export type DesignAgentEvent =
+  | "artifact"
   | "activity"
   | "document"
   | "message"
@@ -90,6 +93,7 @@ export type DesignAgentEvent =
   | "error";
 type Success = Extract<CoreResponse, { ok: true }>;
 export interface AgentDependencies {
+  exportDesign?:DesignRender;
   core: (
     input: Record<string, unknown>,
     signal?: AbortSignal,
@@ -317,11 +321,12 @@ export async function runDesignAgentTurn(
   const message = normalize(input.message);
   const continueWithoutVisual=/^(?:(?:continue|continuar|prossiga)\s+sem\s+(?:(?:essa|esta|a)\s+)?imagem|ignore\s+(?:a\s+)?(?:ultima\s+)?imagem)[.!\s]*$/.test(message);
   const historyIntent=historyDesignIntent(input.message);
+  const deliveryIntent=designDeliveryIntent(input.message);
   const discussionOnly=/^(?:como|por que|o que|qual|quais|e se)\b/.test(message)&&!/\b(?:crie|gere|monte|faca|pode criar|pode alterar)\b/.test(message);
   const pendingProposal=task.context.proposal?.status==='proposed';
   const hasVisual=Boolean(input.attachment_ids?.length);
   const proposalDecision=hasVisual&&pendingProposal?'revise':input.proposal_action?.action??(pendingProposal?proposalReply(input.message):undefined);
-  const reviseProposal=Boolean(!historyIntent&&pendingProposal&&(hasVisual||(proposalDecision!=='approve'&&proposalDecision!=='discard'&&!discussionOnly&&!/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message))));
+  const reviseProposal=Boolean(!deliveryIntent&&!historyIntent&&pendingProposal&&(hasVisual||(proposalDecision!=='approve'&&proposalDecision!=='discard'&&!discussionOnly&&!/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message))));
   const revisedPageCount=reviseProposal&&/\b\d{1,2}\s*(?:slides?|paginas?|pranchetas?)\b/.test(message);
   const naturalCreationRequest =
     /\b(?:quero|preciso(?:\s+de)?|gostaria(?:\s+de)?)\s+(?:(?:criar|gerar|montar|fazer)\s+)?(?:(?:uma?|nov[oa]|outr[oa])\s+)?(?:deck|apresentacao|post|arte|carrossel|slides?)\b/.test(
@@ -561,9 +566,21 @@ export async function runDesignAgentTurn(
     }
     appliedDescriptions.push(`Criei ${plan.count} slides para “${plan.deck_title||'sua apresentação'}”, com conteúdo e layouts diferentes. Você pode me pedir ajustes em qualquer página.`);
   };
+  const performExport=async(options:DeliveryInput)=>{
+    if(!deliveryIntent)throw new DesignError(422,'DESIGN_DELIVERY_INTENT','Peça a exportação antes de preparar um download.');
+    if(input.scope==='selection')throw new DesignError(422,'DESIGN_DELIVERY_SELECTION','A exportação usa pranchetas. Escolha Página ou Documento para baixar.');
+    if(!deps.exportDesign)throw new DesignError(503,'DESIGN_DELIVERY_UNAVAILABLE','O exportador não está disponível neste ambiente.');
+    emit('activity',{phase:'exporting',label:`Preparando ${options.format.toUpperCase()} da versão ${state.document.version}`});
+    const pageOnly=input.scope==='page'||(input.scope!=='document'&&!all&&(explicitBoard||/\b(?:pagina|prancheta|slide)\s+(?:atual|abert[oa]|selecionad[oa])\b/.test(message)));
+    const boards=pageOnly?(target?[target]:[]):state.document.artboards.map(b=>b.id);
+    const artifact=await createDesignDelivery(state.document,turn.principal.id,input.message_id,options,boards,target,deps.exportDesign,signal);
+    task.context.artifacts=[...(task.context.artifacts??[]),artifact].slice(-20);
+    await setTask();emit('artifact',artifact);return artifact;
+  };
   try {
     cancelled(signal);
     if(historyIntent){const result=await performHistory(historyIntent);return finish(result.message);}
+    if(deliveryIntent&&pendingProposal&&!Object.keys(state.document.nodes).length)return finish('A proposta ainda não foi construída. Aprove a direção para criar os objetos antes de exportar.','waiting');
     if(continueWithoutVisual)delete task.context.pending_visual_reference;
     if(task.context.pending_visual_reference&&!hasVisual&&generation)return finish('A última imagem ainda não foi interpretada. Reenvie a referência em uma nova mensagem para tentar a leitura ou diga “continuar sem essa imagem”. Não iniciei a geração.','waiting');
     const proposal=task.context.proposal;
@@ -582,7 +599,7 @@ export async function runDesignAgentTurn(
         return finish(appliedDescriptions.join('\n\n'));
       }
       if(/^(?:aguarde|espere|ainda nao|nao (?:crie|gere|execute|pode criar))[.!\s]*$/.test(message))return finish('Proposta preservada. Aguardo sua aprovação ou os ajustes que você quiser pedir.','waiting');
-      if(!hasVisual&&(discussionOnly||/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message)||input.proposal_action?.action==='revise'))return finish(discussionOnly?`${proposal.summary}\n\nPosso ajustar essa direção. Para construir, aprove a proposta.`:'O que você quer ajustar na direção? Você também pode aprovar a proposta atual para começar a construção.','waiting');
+      if(!deliveryIntent&&!hasVisual&&(discussionOnly||/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message)||input.proposal_action?.action==='revise'))return finish(discussionOnly?`${proposal.summary}\n\nPosso ajustar essa direção. Para construir, aprove a proposta.`:'O que você quer ajustar na direção? Você também pode aprovar a proposta atual para começar a construção.','waiting');
       // A revised proposal is a new plan. Approval of the previous revision cannot execute it.
       if(reviseProposal){proposal.status='discarded';const plan=task.context.generation_plan;if(plan){delete plan.recipes;delete plan.scene;delete plan.direction;plan.request_id=input.message_id;}}
     }
@@ -604,6 +621,13 @@ export async function runDesignAgentTurn(
           retained,
       );
       task.context.target_artboard_id = target;
+    }
+    if(deliveryIntent){
+      const options=deliveryFromMessage(input.message);
+      if(!options)return finish('Em qual formato você quer baixar: PNG, JPEG, WebP, SVG, PDF, PPTX ou projeto OutDeck?','waiting');
+      const formats=[...new Set([...message.matchAll(/\b(png|jpe?g|webp|svg|pdf|pptx|powerpoint|outdeck)\b/g)].map(match=>match[1]==='jpg'?'jpeg':match[1]==='powerpoint'?'pptx':match[1]))] as DeliveryInput['format'][];
+      const artifacts=[];for(const format of formats)artifacts.push(await performExport({...options,format}));
+      return finish(artifacts.map(artifact=>`Arquivo ${artifact.format.toUpperCase()} pronto para baixar, gerado da versão ${artifact.source_version}.${artifact.warnings.length?' Confira os avisos de fidelidade junto ao download.':''}`).join('\n\n'));
     }
     task.context.brief = [task.context.brief, input.message]
       .filter(Boolean)
@@ -1112,7 +1136,7 @@ export async function runDesignAgentTurn(
         cancelled(signal);
         try {
           if(isDesignExtension(proposal.name)){
-            const result=await executeDesignExtension(proposal,{document:()=>state.document,principal:turn.principal,message:input.message,messageId:input.message_id,taskId:task.id,signal,target,selection:scopedSelection,allowedBoards,media:deps.media,canImportPhoto:id=>searched.has(id),providedData:task.context.provided_dataset,syntheticConsent:task.context.synthetic_consent,history:performHistory,apply:async(operations,summary)=>{
+            const result=await executeDesignExtension(proposal,{document:()=>state.document,principal:turn.principal,message:input.message,messageId:input.message_id,taskId:task.id,signal,target,selection:scopedSelection,allowedBoards,media:deps.media,canImportPhoto:id=>searched.has(id),providedData:task.context.provided_dataset,syntheticConsent:task.context.synthetic_consent,history:performHistory,exportDesign:performExport,apply:async(operations,summary)=>{
               const resources=operations.filter(op=>['asset.put','font.put','dataset.put'].includes(op.op));
               const changes=validateToolOperations(operations.filter(op=>!resources.includes(op)) as any[]);
               return commit([...resources,...changes],summary);

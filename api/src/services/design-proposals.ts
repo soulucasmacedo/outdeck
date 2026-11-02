@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {z} from 'zod';
+import {z} from 'zod/v3';
 import {stableJson} from './reference-contract.js';
 import type {ScenePlan} from './design-scene.js';
 const hex=z.string().regex(/^#[a-f\d]{6}$/i);

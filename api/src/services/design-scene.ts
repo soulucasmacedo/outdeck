@@ -1,4 +1,4 @@
-import {z} from 'zod';
+import {z} from 'zod/v3';
 import type {Artboard,DesignDocument,Node,NodeStyle,Operation,Paint,PathData,TextRun} from '@outdeck/design-model';
 import {directionSchema} from './design-proposals.js';
 import {DesignError} from './design-core.js';

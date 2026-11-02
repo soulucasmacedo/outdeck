@@ -38,7 +38,7 @@ jobs:
       - run: cd packages/deck-model && npm ci && npm run build
       - run: cd packages/design-model && npm ci && npm run build
       - run: cd api && npm ci --install-links && npm run build
-      - run: node --test api/tests/design-agent.cjs api/tests/design-auth.cjs api/tests/design-provider.cjs api/tests/design-references.cjs api/tests/design-briefing.cjs
+      - run: node --test api/tests/design*.cjs
 
   design-export:
     runs-on: ubuntu-latest
@@ -132,6 +132,10 @@ jobs:
         env:
           DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
           DESIGN_SMOKE_APPROVAL: '1'
+      - name: Free composition, real resources and chat downloads without AI
+        run: node scripts/design-free-smoke.mjs
+        env:
+          DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
       - run: npm run test:chat
       - run: npm run build
       - run: test -s dist/engine/outdeck_engine.wasm && test $(find dist/fonts -name '*.ttf' | wc -l) -eq 10

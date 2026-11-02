@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
-import { z } from "zod";
+import { z } from "zod/v3";
 import { migrateDeckV2 } from "@outdeck/design-model";
 import { query } from "../db/index.js";
 import {

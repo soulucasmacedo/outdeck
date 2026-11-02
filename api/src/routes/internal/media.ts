@@ -1,5 +1,5 @@
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const ImportBatchBodySchema = z.object({
   photoIds: z.array(z.number().int().positive()).max(6).default([]),

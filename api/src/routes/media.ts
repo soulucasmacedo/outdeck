@@ -480,7 +480,7 @@ export const mediaRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
       const native = await query("SELECT 1 FROM design_documents d, jsonb_each(d.document->'assets') a WHERE a.value->>'uri'=$1 OR a.value->>'uri' LIKE $2 LIMIT 1", [`/api/v1/media/assets/${assetId}`, `assets/${assetId}.%`]);
       if (native.rowCount) return reply.code(409).send({ error: 'ASSET_IN_USE', message: 'A imagem é usada por um projeto de design.' });
     }
-    for (const extension of ['png', 'jpg', 'webp']) {
+    for (const extension of ['png', 'jpg', 'webp', 'svg']) {
       const key = `assets/${assetId}.${extension}`;
       const absolutePath = path.join(directory, `${assetId}.${extension}`);
       try {

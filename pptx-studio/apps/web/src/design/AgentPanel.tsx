@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, Paperclip, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Download, Paperclip, Sparkles, Square, X } from "lucide-react";
 import { api, apiBase, downloadBlob, getApiToken } from "../api";
 import { ChatEventParser } from "../studio/chat-stream";
 import type { DesignState } from "./types";
@@ -7,6 +7,19 @@ import "./agent.css";
 
 type Attachment={id:string;name:string;mime:string;size:number;preview?:string};
 type PendingReference={name:string;data_url:string};
+type ExportArtifact={id:string;message_id:string;filename:string;format:string;source_version:number;bytes:number;expires_at:string;warnings:Array<{message?:string}|string>};
+function ArtifactDownload({designId,artifact}:{designId:string;artifact:ExportArtifact}){
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const expired=Date.parse(artifact.expires_at)<=Date.now();
+  async function save(){
+    setBusy(true);setError('');
+    try{
+      const blob=await downloadBlob(`${apiBase}/designs/${designId}/exports/${artifact.id}`,AbortSignal.timeout(180000));
+      const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=artifact.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch(e){setError(e instanceof Error?e.message:'Não foi possível baixar.');}finally{setBusy(false);}
+  }
+  return <div className="design-chat-download"><button type="button" disabled={busy||expired} onClick={()=>void save()}><Download size={16}/>{busy?'Baixando…':expired?'Download expirado':`Baixar ${artifact.format.toUpperCase()}`}</button><small>Versão {artifact.source_version} · {Math.ceil(artifact.bytes/1024)} KB · disponível por 24 horas</small>{artifact.warnings.length>0&&<details><summary>Avisos de exportação</summary>{artifact.warnings.map((warning,i)=><p key={i}>{typeof warning==='string'?warning:warning.message}</p>)}</details>}{error&&<p role="alert">{error}</p>}</div>;
+}
 function ReferenceThumbnail({designId,image}:{designId:string;image:Attachment}){
   const [source,setSource]=useState(image.preview??'');
   useEffect(()=>{
@@ -27,7 +40,7 @@ type Message = {
 type Task = {
   id: string;
   status: string;
-  context?: { pending_chart?: unknown; generation_pending?: unknown;edit_scope?:string;proposal?:{id:string;revision:number;status:string;title:string;summary:string;slides:Array<{title:string;layout:string}>;references:Array<{id:string;title:string;revision:number}>} };
+  context?: { artifacts?:ExportArtifact[]; pending_chart?: unknown; generation_pending?: unknown;edit_scope?:string;proposal?:{id:string;revision:number;status:string;title:string;summary:string;slides:Array<{title:string;layout:string}>;references:Array<{id:string;title:string;revision:number}>} };
 };
 type ProposalAction={action:'approve'|'revise'|'discard';proposal_id:string;revision:number};
 type Activity = {
@@ -58,6 +71,7 @@ export default function AgentPanel({
     bottom = useRef<HTMLDivElement>(null),
     messageHost=useRef<HTMLDivElement>(null);
   const [scope,setScope]=useState<'auto'|'selection'|'page'|'document'>('auto');
+  const [artifacts,setArtifacts]=useState<ExportArtifact[]>([]);
   const [reference,setReference]=useState<PendingReference|null>(null),[vision,setVision]=useState<{enabled:boolean;licenseAccepted:boolean}|null>(null);
   const fileInput=useRef<HTMLInputElement>(null),activeDesign=useRef(designId);
   useEffect(()=>{if(!messageHost.current)return;const observer=new ResizeObserver(()=>bottom.current?.scrollIntoView({block:'nearest'}));observer.observe(messageHost.current);return()=>observer.disconnect();},[]);
@@ -66,6 +80,7 @@ export default function AgentPanel({
     activeDesign.current=designId;
     setDraft('');setReference(null);setVision(null);setBusy(false);
     setMessages([]);
+    setArtifacts([]);
     setError("");
     setTask(null);
     setActivity([]);
@@ -86,6 +101,7 @@ export default function AgentPanel({
         if(controller.signal.aborted)return;
         setVision(value.vision??null);
         setTask(value.tasks[0] ?? null);
+        setArtifacts([...new Map(value.tasks.flatMap(task=>task.context?.artifacts??[]).map(item=>[item.id,item])).values()].slice(-20));
         setMessages(
           value.messages.flatMap((m) => [
             { id: `${m.id}:user`, role: "user" as const, text: m.message,attachments:(m.attachment_ids??[]).flatMap(id=>value.attachments?.filter(a=>a.id===id)??[]) },
@@ -146,6 +162,7 @@ export default function AgentPanel({
       if(activeDesign.current!==designId)return;
       const value = JSON.parse(data);
       if (event === "document") adopt(value);
+      if (event === "artifact") setArtifacts(items=>[...items.filter(item=>item.id!==value.id),value].slice(-20));
       if (event === "task") setTask(value);
       if (event === "activity")
         setActivity((items) => [...items.slice(-60), value]);
@@ -293,6 +310,7 @@ export default function AgentPanel({
           </div>
         ))}
 
+        {artifacts.map(artifact=><ArtifactDownload key={artifact.id} designId={designId} artifact={artifact}/>)}
         {busy && <div className="design-agent-working" role="status"><span />{[...activity].reverse().find(a=>a.phase!=='rejected')?.label || 'Entendendo sua ideia…'}</div>}
         {activity.length > 0 && !busy && (
           <details className="design-agent-activity">

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { AssetReferenceSchema } from './media.js';
 
 export const JobStatusEnum = z.enum([

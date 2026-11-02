@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {z} from 'zod';
+import {z} from 'zod/v3';
 const note=z.string().trim().min(1).max(2000);
 const notes=z.array(z.string().trim().min(1).max(1200)).max(24);
 const tags=z.array(z.string().trim().min(1).max(80)).max(30).refine(values=>new Set(values).size===values.length,'Remova tags duplicadas.');

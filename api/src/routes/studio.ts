@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { getClient, query } from '../db/index.js';
 import { DEFAULT_FAMILY, DEFAULT_PALETTE, referencePipelineVersion, PRESENTATION_SELECT, briefDto, expireStaleJobs, fileDto, isReferencePipeline, jobDto, presentationDto, referenceFamilies } from '../services/studio.js';
 import { stageJobDirectories, rollbackDirectories, purgeDirectories } from '../services/job-storage.js';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const Id = z.string().uuid();
 const LibraryQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(24), offset: z.coerce.number().int().min(0).default(0), search: z.string().max(200).default(''), projectId: Id.optional(), status: z.enum(['draft','generating','ready','failed']).optional() });

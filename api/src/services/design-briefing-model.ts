@@ -1,4 +1,4 @@
-import {z} from 'zod';
+import {z} from 'zod/v3';
 import {referenceModelRequest} from './reference-model.js';
 import {decodeJsonObject} from './llm.js';
 import {DesignError} from './design-core.js';
