@@ -6,6 +6,18 @@ on:
     branches: [main]
 
 jobs:
+  design-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cargo test --locked --manifest-path design-core/Cargo.toml
+      - run: cargo build --locked --release --target wasm32-unknown-unknown --manifest-path design-core/Cargo.toml
+      - run: cd packages/design-model && npm ci && npm test
+
   deck-model:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: packages/deck-model } }

@@ -1,0 +1,128 @@
+use design_core::*;
+use serde_json::{Value, json};
+
+fn call(request: Value) -> Value {
+    serde_json::from_str(&dispatch_json(&request.to_string())).unwrap()
+}
+fn document() -> Value {
+    call(json!({"action":"create","id":"test-doc","title":"Teste gráfico"}))["document"].clone()
+}
+fn board() -> Value {
+    json!({"op":"artboard.add","artboard":{"id":"board","name":"Post","frame":{"x":-50,"y":20,"w":1080,"h":1080}}})
+}
+fn node(id: &str) -> Value {
+    json!({"op":"node.add","node":{"id":id,"artboard_id":"board","kind":"rect","frame":{"x":10,"y":20,"w":200,"h":100},"style":{"fills":[{"type":"solid","color":[1,0,0,1]}]}}})
+}
+fn apply(doc: &Value, operations: Value, actor: &str) -> Value {
+    call(
+        json!({"action":"apply","document":doc,"base_version":doc["version"],"transaction_id":"test-turn","actor":actor,"operations":operations}),
+    )
+}
+
+#[test]
+fn native_contract_is_atomic_and_reversible_to_empty() {
+    let original = document();
+    let next = apply(&original, json!([board(), node("rect")]), "user");
+    assert_eq!(next["ok"], true);
+    assert_eq!(next["document"]["version"], 1);
+    assert_eq!(next["receipt"]["changed"], true);
+    let undo = apply(&next["document"], next["receipt"]["undo"].clone(), "system");
+    assert_eq!(undo["ok"], true);
+    let mut restored = undo["document"].clone();
+    restored["version"] = original["version"].clone();
+    assert_eq!(restored, original);
+    let failure = apply(
+        &original,
+        json!([board(),node("rect"),{"op":"node.update","id":"rect","patch":{"frame":{"w":-1}}}]),
+        "user",
+    );
+    assert_eq!(failure["ok"], false);
+    assert_eq!(original["version"], 0);
+}
+#[test]
+fn no_op_and_cas_are_honest() {
+    let original = document();
+    let same = apply(
+        &original,
+        json!([{"op":"document.title","title":"Teste gráfico"}]),
+        "user",
+    );
+    assert_eq!(same["receipt"]["changed"], false);
+    assert_eq!(same["document"]["version"], 0);
+    assert_eq!(same["receipt"]["undo"], json!([]));
+    let conflict = call(
+        json!({"action":"apply","document":original,"base_version":9,"transaction_id":"x","operations":[]}),
+    );
+    assert_eq!(conflict["error"]["code"], "VERSION_CONFLICT");
+}
+#[test]
+fn strict_schema_rejects_unknown_styles_and_capabilities() {
+    let mut bad = node("rect");
+    bad["node"]["style"]["imaginary_effect"] = json!(true);
+    assert_eq!(
+        apply(&document(), json!([board(), bad]), "user")["ok"],
+        false
+    );
+    let unsupported = call(
+        json!({"action":"apply","document":document(),"base_version":0,"transaction_id":"x","allowed_capabilities":[],"operations":[board(),node("rect")]}),
+    );
+    assert_eq!(unsupported["error"]["code"], "UNSUPPORTED_CAPABILITY");
+}
+#[test]
+fn agent_respects_manual_content_and_locks() {
+    let next = apply(&document(), json!([board(), node("rect")]), "user");
+    let update = json!({"op":"node.update","id":"rect","patch":{"frame":{"x":70}}});
+    assert_eq!(
+        apply(&next["document"], json!([update]), "agent")["error"]["code"],
+        "MANUAL_CONTENT"
+    );
+    let authorized = call(
+        json!({"action":"apply","document":next["document"],"base_version":1,"transaction_id":"x","actor":"agent","editable_node_ids":["rect"],"operations":[update]}),
+    );
+    assert_eq!(authorized["ok"], true);
+    let locked = apply(
+        &next["document"],
+        json!([{"op":"node.update","id":"rect","patch":{"locked":true}}]),
+        "user",
+    );
+    let forbidden = call(
+        json!({"action":"apply","document":locked["document"],"base_version":2,"transaction_id":"x","actor":"agent","editable_node_ids":["rect"],"operations":[update]}),
+    );
+    assert_eq!(forbidden["error"]["code"], "LOCKED");
+}
+#[test]
+fn cycles_and_dangling_resources_are_rejected() {
+    let group = |id: &str, parent: &str| json!({"op":"node.add","node":{"id":id,"parent_id":parent,"artboard_id":"board","kind":"group","frame":{"x":0,"y":0,"w":10,"h":10}}});
+    assert_eq!(
+        apply(
+            &document(),
+            json!([board(), group("a", "b"), group("b", "a")]),
+            "system"
+        )["ok"],
+        false
+    );
+    let missing = json!({"op":"node.add","node":{"id":"image","artboard_id":"board","kind":"image","frame":{"x":0,"y":0,"w":20,"h":20},"image":{"asset_id":"missing"}}});
+    assert_eq!(
+        apply(&document(), json!([board(), missing]), "user")["ok"],
+        false
+    );
+}
+#[test]
+fn chart_has_real_dataset_binding_and_visible_synthetic_label() {
+    let doc = apply(&document(), json!([board()]), "user")["document"].clone();
+    let composed = call(
+        json!({"action":"chart","document":doc,"artboard_id":"board","frame":{"x":60,"y":60,"w":700,"h":500},"dataset":{"id":"data","data":{"categories":["A","B"],"series":[{"name":"Teste","values":[10,40]}]},"provenance":{"kind":"synthetic","label":"Valores fictícios para exemplo"}},"chart_type":"bar","title":"Exemplo"}),
+    );
+    assert_eq!(composed["ok"], true);
+    let result = apply(&doc, composed["operations"].clone(), "agent");
+    assert_eq!(result["ok"], true);
+    assert_eq!(
+        result["document"]["datasets"]["data"]["provenance"]["kind"],
+        "synthetic"
+    );
+    assert!(
+        result["document"]["nodes"]
+            .to_string()
+            .contains("Valores fictícios para exemplo")
+    );
+}

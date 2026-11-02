@@ -1,0 +1,23 @@
+[package]
+name = "design-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Canonical versioned OutDeck design document, operations and layout resolution"
+
+[lib]
+name = "design_core"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "design-core"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.149"
+
+[profile.release]
+lto = true
+opt-level = "s"
+panic = "abort"
