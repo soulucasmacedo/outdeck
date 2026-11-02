@@ -980,6 +980,7 @@ export async function runDesignAgentTurn(
             "A operação move um objeto para fora do alvo.",
           );
         if (op.op === "artboard.replace") {
+          if(scopedSelection().length&&!all)throw new DesignError(422,'DESIGN_TOOL_SCOPE','A seleção atual não autoriza alterar toda a prancheta.');
           const board = op.artboard as Artboard,
             existing = state.document.artboards.find((b) => b.id === board.id);
           if (existing)
