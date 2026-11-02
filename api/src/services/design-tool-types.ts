@@ -6,4 +6,5 @@ export interface DesignToolContext {
  apply:(operations:Operation[],summary:string)=>Promise<{changed:boolean;version:number}>;
  media?:(method:'GET'|'POST',path:string,body?:unknown)=>Promise<any>;
  canImportPhoto?:(id:number)=>boolean;
+ providedData?:unknown;syntheticConsent?:{message_id:string;artboard_id:string};
 }

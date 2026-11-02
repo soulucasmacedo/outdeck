@@ -3,6 +3,12 @@ import {loadDesignResources} from './design-resources.js';
 import {DesignError} from './design-core.js';
 import {createHash} from 'node:crypto';
 const aliases=new Map<string,string>();
+export async function canvasFontAlias(document:DesignDocument,fontId:string){
+ const font=document.fonts[fontId];if(!font)throw new DesignError(422,'DESIGN_FONT_MISSING','Registre a fonte do gráfico.');
+ const node:Extract<Node,{kind:'text'}>={id:'font-metric',artboard_id:document.artboards[0]?.id??'preview',kind:'text',frame:{x:0,y:0,w:100,h:100},text:{runs:[{text:'M',font_id:fontId,font_size:16}]}};
+ const resources=await loadDesignResources({...document,nodes:{[node.id]:node}}),bytes=Buffer.from(resources[font.asset_id]??'','base64'),hash=createHash('sha256').update(bytes).digest('hex').slice(0,16);
+ if(aliases.has(hash))return aliases.get(hash)!;const {GlobalFonts}=await import('@napi-rs/canvas'),alias='outdeck_'+hash;if(!GlobalFonts.register(bytes,alias))throw new DesignError(422,'DESIGN_FONT_INVALID','Fonte indisponível para renderização.');aliases.set(hash,alias);return alias;
+}
 export async function measureDesignText(document:DesignDocument,node:Extract<Node,{kind:'text'}>){
  const {createCanvas,GlobalFonts}=await import('@napi-rs/canvas');
  const resources=await loadDesignResources({...document,nodes:{[node.id]:{...node,parent_id:undefined}}});
