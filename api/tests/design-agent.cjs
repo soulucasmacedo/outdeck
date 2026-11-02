@@ -10,6 +10,18 @@ const db=require('../dist/db/index.js');
 const {createHash}=require('node:crypto');
 const principal={kind:'user',id:randomUUID(),email:'test@example.invalid',name:'Test',role:'member'};
 
+test('an operator may cap a turn at one model call without provider retries',async(t)=>{
+  const previous=process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN;
+  t.after(()=>{if(previous===undefined)delete process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN;else process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN=previous;});
+  process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN='1';
+  const f=await fixture();let calls=0;
+  const result=await f.run('Improve the visual composition',{model:async()=>{calls++;return{tools:[{name:'inspect_scene'}],done:false};}});
+  assert.equal(calls,1);assert.equal(result.status,'waiting');
+  process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN='invalid';
+  const invalid=await f.run('Improve the visual composition',{model:async()=>{calls++;return{tools:[],done:true};}});
+  assert.equal(invalid.error_code,'DESIGN_AI_CONFIG');assert.equal(calls,1);
+});
+
 async function fixture(boards=1,withCard=false,withImage=false){
   let document=(await designCore({action:'create',id:randomUUID(),title:'Design de teste'})).document;
   const operations=Array.from({length:boards},(_,i)=>({op:'artboard.add',artboard:{id:`board-${i+1}`,name:`Página ${i+1}`,frame:{x:i*1500,y:0,w:1440,h:900},background:{type:'solid',color:[1,1,1,1]}}}));

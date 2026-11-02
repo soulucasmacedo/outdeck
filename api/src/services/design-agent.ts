@@ -1054,8 +1054,24 @@ export async function runDesignAgentTurn(
       }
       return operations as Operation[];
     };
+    const configuredCalls = process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN;
+    const maxModelCalls =
+      configuredCalls === undefined ? 4 : Number(configuredCalls);
+    if (
+      !Number.isInteger(maxModelCalls) ||
+      maxModelCalls < 1 ||
+      maxModelCalls > 4
+    )
+      throw new DesignError(
+        503,
+        "DESIGN_AI_CONFIG",
+        "O limite de respostas da IA deve estar entre 1 e 4.",
+      );
     const conversation: ChatMessage[] = [
-      { role: "system", content: SYSTEM_PROMPT },
+      {
+        role: "system",
+        content: `${SYSTEM_PROMPT}\nO limite configurado neste turno é ${maxModelCalls} resposta(s). Priorize uma operação completa dentro desse orçamento.`,
+      },
       ...(turn.history ?? []).flatMap((item): ChatMessage[] => [
         { role: "user", content: item.message },
         { role: "assistant", content: item.reply },
@@ -1081,7 +1097,7 @@ export async function runDesignAgentTurn(
     ];
     let searched = new Set<number>(),
       repair = false;
-    for (let step = 0; step < 4; step++) {
+    for (let step = 0; step < maxModelCalls; step++) {
       cancelled(signal);
       emit("activity", {
         phase: "thinking",
