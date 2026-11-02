@@ -7,4 +7,5 @@ export interface DesignToolContext {
  media?:(method:'GET'|'POST',path:string,body?:unknown)=>Promise<any>;
  canImportPhoto?:(id:number)=>boolean;
  providedData?:unknown;syntheticConsent?:{message_id:string;artboard_id:string};
+ history?:(action:'undo'|'redo')=>Promise<{changed:boolean;version:number;message:string}>;
 }
