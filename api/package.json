@@ -23,6 +23,7 @@
   "license": "UNLICENSED",
   "dependencies": {
     "@fastify/cors": "^10.0.2",
+    "@napi-rs/canvas": "1.1.0",
     "@outdeck/deck-model": "file:../packages/deck-model",
     "@outdeck/design-model": "file:../packages/design-model",
     "@phosphor-icons/core": "2.1.1",
