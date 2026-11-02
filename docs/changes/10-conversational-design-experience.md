@@ -30,7 +30,15 @@ abrem automaticamente sobre a conversa no celular. Miniaturas são esquemáticas
 o canvas principal continua usando o renderer Rust. O compositor WebGPU apresenta
 a área transparente sobre o fundo do workspace; o alpha dos exports não muda.
 
-Validação offline: 34 verificações do agente/autorização/transporte; Chrome com
+Dados simples de gráfico também podem ser enviados como “Jan: 10; Fev: 20”,
+sem JSON nem chamada de modelo. Dados fictícios continuam exigindo consentimento
+e recebem identificação visível no gráfico.
+
+Pedidos compostos podem editar título/subtítulo/cards no mesmo turno. “No slide
+todo” preserva as outras páginas; só pedidos explícitos de todos os slides
+ampliam o escopo para o documento.
+
+Validação offline: 39 verificações do agente/autorização/transporte; Chrome com
 Rust/WASM reais cobre o pedido relatado, seis páginas, alteração do título com
 um card selecionado, foco na capa e layout móvel sem overflow. O smoke existente
 de propriedades, drag, histórico e SSE também passou. Provedores são simulados
@@ -41,6 +49,20 @@ por modelo, para comparar GPT-OSS-120B e Llama 3.3 70B. `compare-models.cjs` exi
 o banco isolado de homologação e persiste a contagem antes de consultar o
 provedor; reexecutar não repete chamadas já tentadas. Não altera o modelo padrão
 da produção nem modifica o deck usado no relato.
+
+A comparação consumiu exatamente quatro chamadas. Na primeira versão do novo
+contrato, ambos criaram seis páginas e mudaram o título sem alterar o card que
+estava selecionado. GPT-OSS: criação 4,79 s/104,15 neurons, edição 2,33 s/224,04
+neurons. Llama: criação 9,34 s/143,79 neurons, edição 6,98 s/240,48 neurons. São
+duas tarefas por modelo, não um benchmark geral; latência inclui execução local.
+O Llama começou em inglês e ambos enviaram conteúdo raso em alguns slides.
+
+Após essa observação, subtítulos úteis e explicações nos layouts de conteúdo
+passaram a ser obrigatórios, sem texto genérico de fallback. Erros de argumentos
+retornam como resultado nativo da função e podem ser corrigidos no orçamento do
+turno. Pedidos simples de texto recebem só o alvo e `edit_text`, com prompt mais
+curto. Essas alterações posteriores foram verificadas offline; não houve novas
+chamadas reais além das quatro aprovadas. O modelo padrão permanece GPT-OSS.
 
 A disponibilidade de function calling não demonstra qualidade neste produto.
 O [Llama 3.3 70B](https://developers.cloudflare.com/workers-ai/models/llama-3.3-70b-instruct-fp8-fast/)

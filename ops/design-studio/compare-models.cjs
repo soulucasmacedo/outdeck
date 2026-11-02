@@ -15,7 +15,8 @@ const {resolveTextNode,composeSlide,newCompositionBoard}=require('/app/api/dist/
 const store=require('/app/api/dist/services/design-agent-store.js');
 const brief='preciso criar uma apresentação moderna com a proposta de apresentar o outdeck';
 const candidates=[['gpt-oss','@cf/openai/gpt-oss-120b'],['llama','@cf/meta/llama-3.3-70b-instruct-fp8-fast']];
-const digest=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
+const digest=v=>crypto.createHash('sha256').update(JSON.stringify(stable(v))).digest('hex');
 async function execute(principal,candidate,model,kind,input){
  const record=candidate[kind]??={message_id:crypto.randomUUID()};save();
  input={...input,message_id:record.message_id};
@@ -57,7 +58,7 @@ async function execute(principal,candidate,model,kind,input){
    // Still measure the edit when generation failed; label this fallback explicitly.
    candidate.edit_fixture='offline fallback; generation did not create a deck';
    const board=newCompositionBoard(state.document,0,{request_id:crypto.randomUUID(),width:1600,height:900},crypto.randomUUID());
-   state=await mutateDesign(candidate.document_id,principal,{operation_id:crypto.randomUUID(),base_version:state.document.version,operations:composeSlide(state.document,board,{layout:'cover',title:'preciso criar uma apresentação moderna com a proposta de apresentar o outdeck',subtitle:'Apresente o OutDeck a novos clientes.'},'citrus',0,1),summary:'Preparar fixture de edição'});
+   state=await mutateDesign(candidate.document_id,principal,{operation_id:crypto.randomUUID(),base_version:state.document.version,operations:composeSlide(state.document,board,{layout:'cover',title:'preciso criar uma apresentação moderna com a proposta de apresentar o outdeck',subtitle:'Apresente o OutDeck a novos clientes.',items:[{title:'Objetos editáveis',body:'Textos e formas continuam ajustáveis no editor.'},{title:'Diversos formatos',body:'Exporte o mesmo documento para apresentação e imagem.'}]},'citrus',0,1),summary:'Preparar fixture de edição'});
   }
   const board=state.document.artboards[0],heading=resolveTextNode(state.document,board.id,'title'),card=Object.values(state.document.nodes).find(n=>n.artboard_id===board.id&&n.kind==='rect'&&n.metadata.semantic_role==='card');
   if(!heading||!card){candidate.edit_skipped='Generation did not yield editable text and a card';save();continue;}
@@ -65,6 +66,8 @@ async function execute(principal,candidate,model,kind,input){
    state=await mutateDesign(candidate.document_id,principal,{operation_id:crypto.randomUUID(),base_version:state.document.version,operations:[{op:'node.update',id:heading.id,patch:{name:'Título editado manualmente'}},{op:'node.update',id:card.id,patch:{name:'Card selecionado'}}],summary:'Preparar seleção não textual e texto manual'});
    candidate.before_title=state.document.nodes[heading.id].text.runs.map(r=>r.text).join('');candidate.card_digest=digest(state.document.nodes[card.id]);candidate.edit_prepared=true;save();
   }
+  const prepared=(await db.query("SELECT r.result->'document'->'nodes'->$2 AS node FROM design_receipts r JOIN design_history h ON h.operation_id=r.operation_id WHERE r.design_id=$1 AND h.actor_kind='user' AND h.summary LIKE 'Preparar sele%' ORDER BY h.seq DESC LIMIT 1",[candidate.document_id,card.id])).rows[0]?.node;
+  if(prepared)candidate.card_digest=digest(prepared);
   await execute(principal,candidate,model,'chat',{message:'mude o titulo não faz sentido',selection_ids:[card.id],artboard_id:board.id});
   state=await readDesign(candidate.document_id);
   candidate.after_title=state.document.nodes[heading.id].text.runs.map(r=>r.text).join('');candidate.title_changed=candidate.before_title!==candidate.after_title;candidate.card_unchanged=candidate.card_digest===digest(state.document.nodes[card.id]);save();

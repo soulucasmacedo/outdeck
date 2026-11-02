@@ -31,6 +31,11 @@ export async function designAgentModel(
         : "A conta de conversa ainda não foi configurada.",
     );
   const timeout = AbortSignal.timeout(120_000);
+  const context=[...messages].reverse().flatMap(message=>{
+    if(message.role!=='user')return[];
+    try{const value=JSON.parse(message.content);return typeof value.text_edit_only==='boolean'?[value]:[];}catch{return[];}
+  })[0];
+  const availableFunctions=context?.text_edit_only?designFunctions.filter(tool=>tool.function.name==='edit_text'):designFunctions;
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/v1/chat/completions`,
     {
@@ -46,7 +51,7 @@ export async function designAgentModel(
         max_tokens: kind === 'generation' ? 8000 : 4000,
         ...(model.includes('gpt-oss') ? {reasoning_effort:process.env.WORKERS_AI_REASONING_EFFORT || 'low'} : {}),
         stream: false,
-        tools: designFunctions,
+        tools: availableFunctions,
         tool_choice: "auto",
       }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -128,7 +133,7 @@ export async function designAgentModel(
   if (calls.length) {
     const tools = calls.map((call: any) => {
       const fn = call?.function ?? call;
-      if (!designFunctions.some((tool) => tool.function.name === fn?.name))
+      if (!availableFunctions.some((tool) => tool.function.name === fn?.name))
         throw new DesignError(
           422,
           "DESIGN_TOOL_DENIED",

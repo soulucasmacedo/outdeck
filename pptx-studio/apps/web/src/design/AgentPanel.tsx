@@ -41,7 +41,9 @@ export default function AgentPanel({
     [activity, setActivity] = useState<Activity[]>([]),
     [error, setError] = useState("");
   const abort = useRef<AbortController | null>(null),
-    bottom = useRef<HTMLDivElement>(null);
+    bottom = useRef<HTMLDivElement>(null),
+    messageHost=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(!messageHost.current)return;const observer=new ResizeObserver(()=>bottom.current?.scrollIntoView({block:'nearest'}));observer.observe(messageHost.current);return()=>observer.disconnect();},[]);
   useEffect(() => {
     const controller = new AbortController();
     setMessages([]);
@@ -200,7 +202,7 @@ export default function AgentPanel({
         <strong>Vamos criar juntos.</strong>
         <span className="design-agent-live">{busy ? 'Criando' : 'OutDeck'}</span>
       </header>
-      <div className="design-agent-messages">
+      <div className="design-agent-messages" ref={messageHost}>
         {!messages.length && (
           <div className="design-agent-welcome">
             <span>SEU PARCEIRO DE CRIAÇÃO</span>

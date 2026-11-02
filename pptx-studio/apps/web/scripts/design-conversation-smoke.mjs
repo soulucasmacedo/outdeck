@@ -15,6 +15,7 @@ process.env.DESIGN_CORE_BIN=binary;
 const moduleName=process.env.DESIGN_PLAYWRIGHT_MODULE??'playwright';
 const {chromium}=await import(path.isAbsolute(moduleName)?pathToFileURL(moduleName).href:moduleName);
 const output=path.resolve(root,'tmp/design-conversation-qa');mkdirSync(output,{recursive:true});
+const forceCpu=process.env.DESIGN_SMOKE_WEBGPU!=='1';
 const core=request=>{const p=spawnSync(binary,[],{input:JSON.stringify(request),encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024});if(p.error)throw p.error;const r=JSON.parse(p.stdout);assert.equal(r.ok,true,JSON.stringify(r.error));return r;};
 const id=randomUUID(),principal={kind:'user',id:randomUUID(),role:'member',email:'test@example.invalid',name:'QA'};
 let document=core({action:'create',id,title:'Nova ideia'}).document;
@@ -56,16 +57,18 @@ const vite=spawn(process.execPath,[path.join(web,'node_modules/vite/bin/vite.js'
 let browser,page;
 try{
  for(let i=0;i<100;i++){if(await fetch(origin).then(r=>r.ok).catch(()=>false))break;await delay(100);}
- browser=await chromium.launch({headless:true,...(process.env.DESIGN_BROWSER_EXECUTABLE?{executablePath:process.env.DESIGN_BROWSER_EXECUTABLE}:{}),args:['--disable-webgpu']});
+ browser=await chromium.launch({headless:true,...(process.env.DESIGN_BROWSER_EXECUTABLE?{executablePath:process.env.DESIGN_BROWSER_EXECUTABLE}:{}),args:forceCpu?['--disable-webgpu']:[]});
  const context=await browser.newContext({viewport:{width:1600,height:1000}});
  const token=`eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600,id:'qa'})).toString('base64url')}.synthetic`,record={id:'qa',nome:'Design QA',email:'qa@example.invalid',collectionName:'users_copylot'};
- await context.addInitScript(({token,record})=>{localStorage.setItem('pocketbase_auth',JSON.stringify({token,model:record}));Object.defineProperty(navigator,'gpu',{value:undefined,configurable:true});},{token,record});
+ await context.addInitScript(({token,record,forceCpu})=>{localStorage.setItem('pocketbase_auth',JSON.stringify({token,model:record}));if(forceCpu)Object.defineProperty(navigator,'gpu',{value:undefined,configurable:true});},{token,record,forceCpu});
  await context.route('**/api/collections/**/auth-refresh',r=>r.fulfill({json:{token,record}}));
  page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`${origin}/#/design/${id}`);await page.getByLabel('Canvas de design',{exact:true}).waitFor();
  await page.getByLabel('Mensagem para o agente',{exact:true}).fill('preciso criar uma apresentação moderna com a proposta de apresentar o outdeck');
  await page.getByRole('button',{name:'Enviar mensagem',exact:true}).click();
  await page.getByText(/Criei 6 slides/).waitFor();assert.equal(document.artboards.length,6);
+ if(!forceCpu)await page.locator('.design-canvas-status').getByText('WebGPU',{exact:true}).waitFor();
+ assert.equal(await page.locator('.design-render-error').count(),0);
  await page.getByRole('button',{name:`Slide 1: ${titles[0]}`,exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:`Slide 1: ${titles[0]}`,exact:true}).getAttribute('aria-current'),'page');
  assert.equal(await page.getByLabel('Título do design',{exact:true}).inputValue(),'Conheça o OutDeck');

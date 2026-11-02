@@ -29,6 +29,8 @@ async function fixture(boards=1,withCard=false,withImage=false,withText=false){
   if(withCard)operations.push({op:'node.add',node:{id:'manual-card',kind:'rect',artboard_id:'board-1',frame:{x:100,y:100,w:500,h:300},style:{fills:[{type:'solid',color:[.4,.3,.8,1]}]}}});
   if(withImage)operations.push({op:'asset.put',asset:{id:'photo',kind:'image',uri:`/api/v1/media/assets/${randomUUID()}`,media_type:'image/jpeg'}},{op:'node.add',node:{id:'manual-image',kind:'image',artboard_id:'board-1',frame:{x:100,y:100,w:400,h:300},rotation:25,image:{asset_id:'photo',fit:'contain'},style:{corner_radii:{tl:40,tr:40,br:40,bl:40}}}});
   if(withText)operations.push({op:'node.add',node:{id:'manual-title',kind:'text',artboard_id:'board-1',locked:withText==='locked',frame:{x:80,y:80,w:1000,h:240},text:{runs:[{text:'Título sem sentido',font_id:'font:manrope',font_size:78,fill:{type:'solid',color:[.1,.2,.1,1]}}]},metadata:{semantic_role:'title'}}});
+  if(withText==='multiple')operations.push({op:'node.add',node:{id:'manual-subtitle',kind:'text',artboard_id:'board-1',frame:{x:80,y:400,w:1000,h:120},text:{runs:[{text:'Subtítulo inicial',font_id:'font:manrope',font_size:32}]},metadata:{semantic_role:'subtitle'}}});
+  if(withImage==='both')operations.push({op:'node.add',node:{id:'other-image',kind:'image',artboard_id:'board-2',frame:{x:100,y:100,w:400,h:300},image:{asset_id:'photo',fit:'contain'}}});
   if(operations.length)document=(await designCore({action:'apply',document,base_version:document.version,transaction_id:randomUUID(),actor:'user',operations})).document;
   const task={id:randomUUID(),status:'running',context:{}};
   let state={document,canUndo:withCard,canRedo:false};
@@ -99,6 +101,7 @@ test('the reported title request overrides an unrelated shape selection without 
   const result=await f.run('mude o titulo não faz sentido',{selection_ids:['manual-card'],artboard_id:'board-1',model:async(messages)=>{
     const context=JSON.parse(messages.findLast(m=>m.role==='user').content);
     assert.equal(context.explicit_text_role,'title');assert.deepEqual(context.selection_ids,['manual-title']);
+    assert.equal(context.text_edit_only,true);assert.equal(context.document.nodes.length,1);
     assert.equal(context.document.text_targets.title,'manual-title');
     return{tools:[{name:'edit_text',role:'title',text:'OutDeck: sua ideia, pronta para ganhar forma'}],done:true};
   }});
@@ -118,6 +121,18 @@ test('a semantic title request still respects locks and explains the actual bloc
   assert.equal(f.task.context.last_failure.code,'LOCKED');
 });
 
+test('one conversational request can change the title and round cards without narrowing away the second intent',async()=>{
+ const f=await fixture(1,true,false,true);
+ const result=await f.run('Mude o título e arredonde os cards da primeira página',{selection_ids:['manual-card'],model:async()=>({tools:[{name:'edit_text',role:'title',text:'Da conversa ao design'},{name:'apply_operations',summary:'Arredondar cards',operations:[{op:'node.update',id:'manual-card',patch:{style:{corner_radii:{tl:48,tr:48,bl:48,br:48}}}}]}],done:true})});
+ assert.equal(result.status,'completed');assert.equal(f.state.document.nodes['manual-title'].text.runs[0].text,'Da conversa ao design');assert.equal(f.state.document.nodes['manual-card'].style.corner_radii.tl,48);
+});
+
+test('title and subtitle roles can both be edited in the same turn',async()=>{
+ const f=await fixture(1,true,false,'multiple');
+ const result=await f.run('Reescreva o título e o subtítulo da primeira página',{selection_ids:['manual-card'],model:async()=>({tools:[{name:'edit_text',role:'title',text:'Uma ideia, muitas possibilidades'},{name:'edit_text',role:'subtitle',text:'Conte o contexto e ajuste os detalhes no mesmo editor.'}],done:true})});
+ assert.equal(result.status,'completed');assert.equal(f.state.document.nodes['manual-title'].text.runs[0].text,'Uma ideia, muitas possibilidades');assert.equal(f.state.document.nodes['manual-subtitle'].text.runs[0].text,'Conte o contexto e ajuste os detalhes no mesmo editor.');
+});
+
 test('a contextual presentation defaults to six composed slides and never paints the brief as the heading',async()=>{
   const f=await fixture(),brief='preciso criar uma apresentação moderna com a proposta de apresentar o outdeck';
   const result=await f.run(brief,{model:async(messages)=>{
@@ -135,6 +150,25 @@ test('asking how to create a presentation remains a conversation rather than cre
  const f=await fixture(),before=structuredClone(f.state.document);
  const result=await f.run('Como criar uma apresentação melhor?',{model:async(_messages,kind)=>{assert.equal(kind,'chat');return{reply:'Podemos começar pela mensagem principal e organizar uma ideia por página.',tools:[],done:true};}});
  assert.equal(result.status,'completed');assert.deepEqual(f.state.document,before);assert.match(result.reply,/mensagem principal/);
+});
+
+test('chart data can be supplied as labelled conversational values without JSON or an LLM call',async()=>{
+ const f=await fixture();
+ const result=await f.run('Adicione um gráfico de barras na primeira página, dados: Janeiro: 10; Fevereiro: 20');
+ assert.equal(result.status,'completed');const dataset=Object.values(f.state.document.datasets)[0];
+ assert.deepEqual(dataset.data.categories,['Janeiro','Fevereiro']);assert.deepEqual(dataset.data.series[0].values,[10,20]);assert.equal(dataset.provenance.kind,'provided');
+});
+
+test('incomplete slide content is repaired through native tool results without saving generic fallback text',async()=>{
+ const f=await fixture();let calls=0;
+ const result=await f.run('Crie uma apresentação sobre o OutDeck',{model:async(messages)=>{
+  if(calls++===0){const draft=composition(6);delete draft.tools[0].slides[0].subtitle;return draft;}
+  assert.equal(f.calls.length,0,'Incomplete content must not become saved placeholders');
+  const feedback=JSON.parse(messages.findLast(m=>m.role==='tool').content);
+  assert.equal(feedback.result.code,'DESIGN_TOOL_ARGUMENTS');assert.match(feedback.result.message,/subtitle/);
+  return composition(6);
+ }});
+ assert.equal(result.status,'completed');assert.equal(calls,2);assert.equal(f.state.document.artboards.length,6);
 });
 
 test('the requested output determines page proportions even when the brief mentions other formats',async()=>{
@@ -210,6 +244,12 @@ test('a full-slide image resets rotation and rounded corners before claiming ful
   assert.equal(result.status,'completed');const image=f.state.document.nodes['manual-image'];
   assert.deepEqual(image.frame,{x:0,y:0,w:1440,h:900});assert.equal(image.rotation,0);assert.equal(image.image.fit,'cover');assert.equal(image.z_index,-10000);
   assert.deepEqual(image.style.corner_radii,{tl:0,tr:0,br:0,bl:0});assert.ok(Math.abs(image.style.opacity-.3)<1e-6);
+});
+
+test('the whole first slide is not interpreted as permission to change images on every slide',async()=>{
+ const f=await fixture(2,false,'both'),other=structuredClone(f.state.document.nodes['other-image']);
+ const result=await f.run('Preciso que a foto do primeiro slide esteja no slide todo por trás esmaecida',{artboard_id:'board-1'});
+ assert.equal(result.status,'completed');assert.deepEqual(f.state.document.nodes['other-image'],other);assert.equal(f.state.document.nodes['manual-image'].frame.w,1440);
 });
 
 test('a model promise without any tool never becomes a saved alteration',async()=>{
