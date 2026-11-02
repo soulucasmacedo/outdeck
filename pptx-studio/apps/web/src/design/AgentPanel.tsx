@@ -101,7 +101,7 @@ export default function AgentPanel({
         if(controller.signal.aborted)return;
         setVision(value.vision??null);
         setTask(value.tasks[0] ?? null);
-        setArtifacts([...new Map(value.tasks.flatMap(task=>task.context?.artifacts??[]).map(item=>[item.id,item])).values()].slice(-20));
+        setArtifacts([...new Map(value.tasks.flatMap(task=>task.context?.artifacts??[]).map(item=>[item.id,item])).values()].sort((a,b)=>Date.parse(a.expires_at)-Date.parse(b.expires_at)).slice(-20));
         setMessages(
           value.messages.flatMap((m) => [
             { id: `${m.id}:user`, role: "user" as const, text: m.message,attachments:(m.attachment_ids??[]).flatMap(id=>value.attachments?.filter(a=>a.id===id)??[]) },

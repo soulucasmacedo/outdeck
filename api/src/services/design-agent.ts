@@ -418,7 +418,7 @@ export async function runDesignAgentTurn(
     /\b(?:cor|cores|texto|titulo|tamanho|largura|altura|rotacao|gire|rotacione|remova|exclua|alinhe|posicao|mova|fonte|gradiente|sombra|desfoque|blend|grafico|imagem|foto)\b/.test(
       message,
     );
-  const textEditOnly=!generation&&Boolean(semanticTextRole)&&clauses.length===1&&!/\b(?:cor|cores|fonte|tamanho|posicao|alinhe|borda|sombra|gradiente|imagem|foto|apague|remova|exclua|adicione)\b/.test(message);
+  const textEditOnly=!discussionOnly&&!generation&&Boolean(semanticTextRole)&&clauses.length===1&&!/\b(?:cor|cores|fonte|tamanho|posicao|alinhe|borda|sombra|gradiente|imagem|foto|apague|remova|exclua|adicione)\b/.test(message);
   const scopedSelection = () => {
     if(generation||all||redesignPage||semanticTextRole==='document_title')return [];
     const semantic=semanticTextRoles.flatMap(role=>{const node=resolveTextNode(state.document,target,role,selected);return node?[node.id]:[];});
@@ -537,6 +537,7 @@ export async function runDesignAgentTurn(
   const composePlannedSlides=async()=>{
     const plan=task.context.generation_plan;if(!plan?.recipes&&!plan?.scene)return;
     if(plan.scene){
+      if(plan.deck_title&&/^(?:novo|nova|sem titulo|untitled)/.test(normalize(state.document.title)))await commit([{op:'document.title',title:plan.deck_title}],'Dar nome ao projeto');
       const compiled=compileScene(state.document,plan.scene,plan.request_id,task.id);
       for(const [index,part]of compiled.entries()){
         cancelled(signal);
@@ -599,7 +600,7 @@ export async function runDesignAgentTurn(
         return finish(appliedDescriptions.join('\n\n'));
       }
       if(/^(?:aguarde|espere|ainda nao|nao (?:crie|gere|execute|pode criar))[.!\s]*$/.test(message))return finish('Proposta preservada. Aguardo sua aprovação ou os ajustes que você quiser pedir.','waiting');
-      if(!deliveryIntent&&!hasVisual&&(discussionOnly||/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message)||input.proposal_action?.action==='revise'))return finish(discussionOnly?`${proposal.summary}\n\nPosso ajustar essa direção. Para construir, aprove a proposta.`:'O que você quer ajustar na direção? Você também pode aprovar a proposta atual para começar a construção.','waiting');
+      if(!deliveryIntent&&!hasVisual&&(/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message)||input.proposal_action?.action==='revise'))return finish('O que você quer ajustar na direção? Você também pode aprovar a proposta atual para começar a construção.','waiting');
       // A revised proposal is a new plan. Approval of the previous revision cannot execute it.
       if(reviseProposal){proposal.status='discarded';const plan=task.context.generation_plan;if(plan){delete plan.recipes;delete plan.scene;delete plan.direction;plan.request_id=input.message_id;}}
     }
@@ -1091,6 +1092,8 @@ export async function runDesignAgentTurn(
           pending_visual_reference:task.context.pending_visual_reference,
           approval_required:process.env.DESIGN_ART_DIRECTION_APPROVAL==='1',
           free_composition_required:process.env.DESIGN_FREE_COMPOSITION==='1',
+          discussion_only:discussionOnly,
+          pending_direction:task.context.proposal?.status==='proposed'?task.context.proposal:undefined,
           text_edit_only:textEditOnly,
           already_committed: receipts.map((r) => ({
             version: r.version,
@@ -1151,6 +1154,8 @@ export async function runDesignAgentTurn(
             if(!generation||!plan)throw new DesignError(422,'DESIGN_SCENE_REQUEST','Peça a criação de uma arte ou apresentação para preparar uma cena livre.');
             if(tool.artboards.length!==plan.count)throw new DesignError(422,'DESIGN_PAGE_COUNT',`Prepare exatamente ${plan.count} pranchetas.`);
             const {name,...raw}=tool;const scene=scenePlanSchema.parse(raw);
+            const title=scene.artboards[0].nodes.find(node=>node.kind==='text'&&node.role==='title')??scene.artboards[0].nodes.find(node=>node.kind==='text');
+            if(normalize(scene.title)===normalize(input.message)||title?.text&&normalize(title.text)===normalize(input.message))throw new DesignError(422,'DESIGN_BRIEF_AS_TITLE','Escreva um título editorial curto; o briefing é contexto, não o título da arte.');
             assertSceneFormats(scene.artboards,plan.formats);
             const compiled=compileScene(state.document,scene,plan.request_id,task.id);
             await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:compiled.flatMap(part=>part.operations)},signal);
@@ -1431,7 +1436,7 @@ export async function runDesignAgentTurn(
             : answer.reply || 'O que você quer explorar nesta página?';
         delete task.context.last_failure;
         // The completion claim comes from receipts, not the model's unverified prose.
-        return finish(summary);
+        return finish(summary,task.context.proposal?.status==='proposed'?'waiting':'completed');
       }
       if (answer.done && receipts.length && !changed && !failures)
         return finish(
