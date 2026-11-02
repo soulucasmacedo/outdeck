@@ -460,21 +460,27 @@ pub fn multiply(a: Affine, b: Affine) -> Affine {
 }
 pub fn resolve_document(d: &DesignDocument) -> Result<ResolvedScene, DesignError> {
     validate_document(d)?;
+    let mut hierarchy: BTreeMap<(&str, Option<&str>), Vec<&Node>> = BTreeMap::new();
+    for node in d.nodes.values() {
+        hierarchy
+            .entry((&node.artboard_id, node.parent_id.as_deref()))
+            .or_default()
+            .push(node);
+    }
+    for siblings in hierarchy.values_mut() {
+        siblings.sort_by(|a, b| (a.z_index, &a.id).cmp(&(b.z_index, &b.id)));
+    }
     fn children(
-        d: &DesignDocument,
+        hierarchy: &BTreeMap<(&str, Option<&str>), Vec<&Node>>,
         board: &str,
         parent: Option<&str>,
         m: Affine,
     ) -> Vec<ResolvedNode> {
-        let mut nodes: Vec<_> = d
-            .nodes
-            .values()
-            .filter(|n| n.artboard_id == board && n.parent_id.as_deref() == parent)
-            .collect();
-        nodes.sort_by(|a, b| (a.z_index, &a.id).cmp(&(b.z_index, &b.id)));
-        nodes
+        hierarchy
+            .get(&(board, parent))
             .into_iter()
-            .map(|n| {
+            .flatten()
+            .map(|&n| {
                 let t = n.rotation.to_radians();
                 let (c, s) = (t.cos(), t.sin());
                 let (cx, cy) = (n.frame.w / 2., n.frame.h / 2.);
@@ -490,7 +496,7 @@ pub fn resolve_document(d: &DesignDocument) -> Result<ResolvedScene, DesignError
                 ResolvedNode {
                     node: n.clone(),
                     transform,
-                    children: children(d, board, Some(&n.id), transform),
+                    children: children(hierarchy, board, Some(&n.id), transform),
                 }
             })
             .collect()
@@ -510,7 +516,7 @@ pub fn resolve_document(d: &DesignDocument) -> Result<ResolvedScene, DesignError
                 height: b.frame.h,
                 background: b.background.clone(),
                 clip_content: b.clip_content,
-                nodes: children(d, &b.id, None, [1., 0., 0., 1., 0., 0.]),
+                nodes: children(&hierarchy, &b.id, None, [1., 0., 0., 1., 0., 0.]),
             })
             .collect(),
         assets: d.assets.clone(),
