@@ -38,7 +38,7 @@ jobs:
       - run: cd packages/deck-model && npm ci && npm run build
       - run: cd packages/design-model && npm ci && npm run build
       - run: cd api && npm ci --install-links && npm run build
-      - run: node --test api/tests/design-agent.cjs api/tests/design-auth.cjs api/tests/design-provider.cjs
+      - run: node --test api/tests/design-agent.cjs api/tests/design-auth.cjs api/tests/design-provider.cjs api/tests/design-references.cjs
 
   design-export:
     runs-on: ubuntu-latest
@@ -127,6 +127,11 @@ jobs:
         run: node scripts/design-conversation-smoke.mjs
         env:
           DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
+      - name: Reference library and persisted approval in the browser without AI
+        run: node scripts/design-conversation-smoke.mjs
+        env:
+          DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
+          DESIGN_SMOKE_APPROVAL: '1'
       - run: npm run test:chat
       - run: npm run build
       - run: test -s dist/engine/outdeck_engine.wasm && test $(find dist/fonts -name '*.ttf' | wc -l) -eq 10
@@ -191,3 +196,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --locked --manifest-path design-core/Cargo.toml
       - run: cd api && node --test scripts/test-design-documents.cjs
+      - run: cd api && node --test scripts/test-design-references.cjs

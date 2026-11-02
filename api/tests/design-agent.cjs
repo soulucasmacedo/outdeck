@@ -9,7 +9,7 @@ const {beginDesignAgentTurn}=require('../dist/services/design-agent-store.js');
 const db=require('../dist/db/index.js');
 const {createHash}=require('node:crypto');
 const principal={kind:'user',id:randomUUID(),email:'test@example.invalid',name:'Test',role:'member'};
-const composition=count=>({reply:'',tools:[{name:'compose_deck',title:'OutDeck: ideias ganham forma',theme:'citrus',slides:Array.from({length:count},(_,i)=>({layout:['cover','split','cards','statement','steps','closing'][i%6],title:i===0?'OutDeck, da ideia ao design':`Uma nova possibilidade ${i+1}`,subtitle:'Crie apresentações e peças editáveis no mesmo espaço.',items:[{title:'Conte sua ideia',body:'Uma conversa orienta a criação.'},{title:'Ajuste o design',body:'Texto, formas e efeitos editáveis.'},{title:'Compartilhe',body:'Escolha o formato de exportação.'}]}))}],done:true});
+const composition=count=>({reply:'',tools:[{name:'compose_deck',title:'OutDeck: ideias ganham forma',theme:'citrus',direction:{concept:'Da conversa ao design com objetos editáveis.',typography:'Títulos amplos e apoio legível.',imagery:'Grafismos vetoriais com sobreposição de cartões.',rhythm:'Alternar destaque, conteúdo e fechamento.',palette:{paper:'#F4F4EC',ink:'#19302B',accent:'#D5F470',muted:'#728077',card:'#E6E9DE',alternate:'#C7D6F3'}},slides:Array.from({length:count},(_,i)=>({layout:['cover','split','cards','statement','steps','closing'][i%6],title:i===0?'OutDeck, da ideia ao design':`Uma nova possibilidade ${i+1}`,subtitle:'Crie apresentações e peças editáveis no mesmo espaço.',items:[{title:'Conte sua ideia',body:'Uma conversa orienta a criação.'},{title:'Ajuste o design',body:'Texto, formas e efeitos editáveis.'},{title:'Compartilhe',body:'Escolha o formato de exportação.'}]}))}],done:true});
 
 test('an operator may cap a turn at one model call without provider retries',async(t)=>{
   const previous=process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN;
@@ -35,10 +35,11 @@ async function fixture(boards=1,withCard=false,withImage=false,withText=false){
   const task={id:randomUUID(),status:'running',context:{}};
   let state={document,canUndo:withCard,canRedo:false};
   const events=[],calls=[];
-  async function run(message,{selection_ids,artboard_id,model,core,media,signal,onEvent}={}){
-    const outcome=await runDesignAgentTurn({input:{message_id:randomUUID(),message,selection_ids,artboard_id},principal,state,task,signal,emit:(event,value)=>{events.push({event,value});onEvent?.(event,value);}},{
+  async function run(message,{selection_ids,artboard_id,scope,proposal_action,model,core,media,references,signal,onEvent}={}){
+    const outcome=await runDesignAgentTurn({input:{message_id:randomUUID(),message,selection_ids,artboard_id,scope,proposal_action},principal,state,task,signal,emit:(event,value)=>{events.push({event,value});onEvent?.(event,value);}},{
       core:core??designCore,
       media,
+      references,
       model:model??(async()=>{throw Error('Unexpected model call');}),checkpoint:async()=>{},
       mutate:async(input,signal)=>{
         calls.push(input);
@@ -150,6 +151,75 @@ test('a contextual presentation defaults to six composed slides and never paints
   assert.equal(result.status,'completed');assert.equal(f.state.document.artboards.length,6);
   assert.ok(!Object.values(f.state.document.nodes).some(n=>n.kind==='text'&&n.text.runs.some(r=>r.text===brief)));
   assert.ok(new Set(f.state.document.artboards.map(b=>b.metadata.layout)).size>=3);
+});
+
+test('a saved art direction waits for approval and then builds without another model call',async(t)=>{
+ const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+ const f=await fixture();let calls=0;const before=structuredClone(f.state.document);
+ const result=await f.run('Crie uma apresentação de 6 slides sobre o OutDeck',{model:async()=>{calls++;return composition(6);},references:async()=>[{id:randomUUID(),revision:1,title:'Editorial autoral'}]});
+ assert.equal(result.status,'waiting');assert.deepEqual(f.state.document,before);assert.equal(f.calls.length,0);assert.equal(f.task.context.proposal.status,'proposed');assert.equal(f.task.context.proposal.references.length,1);
+ const p=structuredClone(f.task.context.proposal);
+ const done=await f.run('Aprovar e criar',{proposal_action:{action:'approve',proposal_id:p.id,revision:p.revision}});
+ assert.equal(done.status,'completed');assert.equal(calls,1);assert.equal(f.state.document.artboards.length,6);assert.equal(f.task.context.proposal.status,'completed');
+ const version=f.state.document.version;
+ const replay=await f.run('Aprovar e criar',{proposal_action:{action:'approve',proposal_id:p.id,revision:p.revision}});
+ assert.equal(replay.status,'completed');assert.equal(f.state.document.version,version);
+});
+
+test('proposal revisions invalidate old buttons and mixed approval never creates slides',async(t)=>{
+ const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+ const f=await fixture();await f.run('Crie um deck de 2 slides',{model:async()=>composition(2)});const p=structuredClone(f.task.context.proposal);
+ const revised=await f.run('Aprovo, mas troque a paleta',{model:async()=>{const value=composition(2);value.tools[0].theme='coral';value.tools[0].direction.palette={paper:'#FFF6ED',ink:'#382F35',accent:'#FFAB91',muted:'#8A7177',card:'#F1E5E0',alternate:'#CDC7EF'};return value;}});
+ assert.equal(revised.status,'waiting');assert.equal(Object.keys(f.state.document.nodes).length,0);assert.equal(f.task.context.proposal.revision,2);assert.notEqual(f.task.context.proposal.id,p.id);
+ const stale=await f.run('Aprovar e criar',{proposal_action:{action:'approve',proposal_id:p.id,revision:p.revision}});
+ assert.equal(stale.error_code,'DESIGN_PROPOSAL_STALE');assert.equal(Object.keys(f.state.document.nodes).length,0);
+ const done=await f.run('pode criar');assert.equal(done.status,'completed');assert.equal(f.state.document.artboards.length,2);assert.equal(f.state.document.artboards[0].metadata.palette.paper,'#FFF6ED');
+});
+
+test('a manual document change makes a pending approval stale rather than overwriting it',async(t)=>{
+ const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+ const f=await fixture();await f.run('Crie um deck de 2 slides',{model:async()=>composition(2)});const p=f.task.context.proposal;
+ f.state.document=(await designCore({action:'apply',document:f.state.document,base_version:f.state.document.version,transaction_id:randomUUID(),actor:'user',operations:[{op:'node.add',node:{id:'new-manual-card',kind:'rect',artboard_id:'board-1',frame:{x:50,y:50,w:400,h:200}}}]})).document;
+ const version=f.state.document.version,result=await f.run('Aprovar e criar',{proposal_action:{action:'approve',proposal_id:p.id,revision:p.revision}});
+ assert.equal(result.error_code,'DESIGN_PROPOSAL_STALE');assert.equal(f.state.document.version,version);assert.ok(f.state.document.nodes['new-manual-card']);assert.equal(f.calls.length,0);
+});
+
+test('changing the page count revises the pending plan and a short crie executes that revision',async(t)=>{
+ const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+ const f=await fixture();await f.run('Crie um deck de 2 slides',{model:async()=>composition(2)});
+ const revised=await f.run('Prefiro 3 slides',{model:async(messages)=>{const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(c.creation_request.count,3);return composition(3);}});
+ assert.equal(revised.status,'waiting');assert.equal(f.calls.length,0);assert.equal(f.task.context.proposal.slides.length,3);
+ const result=await f.run('crie');assert.equal(result.status,'completed');assert.equal(f.state.document.artboards.length,3);
+});
+
+test('discarding or asking to revise a proposal consumes no additional AI and preserves the document',async(t)=>{
+ const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+ const f=await fixture();await f.run('Crie uma apresentação',{model:async()=>composition(6)});const p=f.task.context.proposal;
+ const hold=await f.run('ainda não');assert.equal(hold.status,'waiting');assert.equal(f.calls.length,0);assert.equal(f.task.context.proposal.status,'proposed');
+ const revise=await f.run('Quero revisar a direção',{proposal_action:{action:'revise',proposal_id:p.id,revision:p.revision}});assert.equal(revise.status,'waiting');assert.equal(f.calls.length,0);
+ const discard=await f.run('Descartar proposta',{proposal_action:{action:'discard',proposal_id:p.id,revision:p.revision}});assert.equal(discard.status,'completed');assert.equal(f.task.context.proposal.status,'discarded');assert.equal(f.calls.length,0);
+});
+
+test('global title editing receives every page and edits all headings in one model response',async()=>{
+ const f=await fixture();await f.run('Crie um deck de 2 slides',{model:async()=>composition(2)});const boards=f.state.document.artboards;let calls=0;
+ const result=await f.run('Reescreva os títulos de todos os slides',{artboard_id:boards[1].id,model:async(messages)=>{
+  calls++;const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(c.edit_scope,'document');assert.equal(c.document.nodes.length,2);assert.equal(c.document.text_targets_by_page.length,2);
+  return {tools:boards.map((b,i)=>({name:'edit_text',role:'title',artboard_id:b.id,text:`Uma nova mensagem para a página ${i+1}`})),done:true};
+ }});
+ assert.equal(calls,1);assert.equal(result.status,'completed');for(let i=0;i<boards.length;i++)assert.equal(f.state.document.nodes[boards[i].id+':title'].text.runs[0].text,`Uma nova mensagem para a página ${i+1}`);
+});
+
+test('an incomplete global title edit asks for the remaining targets instead of claiming completion',async()=>{
+ const f=await fixture();await f.run('Crie um deck de 2 slides',{model:async()=>composition(2)});const boards=f.state.document.artboards;let calls=0;
+ const result=await f.run('Reescreva os títulos de todos os slides',{artboard_id:boards[0].id,model:async(messages)=>{const i=calls++;if(i)assert.equal(JSON.parse(messages.findLast(m=>m.role==='user').content).remaining_global_text_targets.length,1);return {tools:[{name:'edit_text',role:'title',artboard_id:boards[i].id,text:`Nova mensagem ${i+1}`}],done:true};}});
+ assert.equal(result.status,'completed');assert.equal(calls,2);
+});
+
+test('a palette request defaults to the whole presentation while an explicit page stays local',async()=>{
+ const f=await fixture();await f.run('Crie um deck de 2 slides',{model:async()=>composition(2)});const boards=f.state.document.artboards;
+ const result=await f.run('Troque a paleta para tons claros',{artboard_id:boards[0].id,model:async(messages)=>{const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(c.edit_scope,'document');assert.ok(c.document.nodes.some(n=>n.artboard_id===boards[1].id));return {tools:[{name:'apply_operations',summary:'Ajustar fundos',operations:boards.map(b=>({op:'artboard.replace',artboard:{...b,background:{type:'solid',color:[.9,.8,.7,1]}}}))}],done:true};}});
+ assert.equal(result.status,'completed');
+ await f.run('Troque a paleta nesta página',{artboard_id:boards[0].id,model:async(messages)=>{const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(c.edit_scope,'page');assert.ok(c.document.nodes.every(n=>n.artboard_id===boards[0].id));return {reply:'Vamos escolher os tons para essa página.',tools:[],done:true};}});
 });
 
 test('asking how to create a presentation remains a conversation rather than creating pages',async()=>{

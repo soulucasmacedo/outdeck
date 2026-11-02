@@ -1,0 +1,40 @@
+{
+  "schema": "outdeck.reference/1",
+  "title": "Exemplo autoral: editorial com fotografia ampla",
+  "source": {
+    "method": "manual",
+    "reference_url": null,
+    "author": "Exemplo sintético do OutDeck",
+    "usage_status": "user_owned"
+  },
+  "tags": ["editorial", "fotografia", "assimétrico", "premium"],
+  "suitable_for": ["Apresentações de serviços com mensagem curta e imagem protagonista."],
+  "art_direction": {
+    "concept": "Uma grande fotografia e uma headline expressiva criam foco; a grade assimétrica mantém a composição viva.",
+    "mood": ["confiante", "contemporâneo", "acolhedor"],
+    "palette": [
+      {"role": "fundo", "hex": "#F4EFE5", "basis": "provided"},
+      {"role": "texto", "hex": "#252C28", "basis": "provided"},
+      {"role": "acento", "hex": "#DAEE81", "basis": "provided"}
+    ],
+    "typography": ["Título de grande escala, com peso médio e entrelinha curta.", "Texto de apoio discreto, com largura de linha confortável; família escolhida entre as fontes disponíveis."],
+    "composition": ["Margem externa aproximada de 6%.", "Imagem deslocada à direita; título ocupa a esquerda e avança ligeiramente sobre a imagem."],
+    "imagery": ["Fotografia editorial com assunto reconhecível e área tranquila para a sobreposição do título."],
+    "effects": ["Sobreposição intencional entre título e fotografia, com contraste suficiente.", "Pequeno marcador de cor; sem sombra decorativa automática."]
+  },
+  "layout_studies": [
+    {
+      "name": "Abertura com imagem protagonista",
+      "purpose": "Apresentar a promessa principal com poucas palavras.",
+      "aspect_ratio": {"width": 16, "height": 9},
+      "regions": [
+        {"role": "fotografia", "frame": {"x": 0.48, "y": 0.08, "w": 0.47, "h": 0.82}, "description": "Fotografia vertical recortada dentro da página horizontal.", "layer_order": 0, "intentional_overlap": false},
+        {"role": "título", "frame": {"x": 0.06, "y": 0.22, "w": 0.58, "h": 0.38}, "description": "Headline curta; parte do texto avança sobre a região tranquila da foto.", "layer_order": 2, "intentional_overlap": true},
+        {"role": "texto de apoio", "frame": {"x": 0.06, "y": 0.68, "w": 0.32, "h": 0.15}, "description": "Explicação de uma ou duas frases, alinhada à margem do título.", "layer_order": 2, "intentional_overlap": false}
+      ],
+      "adaptation_rules": ["Se o título for longo, usar uma faixa própria e retirar a sobreposição.", "Adaptar o crop da fotografia ao assunto; preservar rostos e objetos relevantes.", "Alternar páginas de abertura expressivas com páginas de conteúdo mais contidas."]
+    }
+  ],
+  "reusable_principles": ["Criar hierarquia pela diferença de escala.", "Usar assimetria e sobreposição com propósito, mantendo legibilidade.", "Adaptar a composição à mensagem; não repetir a mesma abertura em todas as páginas."],
+  "uncertainties": ["Este é um exemplo criado para documentar o contrato; não foi extraído de uma imagem real nem validado por um modelo visual."]
+}
