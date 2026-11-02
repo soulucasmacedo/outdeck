@@ -27,6 +27,19 @@ jobs:
       - run: cargo test --locked --manifest-path design-renderer/Cargo.toml --no-default-features
       - run: cargo check --locked --target wasm32-unknown-unknown --manifest-path design-renderer/Cargo.toml
 
+  design-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --manifest-path design-core/Cargo.toml
+      - run: cd packages/deck-model && npm ci && npm run build
+      - run: cd packages/design-model && npm ci && npm run build
+      - run: cd api && npm ci --install-links && npm run build
+      - run: node --test api/tests/design-agent.cjs
+
   deck-model:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: packages/deck-model } }
@@ -73,7 +86,6 @@ jobs:
       - name: Native editor browser smoke without AI
         run: node scripts/design-smoke.mjs
         env:
-          DESIGN_SMOKE_SKIP_AGENT: '1'
           DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
       - run: npm run test:chat
       - run: npm run build

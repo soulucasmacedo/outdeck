@@ -1,0 +1,271 @@
+// All provider calls are mocked. Tool execution uses the real compiled Rust core.
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const {randomUUID}=require('node:crypto');
+const {runDesignAgentTurn,resolveAgentTarget}=require('../dist/services/design-agent.js');
+const {designCore}=require('../dist/services/design-core.js');
+const {designAgentModel}=require('../dist/services/design-agent-model.js');
+const {beginDesignAgentTurn}=require('../dist/services/design-agent-store.js');
+const db=require('../dist/db/index.js');
+const {createHash}=require('node:crypto');
+const principal={kind:'user',id:randomUUID(),email:'test@example.invalid',name:'Test',role:'member'};
+
+async function fixture(boards=1,withCard=false,withImage=false){
+  let document=(await designCore({action:'create',id:randomUUID(),title:'Design de teste'})).document;
+  const operations=Array.from({length:boards},(_,i)=>({op:'artboard.add',artboard:{id:`board-${i+1}`,name:`Página ${i+1}`,frame:{x:i*1500,y:0,w:1440,h:900},background:{type:'solid',color:[1,1,1,1]}}}));
+  if(withCard)operations.push({op:'node.add',node:{id:'manual-card',kind:'rect',artboard_id:'board-1',frame:{x:100,y:100,w:500,h:300},style:{fills:[{type:'solid',color:[.4,.3,.8,1]}]}}});
+  if(withImage)operations.push({op:'asset.put',asset:{id:'photo',kind:'image',uri:`/api/v1/media/assets/${randomUUID()}`,media_type:'image/jpeg'}},{op:'node.add',node:{id:'manual-image',kind:'image',artboard_id:'board-1',frame:{x:100,y:100,w:400,h:300},rotation:25,image:{asset_id:'photo',fit:'contain'},style:{corner_radii:{tl:40,tr:40,br:40,bl:40}}}});
+  if(operations.length)document=(await designCore({action:'apply',document,base_version:document.version,transaction_id:randomUUID(),actor:'user',operations})).document;
+  const task={id:randomUUID(),status:'running',context:{}};
+  let state={document,canUndo:withCard,canRedo:false};
+  const events=[],calls=[];
+  async function run(message,{selection_ids,artboard_id,model,core,media,signal,onEvent}={}){
+    const outcome=await runDesignAgentTurn({input:{message_id:randomUUID(),message,selection_ids,artboard_id},principal,state,task,signal,emit:(event,value)=>{events.push({event,value});onEvent?.(event,value);}},{
+      core:core??designCore,
+      media,
+      model:model??(async()=>{throw Error('Unexpected model call');}),checkpoint:async()=>{},
+      mutate:async(input,signal)=>{
+        calls.push(input);
+        assert.equal(input.actor,'agent');
+        const result=await designCore({action:'apply',document:state.document,base_version:input.base_version,transaction_id:input.operation_id,actor:input.actor,operations:input.operations,editable_node_ids:input.editable_node_ids},signal);
+        state={document:result.document,receipt:result.receipt,canUndo:true,canRedo:false};return state;
+      },
+    });
+    return outcome;
+  }
+  return{run,task,events,calls,get state(){return state;}};
+}
+
+test('creation from the UI blank board yields exactly eight real editable pages with incremental receipts',async()=>{
+  const f=await fixture();let modelCalls=0;
+  const outcome=await f.run('Crie um deck de 8 slides sobre o OutDeck só para testar',{model:async(_messages,kind)=>{modelCalls++;assert.equal(kind,'generation');return{reply:'Criei oito slides incríveis!',tools:[],done:true};}});
+  assert.equal(outcome.status,'completed');assert.equal(modelCalls,1);
+  assert.equal(f.state.document.artboards.length,8);
+  assert.equal(Object.keys(f.state.document.nodes).length,40);
+  assert.equal(f.state.document.artboards[0].id,'board-1','Reuse the blank board');
+  assert.equal(f.events.filter((e)=>e.event==='document').length,8);
+  assert.equal(outcome.receipts.length,8);
+  assert.ok(outcome.receipts.every((r)=>r.changed));
+  assert.match(outcome.reply,/confirmadas/);
+});
+
+test('the original natural-language creation request executes eight slides without an imperative verb',async()=>{
+  const f=await fixture();
+  const result=await f.run('Quero um deck de 8 slides apresentando nosso novo serviço para clientes',{model:async(_messages,kind)=>{assert.equal(kind,'generation');return{reply:'',tools:[],done:true};}});
+  assert.equal(result.status,'completed');assert.equal(f.state.document.artboards.length,8);assert.equal(result.receipts.filter((receipt)=>receipt.changed).length,8);
+  const existing=await fixture(1,true);
+  await existing.run('Quero alterar o deck que já existe',{artboard_id:'board-1',model:async(_messages,kind)=>{assert.equal(kind,'chat');return{reply:'',tools:[{name:'apply_operations',summary:'Editar deck existente',operations:[{op:'node.update',id:'manual-card',patch:{style:{opacity:.5}}}]}],done:true};}});
+  assert.equal(existing.state.document.artboards.length,1);
+});
+
+test('rounding an explicitly selected manually edited card executes real geometry without any LLM call',async()=>{
+  const f=await fixture(1,true);
+  assert.equal(f.state.document.nodes['manual-card'].user_edited,true);
+  const outcome=await f.run('Arredonde as bordas com raio 48',{selection_ids:['manual-card']});
+  assert.equal(outcome.status,'completed');assert.equal(f.calls.length,1);
+  assert.deepEqual(f.calls[0].editable_node_ids,['manual-card']);
+  assert.deepEqual(f.state.document.nodes['manual-card'].style.corner_radii,{tl:48,tr:48,br:48,bl:48});
+  assert.equal(outcome.receipts[0].changed,true);
+  const second=await f.run('Arredonde as bordas com raio 48',{selection_ids:['manual-card']});
+  assert.equal(second.receipts[0].changed,false);assert.match(second.reply,/não precisou mudar/);
+});
+
+test('a compound rounding and opacity request executes both properties without dropping the second intent',async()=>{
+  const f=await fixture(1,true);
+  const outcome=await f.run('Arredonde as bordas com raio 56 e diminua a opacidade para 30%',{artboard_id:'board-1'});
+  assert.equal(outcome.status,'completed');assert.equal(f.calls.length,1);
+  assert.equal(f.state.document.nodes['manual-card'].style.corner_radii.tl,56);
+  assert.ok(Math.abs(f.state.document.nodes['manual-card'].style.opacity-.3)<1e-6);
+  assert.match(outcome.reply,/56px/);assert.match(outcome.reply,/30%/);
+});
+
+test('an unrecognized second clause bypasses the regex shortcut and executes the complete model batch',async()=>{
+  const f=await fixture(1,true);let calls=0;
+  const outcome=await f.run('Arredonde o card e deixe azulado',{artboard_id:'board-1',model:async()=>{
+    calls++;return{reply:'Feito',tools:[{name:'apply_operations',summary:'Arredondar e colorir',operations:[{op:'node.update',id:'manual-card',patch:{style:{corner_radii:{tl:32,tr:32,br:32,bl:32},fills:[{type:'solid',color:[.1,.2,.9,1]}]}}}]}],done:true};
+  }});
+  assert.equal(outcome.status,'completed');assert.equal(calls,1);
+  assert.equal(f.state.document.nodes['manual-card'].style.corner_radii.tl,32);
+  assert.ok(Math.abs(f.state.document.nodes['manual-card'].style.fills[0].color[2]-.9)<1e-6);
+});
+
+test('manual content cannot be silently authorized by a model',async()=>{
+  const f=await fixture(1,true);
+  const outcome=await f.run('Altere a cor',{model:async()=>({reply:'Cor alterada.',tools:[{name:'apply_operations',summary:'Mudar cor',operations:[{op:'node.update',id:'manual-card',patch:{style:{fills:[{type:'solid',color:[1,0,0,1]}]}}}]}],done:true})});
+  assert.equal(outcome.status,'waiting');
+  assert.ok(Math.abs(f.state.document.nodes['manual-card'].style.fills[0].color[0]-.4)<1e-6);
+  assert.equal(f.events.filter((e)=>e.event==='document').length,0);
+  assert.doesNotMatch(outcome.reply,/Cor alterada/);
+});
+
+test('the active board and its explicit followups authorize edits to manual content within that board',async()=>{
+  const f=await fixture(2,true);
+  const first=await f.run('Arredonde as bordas com raio 40',{artboard_id:'board-1'});
+  assert.equal(first.status,'completed');assert.equal(f.state.document.nodes['manual-card'].style.corner_radii.tl,40);
+  const second=await f.run('Arredonde as bordas com raio 60');
+  assert.equal(second.status,'completed');assert.equal(f.state.document.nodes['manual-card'].style.corner_radii.tl,60);
+  assert.deepEqual(f.calls[1].editable_node_ids,['manual-card']);
+});
+
+test('chart target and permission survive stale UI selection and the multi-message conversation; synthetic data is visibly labelled',async()=>{
+  const f=await fixture(4,true),ui={artboard_id:'board-1',selection_ids:['manual-card']};
+  assert.equal((await f.run('Faltou colocar gráficos',ui)).status,'waiting');
+  assert.equal((await f.run('no 4º slide',ui)).status,'waiting');
+  assert.equal(f.task.context.pending_chart.artboard_id,'board-4');
+  const outcome=await f.run('invente valores apenas para exemplificar',ui);
+  assert.equal(outcome.status,'completed');assert.match(outcome.reply,/Dados fictícios/);
+  const dataset=Object.values(f.state.document.datasets)[0];
+  assert.equal(dataset.provenance.kind,'synthetic');
+  const chartNodes=Object.values(f.state.document.nodes).filter((node)=>node.id!=='manual-card');
+  assert.ok(chartNodes.every((n)=>n.artboard_id==='board-4'));
+  const provenance=chartNodes.find((n)=>n.metadata?.semantic_role==='data_provenance');
+  assert.ok(provenance?.text.runs[0].text.includes('Dados fictícios'));
+  assert.equal(f.task.context.synthetic_consent,undefined,'Consent is consumed, not global');
+  assert.equal((await f.run('coloque um gráfico no 1º slide')).status,'waiting');
+});
+
+test('a full-slide image resets rotation and rounded corners before claiming full bleed',async()=>{
+  const f=await fixture(1,false,true);
+  const result=await f.run('Preciso que a foto do 1 slide esteja no slide todo por trás esmaecida',{artboard_id:'board-1',selection_ids:['manual-image']});
+  assert.equal(result.status,'completed');const image=f.state.document.nodes['manual-image'];
+  assert.deepEqual(image.frame,{x:0,y:0,w:1440,h:900});assert.equal(image.rotation,0);assert.equal(image.image.fit,'cover');assert.equal(image.z_index,-10000);
+  assert.deepEqual(image.style.corner_radii,{tl:0,tr:0,br:0,bl:0});assert.ok(Math.abs(image.style.opacity-.3)<1e-6);
+});
+
+test('a model promise without any tool never becomes a saved alteration',async()=>{
+  const f=await fixture(1,true);let requests=0;
+  const outcome=await f.run('Mude os elementos para algo moderno',{model:async()=>{requests++;return{reply:'Tudo foi alterado e salvo!',tools:[],done:true};}});
+  assert.equal(requests,2,'One bounded repair rather than an endless loop');
+  assert.equal(outcome.status,'waiting');assert.equal(f.calls.length,0);
+  assert.match(outcome.reply,/Nenhuma alteração foi aplicada/);
+  assert.doesNotMatch(f.events.filter((e)=>e.event==='message').map((e)=>e.value.text).join(' '),/Tudo foi alterado/);
+});
+
+test('natural style requests and conversational replies cannot display an unverified completion claim',async()=>{
+  const f=await fixture(1,true);
+  const result=await f.run('Quero algo mais moderno e feliz',{model:async()=>({reply:'Atualizei tudo e salvei o deck!',tools:[],done:true})});
+  assert.match(result.reply,/Nenhuma alteração foi aplicada/);assert.equal(f.calls.length,0);assert.doesNotMatch(result.reply,/Atualizei/);
+  const conversation=await f.run('O que você recomenda?',{model:async()=>({reply:'Use mais espaço em branco para destacar o título.',tools:[],done:true})});
+  assert.match(conversation.reply,/O documento não foi alterado/);assert.match(conversation.reply,/espaço em branco/);
+  const lie=await f.run('Ficou melhor?',{model:async()=>({reply:'Atualizei os slides e salvei tudo.',tools:[],done:true})});
+  assert.match(lie.reply,/O documento não foi alterado/);assert.doesNotMatch(lie.reply,/Atualizei/);
+});
+
+test('an explicit target protects the other pages even when the model returns a valid out-of-scope operation',async()=>{
+  const f=await fixture(2,true);
+  const outcome=await f.run('Altere a cor no 2º slide',{model:async()=>({reply:'Feito!',tools:[{name:'apply_operations',summary:'Mudar cor',operations:[{op:'node.update',id:'manual-card',patch:{style:{opacity:.5}}}]}],done:true})});
+  assert.equal(outcome.status,'waiting');assert.equal(f.calls.length,0);
+  assert.equal(f.state.document.nodes['manual-card'].style.opacity,1);
+  assert.ok(f.events.some((e)=>e.event==='activity'&&e.value.code==='DESIGN_TOOL_SCOPE'));
+});
+
+test('provider failure preserves already committed pages and reports partial execution truthfully',async()=>{
+  const f=await fixture();
+  const outcome=await f.run('Crie 3 slides para testar',{model:async()=>{throw Error('quota');}});
+  assert.equal(outcome.status,'failed');assert.equal(outcome.receipts.filter((r)=>r.changed).length,3);
+  assert.equal(f.state.document.artboards.length,3);
+  assert.ok(f.task.context.brief.includes('Crie 3 slides'));
+  assert.deepEqual(f.events.findLast((e)=>e.event==='error').value.committed_versions,outcome.receipts.map((r)=>r.version));
+});
+
+test('ordinal target outside existing pages produces an explicit error instead of editing a different slide',async()=>{
+  const f=await fixture(2);
+  assert.throws(()=>resolveAgentTarget(f.state.document,{message:'no 4º slide',message_id:randomUUID()},{}),/não tem a prancheta 4/);
+});
+
+test('generation credentials stay separate and quota failures make one request',async()=>{
+  const keys=['WORKERS_AI_ACCOUNT_ID','WORKERS_AI_API_TOKEN','WORKERS_AI_GENERATION_ACCOUNT_ID','WORKERS_AI_GENERATION_API_TOKEN','TOKEN_WORKERAI'];
+  const saved=Object.fromEntries(keys.map((key)=>[key,process.env[key]])),fetch=global.fetch;
+  try{
+    process.env.WORKERS_AI_ACCOUNT_ID='chat-account';process.env.WORKERS_AI_API_TOKEN='chat-token';
+    delete process.env.WORKERS_AI_GENERATION_ACCOUNT_ID;delete process.env.WORKERS_AI_GENERATION_API_TOKEN;
+    let requests=0;
+    global.fetch=async()=>{requests++;throw Error('Must not fetch with missing generation credentials');};
+    await assert.rejects(()=>designAgentModel([{role:'user',content:'test'}],'generation'),(error)=>error.code==='DESIGN_AI_NOT_CONFIGURED');
+    assert.equal(requests,0);
+    process.env.WORKERS_AI_GENERATION_ACCOUNT_ID='generation-account';process.env.WORKERS_AI_GENERATION_API_TOKEN='generation-token';
+    global.fetch=async(url,options)=>{
+      requests++;assert.match(String(url),/generation-account/);assert.equal(options.headers.Authorization,'Bearer generation-token');
+      return new Response(JSON.stringify({error:{message:'quota'}}),{status:429,headers:{'content-type':'application/json'}});
+    };
+    await assert.rejects(()=>designAgentModel([{role:'user',content:'test'}],'generation'),(error)=>error.code==='DESIGN_AI_QUOTA');
+    assert.equal(requests,1);
+  }finally{
+    global.fetch=fetch;for(const key of keys)if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];
+  }
+});
+
+test('task store rejects viewers and concurrent writers before adding a turn',async()=>{
+  const saved=db.getClient,sql=[];
+  let concurrent=false;
+  db.getClient=async()=>({release(){},async query(text){sql.push(text);
+    if(text.includes('SELECT d.*'))return{rowCount:1,rows:[{project_owner:principal.id}]};
+    if(text.includes('SELECT m.*,t.context'))return{rowCount:0,rows:[]};
+    if(text.startsWith('SELECT id FROM design_agent_messages'))return{rowCount:concurrent?1:0,rows:concurrent?[{id:randomUUID()}]:[]};
+    return{rowCount:0,rows:[]};}});
+  try{
+    await assert.rejects(()=>beginDesignAgentTurn(randomUUID(),{...principal,role:'viewer'},{message_id:randomUUID(),message:'Altere'}),(error)=>error.code==='DESIGN_FORBIDDEN');
+    assert.ok(sql.includes('ROLLBACK'));assert.ok(!sql.some((s)=>s.startsWith('INSERT')));
+    sql.length=0;concurrent=true;
+    await assert.rejects(()=>beginDesignAgentTurn(randomUUID(),principal,{message_id:randomUUID(),message:'Altere'}),(error)=>error.code==='DESIGN_AGENT_RUNNING');
+    assert.ok(!sql.some((s)=>s.startsWith('INSERT')));
+  }finally{db.getClient=saved;}
+});
+
+test('replaying a message returns its stored result without replaying tools; changing its body is rejected',async()=>{
+  const saved=db.getClient,designId=randomUUID(),taskId=randomUUID(),input={message_id:randomUUID(),message:'Crie 8 slides'};
+  const requestHash=createHash('sha256').update(JSON.stringify({designId,actorId:principal.id,...input})).digest('hex');
+  const sql=[];
+  db.getClient=async()=>({release(){},async query(text){sql.push(text);
+    if(text.includes('SELECT d.*'))return{rowCount:1,rows:[{project_owner:principal.id}]};
+    if(text.includes('SELECT m.*,t.context'))return{rowCount:1,rows:[{design_id:designId,actor_id:principal.id,request_hash:requestHash,task_id:taskId,context:{brief:'Crie 8 slides'},task_status:'completed',status:'completed',reply:'Etapas confirmadas.',receipts:[{version:8}],updated_at:new Date()}]};
+    return{rowCount:0,rows:[]};}});
+  try{
+    const replay=await beginDesignAgentTurn(designId,principal,input);
+    assert.equal(replay.replay.reply,'Etapas confirmadas.');assert.equal(replay.task.id,taskId);
+    assert.ok(!sql.some((s)=>s.startsWith('INSERT')));
+    await assert.rejects(()=>beginDesignAgentTurn(designId,principal,{...input,message:'Crie 9 slides'}),(error)=>error.code==='DESIGN_MESSAGE_CONFLICT');
+  }finally{db.getClient=saved;}
+});
+
+test('continuing a partial creation uses the generation account and never duplicates pages',async()=>{
+  const f=await fixture();
+  assert.equal((await f.run('Crie 2 slides',{model:async()=>{throw Error('temporary');}})).status,'failed');
+  assert.equal(f.task.context.generation_pending,true);
+  const boardIds=f.state.document.artboards.map((b)=>b.id);
+  const outcome=await f.run('continue',{model:async(_messages,kind)=>{
+    assert.equal(kind,'generation');
+    return{reply:'Concluído',tools:[{name:'apply_operations',summary:'Refinar capa',operations:[{op:'node.update',id:`${boardIds[0]}:heading`,patch:{text:{runs:[{text:'OutDeck, ideias em movimento.',font_id:'font:manrope',font_size:80}]}}}]}],done:true};
+  }});
+  assert.equal(outcome.status,'completed');assert.equal(f.state.document.artboards.length,2);assert.deepEqual(f.state.document.artboards.map((b)=>b.id),boardIds);
+  assert.equal(f.task.context.generation_pending,false);
+});
+
+test('cancelling after page two retains the eight-page plan; continue derives progress from document stamps',async()=>{
+  const f=await fixture(),controller=new AbortController();let committed=0;
+  const interrupted=await f.run('Crie um deck de 8 slides para testar',{signal:controller.signal,onEvent:(event)=>{if(event==='document'&&++committed===2)controller.abort();}});
+  assert.equal(interrupted.status,'interrupted');assert.equal(f.state.document.artboards.length,2);
+  assert.equal(f.task.context.generation_pending,true);assert.equal(f.task.context.generation_plan.count,8);
+  const firstIds=f.state.document.artboards.map((board)=>board.id),requestId=f.task.context.generation_plan.request_id;
+  delete f.task.context.generation_artboard_ids; // Simulate a crash between the receipt and context checkpoint.
+  const resumed=await f.run('continue',{model:async(_messages,kind)=>{assert.equal(kind,'generation');return{reply:'Concluído',tools:[],done:true};}});
+  assert.equal(resumed.status,'completed');assert.equal(f.state.document.artboards.length,8);
+  assert.deepEqual(f.state.document.artboards.slice(0,2).map((board)=>board.id),firstIds);
+  const stamped=f.state.document.artboards.filter((board)=>board.metadata.generation_request_id===requestId);
+  assert.equal(stamped.length,8);assert.equal(new Set(stamped.map((board)=>board.metadata.generation_index)).size,8);
+  assert.ok(stamped.every((board)=>board.metadata.generation_task_id===f.task.id));
+  assert.equal(resumed.receipts.filter((receipt)=>receipt.changed).length,6);
+});
+
+test('Pexels placement accepts the real media contract without mime_type and retains attribution',async()=>{
+  const f=await fixture(1,true);let step=0;
+  const assetId=randomUUID();
+  const outcome=await f.run('Adicione uma foto na primeira página',{
+    model:async()=>step++===0?{reply:'',tools:[{name:'search_images',query:'happy creative team',orientation:'landscape'}],done:false}:{reply:'Foto inserida.',tools:[{name:'place_pexels_image',photo_id:42,artboard_id:'board-1',frame:{x:0,y:0,w:1440,h:900},opacity:1,behind:true}],done:true},
+    media:async(method,url)=>method==='GET'?{photos:[{id:42,photographer:'Fotógrafo'}]}:{asset_id:assetId,storage_key:`assets/${assetId}.webp`,source:'pexels',alt_text:'Equipe criativa',photographer:'Fotógrafo',photographer_url:'https://www.pexels.com/@example',source_url:'https://www.pexels.com/photo/example-42/'},
+  });
+  assert.equal(outcome.status,'completed');
+  const asset=f.state.document.assets[assetId];assert.equal(asset.media_type,'image/webp');assert.equal(asset.metadata.photographer,'Fotógrafo');
+  assert.equal(asset.metadata.photographer_url,'https://www.pexels.com/@example');assert.equal(asset.metadata.source_url,'https://www.pexels.com/photo/example-42/');
+  assert.ok(Object.values(f.state.document.nodes).some((node)=>node.kind==='image'&&node.image.asset_id===assetId));
+});

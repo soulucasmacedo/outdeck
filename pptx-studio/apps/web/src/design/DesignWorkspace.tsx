@@ -28,6 +28,7 @@ import { api, uploadAsset } from "../api";
 import type { AssetReference, PexelsPhoto } from "../types";
 import DesignCanvas from "./DesignCanvas";
 import Inspector from "./Inspector";
+import AgentPanel from "./AgentPanel";
 import { rgb, uid } from "./types";
 import type { DesignDispatch, DesignState } from "./types";
 import "./design.css";
@@ -919,6 +920,24 @@ export default function DesignWorkspace({ id }: { id?: string }) {
               }}
             />
           </div>
+          <AgentPanel
+            designId={doc.id}
+            selected={selected}
+            activeArtboard={board?.id}
+            adopt={(next) => {
+              const oldBoards = new Set(
+                current.current?.document.artboards.map((a) => a.id),
+              );
+              const added = next.document.artboards.filter(
+                (a) => !oldBoards.has(a.id),
+              );
+              adopt(next);
+              if (added.length) {
+                setActive(added[added.length - 1].id);
+                select([]);
+              }
+            }}
+          />
         </>
       ) : (
         <div className="design-loading">
