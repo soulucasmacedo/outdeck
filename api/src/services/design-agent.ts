@@ -24,6 +24,7 @@ import type {ChatVisualReference} from './design-briefing-model.js';
 import {scenePlanSchema,compileScene,type ScenePlan} from './design-scene.js';
 import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './design-formats.js';
 import {isDesignExtension,executeDesignExtension} from './design-tool-extensions.js';
+import {historyDesignIntent} from './design-styles.js';
 
 export interface AgentInput {
   message_id: string;
@@ -313,11 +314,12 @@ export async function runDesignAgentTurn(
   const receipts: ApplyReceipt[] = [];
   const message = normalize(input.message);
   const continueWithoutVisual=/^(?:(?:continue|continuar|prossiga)\s+sem\s+(?:(?:essa|esta|a)\s+)?imagem|ignore\s+(?:a\s+)?(?:ultima\s+)?imagem)[.!\s]*$/.test(message);
+  const historyIntent=historyDesignIntent(input.message);
   const discussionOnly=/^(?:como|por que|o que|qual|quais|e se)\b/.test(message)&&!/\b(?:crie|gere|monte|faca|pode criar|pode alterar)\b/.test(message);
   const pendingProposal=task.context.proposal?.status==='proposed';
   const hasVisual=Boolean(input.attachment_ids?.length);
   const proposalDecision=hasVisual&&pendingProposal?'revise':input.proposal_action?.action??(pendingProposal?proposalReply(input.message):undefined);
-  const reviseProposal=Boolean(pendingProposal&&(hasVisual||(proposalDecision!=='approve'&&proposalDecision!=='discard'&&!discussionOnly&&!/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message))));
+  const reviseProposal=Boolean(!historyIntent&&pendingProposal&&(hasVisual||(proposalDecision!=='approve'&&proposalDecision!=='discard'&&!discussionOnly&&!/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message))));
   const revisedPageCount=reviseProposal&&/\b\d{1,2}\s*(?:slides?|paginas?|pranchetas?)\b/.test(message);
   const naturalCreationRequest =
     /\b(?:quero|preciso(?:\s+de)?|gostaria(?:\s+de)?)\s+(?:(?:criar|gerar|montar|fazer)\s+)?(?:(?:uma?|nov[oa]|outr[oa])\s+)?(?:deck|apresentacao|post|arte|carrossel|slides?)\b/.test(
@@ -506,6 +508,14 @@ export async function runDesignAgentTurn(
     if(code==='DESIGN_TOOL_ARGUMENTS')return 'Não consegui aplicar o ajuste porque a proposta veio incompleta. Seu pedido ficou salvo para eu reformular, sem substituir seu design por conteúdo genérico.';
     return 'Não consegui aplicar esse ajuste. O pedido ficou salvo; preciso reformular a ação, sem mudar o seu design.';
   };
+  const performHistory=async(action:'undo'|'redo')=>{
+    if(historyDesignIntent(input.message)!==action)throw new DesignError(422,'DESIGN_HISTORY_CONSENT','Peça explicitamente para desfazer ou refazer uma alteração.');
+    if(!deps.media)throw new DesignError(503,'DESIGN_HISTORY_UNAVAILABLE','Histórico indisponível neste ambiente.');
+    const result=await deps.media('POST',`/api/v1/designs/${state.document.id}/${action}`,{operation_id:commandId(input.message_id,sequence++),base_version:state.document.version});
+    if(!result.receipt)throw new DesignError(502,'DESIGN_RECEIPT_MISSING','O histórico não confirmou a operação.');state=result;receipts.push(result.receipt);if(result.receipt.changed)emit('document',result);
+    if(task.context.proposal?.status==='proposed')task.context.proposal.status='discarded';task.context.generation_pending=false;delete task.context.generation_plan;await setTask();
+    return {changed:result.receipt.changed,version:result.document.version,message:action==='undo'?'Última alteração desfeita.':'Alteração refeita.'};
+  };
   const readVisualReferences=async()=>{
     for(const imageId of input.attachment_ids??[]){
       task.context.pending_visual_reference=imageId;await setTask();
@@ -541,6 +551,7 @@ export async function runDesignAgentTurn(
   };
   try {
     cancelled(signal);
+    if(historyIntent){const result=await performHistory(historyIntent);return finish(result.message);}
     if(continueWithoutVisual)delete task.context.pending_visual_reference;
     if(task.context.pending_visual_reference&&!hasVisual&&generation)return finish('A última imagem ainda não foi interpretada. Reenvie a referência em uma nova mensagem para tentar a leitura ou diga “continuar sem essa imagem”. Não iniciei a geração.','waiting');
     const proposal=task.context.proposal;
@@ -1089,7 +1100,7 @@ export async function runDesignAgentTurn(
         cancelled(signal);
         try {
           if(isDesignExtension(proposal.name)){
-            const result=await executeDesignExtension(proposal,{document:()=>state.document,principal:turn.principal,message:input.message,messageId:input.message_id,taskId:task.id,signal,target,selection:scopedSelection,allowedBoards,media:deps.media,canImportPhoto:id=>searched.has(id),providedData:task.context.provided_dataset,syntheticConsent:task.context.synthetic_consent,apply:async(operations,summary)=>{
+            const result=await executeDesignExtension(proposal,{document:()=>state.document,principal:turn.principal,message:input.message,messageId:input.message_id,taskId:task.id,signal,target,selection:scopedSelection,allowedBoards,media:deps.media,canImportPhoto:id=>searched.has(id),providedData:task.context.provided_dataset,syntheticConsent:task.context.synthetic_consent,history:performHistory,apply:async(operations,summary)=>{
               const resources=operations.filter(op=>['asset.put','font.put','dataset.put'].includes(op.op));
               const changes=validateToolOperations(operations.filter(op=>!resources.includes(op)) as any[]);
               return commit([...resources,...changes],summary);
