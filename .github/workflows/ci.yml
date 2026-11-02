@@ -18,6 +18,15 @@ jobs:
       - run: cargo build --locked --release --target wasm32-unknown-unknown --manifest-path design-core/Cargo.toml
       - run: cd packages/design-model && npm ci && npm test
 
+  design-renderer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - run: cargo test --locked --manifest-path design-renderer/Cargo.toml --no-default-features
+      - run: cargo check --locked --target wasm32-unknown-unknown --manifest-path design-renderer/Cargo.toml
+
   deck-model:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: packages/deck-model } }
@@ -40,6 +49,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: cd packages/deck-model && npm ci && npm run build
+      - run: cd packages/design-model && npm ci && npm run build
       - run: cd api && npm ci --install-links && npx tsc --noEmit
       - run: cd api && npm run test:streaming
       - run: docker build --build-arg SOURCE_REVISION=${{ github.sha }} -f api/Dockerfile -t outdeck-api:ci .
@@ -55,6 +65,8 @@ jobs:
         with: { targets: wasm32-unknown-unknown }
       - run: npm ci
       - run: node ../../../engine/build.mjs
+      - run: cargo install wasm-bindgen-cli --version 0.2.116 --locked
+      - run: node ../../../design-renderer/build.mjs
       - run: npm run test:chat
       - run: npm run build
       - run: test -s dist/engine/outdeck_engine.wasm && test $(find dist/fonts -name '*.ttf' | wc -l) -eq 10
@@ -106,6 +118,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: cd packages/deck-model && npm ci && npm run build
+      - run: cd packages/design-model && npm ci && npm run build
       - run: cd api && npm ci --install-links
       - run: docker exec ${{ job.services.postgres.id }} psql -U postgres -d outdeck_reliability_test_ci -c 'CREATE ROLE pptx_studio;'
       - name: Apply clean database schema and migrations
