@@ -305,6 +305,7 @@ export async function runDesignAgentTurn(
   const pendingProposal=task.context.proposal?.status==='proposed';
   const proposalDecision=input.proposal_action?.action??(pendingProposal?proposalReply(input.message):undefined);
   const reviseProposal=Boolean(pendingProposal&&proposalDecision!=='approve'&&proposalDecision!=='discard'&&!discussionOnly&&!/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message));
+  const revisedPageCount=reviseProposal&&/\b\d{1,2}\s*(?:slides?|paginas?|pranchetas?)\b/.test(message);
   const naturalCreationRequest =
     /\b(?:quero|preciso(?:\s+de)?|gostaria(?:\s+de)?)\s+(?:(?:criar|gerar|montar|fazer)\s+)?(?:(?:uma?|nov[oa]|outr[oa])\s+)?(?:deck|apresentacao|post|arte|carrossel|slides?)\b/.test(
       message,
@@ -334,8 +335,8 @@ export async function runDesignAgentTurn(
         ),
     ));
   const creation =
-    !pendingProposal && !input.proposal_action && createIntent &&
-    (Object.keys(state.document.nodes).length === 0 ||
+    (revisedPageCount||(!pendingProposal && !input.proposal_action && createIntent)) &&
+    (revisedPageCount||Object.keys(state.document.nodes).length === 0 ||
       (naturalCreationRequest && naturalCreationScope) ||
       /(?:novo|nova|mais|outr[oa])\s+(?:deck|slide|pagina|prancheta|post|arte)|(?:adicione|crie|gere)\s+(?:\d+|uma?|outr[oa])?\s*(?:slides?|paginas?|pranchetas?|post|arte|deck)/.test(
         message,

@@ -184,6 +184,14 @@ test('a manual document change makes a pending approval stale rather than overwr
  assert.equal(result.error_code,'DESIGN_PROPOSAL_STALE');assert.equal(f.state.document.version,version);assert.ok(f.state.document.nodes['new-manual-card']);assert.equal(f.calls.length,0);
 });
 
+test('changing the page count revises the pending plan and a short crie executes that revision',async(t)=>{
+ const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+ const f=await fixture();await f.run('Crie um deck de 2 slides',{model:async()=>composition(2)});
+ const revised=await f.run('Prefiro 3 slides',{model:async(messages)=>{const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(c.creation_request.count,3);return composition(3);}});
+ assert.equal(revised.status,'waiting');assert.equal(f.calls.length,0);assert.equal(f.task.context.proposal.slides.length,3);
+ const result=await f.run('crie');assert.equal(result.status,'completed');assert.equal(f.state.document.artboards.length,3);
+});
+
 test('discarding or asking to revise a proposal consumes no additional AI and preserves the document',async(t)=>{
  const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
  const f=await fixture();await f.run('Crie uma apresentação',{model:async()=>composition(6)});const p=f.task.context.proposal;
