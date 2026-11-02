@@ -13,7 +13,9 @@ test('provider transport uses native functions and accepts conversational text w
  let next,calls=0;
  global.fetch=async(url,options)=>{
    calls++;const request=JSON.parse(options.body);
-   assert.equal(request.tool_choice,'auto');assert.equal(request.tools.length,6);assert.equal(request.response_format,undefined);
+   assert.equal(request.tool_choice,'auto');assert.equal(request.tools.length,8);assert.equal(request.response_format,undefined);
+   assert.ok(request.tools.some(tool=>tool.function.name==='edit_text'));
+   assert.ok(request.tools.some(tool=>tool.function.name==='compose_deck'));
    assert.ok(request.tools.some(tool=>tool.function.name==='apply_operations'));
    return new Response(JSON.stringify(next),{headers:{'content-type':'application/json'}});
  };

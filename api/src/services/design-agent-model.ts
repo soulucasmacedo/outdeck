@@ -42,8 +42,9 @@ export async function designAgentModel(
       body: JSON.stringify({
         model,
         messages,
-        temperature: 0.25,
-        max_tokens: 10000,
+        temperature: kind === 'generation' ? 0.55 : 0.25,
+        max_tokens: kind === 'generation' ? 8000 : 4000,
+        ...(model.includes('gpt-oss') ? {reasoning_effort:process.env.WORKERS_AI_REASONING_EFFORT || 'low'} : {}),
         stream: false,
         tools: designFunctions,
         tool_choice: "auto",
@@ -97,6 +98,7 @@ export async function designAgentModel(
         await writeFile(
           resolve(directory, `${Date.now()}-${kind}-${randomUUID()}.json`),
           JSON.stringify({
+            model,
             kind,
             content,
             tool_calls: calls,
@@ -161,6 +163,7 @@ export async function designAgentModel(
     return {
       reply,
       tools,
+      call_ids: calls.map((call:any,index:number)=>typeof call.id==='string'?call.id:`call_${index}`),
       done: !tools.some((tool) =>
         ["inspect_scene", "search_images"].includes(tool.name),
       ),

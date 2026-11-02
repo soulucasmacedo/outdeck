@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Sparkles, Square } from "lucide-react";
 import { api, apiBase, getApiToken } from "../api";
 import { ChatEventParser } from "../studio/chat-stream";
 import type { DesignState } from "./types";
@@ -26,14 +26,15 @@ export default function AgentPanel({
   selected,
   activeArtboard,
   adopt,
+  onComplete,
 }: {
   designId: string;
   selected: string[];
   activeArtboard?: string;
   adopt: (state: DesignState) => void;
+  onComplete?: () => void;
 }) {
-  const [open, setOpen] = useState(true),
-    [messages, setMessages] = useState<Message[]>([]),
+  const [messages, setMessages] = useState<Message[]>([]),
     [draft, setDraft] = useState(""),
     [busy, setBusy] = useState(false),
     [task, setTask] = useState<Task | null>(null),
@@ -172,6 +173,7 @@ export default function AgentPanel({
         throw new Error(
           "A conexão terminou antes da confirmação. O documento será recarregado para conferir as etapas salvas.",
         );
+      onComplete?.();
     } catch (e) {
       setError(
         controller.signal.aborted
@@ -190,22 +192,13 @@ export default function AgentPanel({
       setBusy(false);
     }
   }
-  if (!open)
-    return (
-      <button className="design-agent-launch" onClick={() => setOpen(true)}>
-        <Sparkles size={17} />
-        Agente
-      </button>
-    );
   const receipts = activity.filter((a) => a.receipt?.changed);
   return (
     <aside className="design-agent-panel" aria-label="Agente de design">
       <header>
         <Sparkles size={18} />
-        <strong>Uma ideia. Vamos dar forma?</strong>
-        <button aria-label="Minimizar agente" onClick={() => setOpen(false)}>
-          <X size={16} />
-        </button>
+        <strong>Vamos criar juntos.</strong>
+        <span className="design-agent-live">{busy ? 'Criando' : 'OutDeck'}</span>
       </header>
       <div className="design-agent-messages">
         {!messages.length && (
@@ -217,19 +210,20 @@ export default function AgentPanel({
               criar hoje?
             </h2>
             <p>
-              Crie uma apresentação, transforme uma imagem ou refine o objeto
-              selecionado.
+              Conte sua ideia. Eu organizo o conteúdo, componho as páginas e
+              ajusto o design com você.
             </p>
             <button
               disabled={busy}
               onClick={() =>
                 void send(
-                  "Crie um deck de teste com 8 slides sobre o OutDeck, moderno e alegre.",
+                  "Crie uma apresentação moderna para apresentar o OutDeck a novos clientes.",
                 )
               }
             >
-              Criar um deck de teste ↗
+              Apresentar o OutDeck ↗
             </button>
+            <button disabled={busy} onClick={()=>setDraft('Quero criar um post para Instagram sobre ')}>Criar um post ↗</button>
           </div>
         )}
         {messages.map((m) => (
@@ -241,11 +235,12 @@ export default function AgentPanel({
             <p>{m.text}</p>
           </div>
         ))}
-        {activity.length > 0 && (
-          <details className="design-agent-activity" open={busy}>
+        {busy && <div className="design-agent-working" role="status"><span />{[...activity].reverse().find(a=>a.phase!=='rejected')?.label || 'Entendendo sua ideia…'}</div>}
+        {activity.length > 0 && !busy && (
+          <details className="design-agent-activity">
             <summary>
               <ChevronDown size={13} />
-              {receipts.length} etapa(s) salva(s){busy ? " · trabalhando…" : ""}
+              {receipts.length ? 'Ver o que mudou' : 'Detalhes desta tentativa'}
             </summary>
             {activity.map((a, i) => (
               <div key={i} className={a.phase}>
@@ -271,17 +266,16 @@ export default function AgentPanel({
       >
         <span>
           {selected.length
-            ? `${selected.length} objeto(s) selecionado(s)`
+            ? `${selected.length} elemento${selected.length>1?'s':''} como contexto`
             : activeArtboard
-              ? "Prancheta ativa como contexto"
+              ? "Conversando sobre a página atual"
               : "Documento completo"}
         </span>
         <textarea
           aria-label="Mensagem para o agente"
-          placeholder="Descreva sua próxima ideia…"
+          placeholder="Peça uma mudança ou conte uma ideia…"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          disabled={busy}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -292,8 +286,8 @@ export default function AgentPanel({
         <footer>
           <small>
             {task?.status === "waiting"
-              ? "Aguardando sua continuação"
-              : "Ferramentas com confirmação de salvamento"}
+              ? "Seu pedido ficou salvo"
+              : "Enter envia · Shift + Enter quebra a linha"}
           </small>
           {busy ? (
             <button

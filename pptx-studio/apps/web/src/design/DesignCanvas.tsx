@@ -64,12 +64,14 @@ export default function DesignCanvas({
   document,
   selected,
   activeArtboard,
+  overview = false,
   onSelect,
   dispatch,
 }: {
   document: DesignDocument;
   selected: string[];
   activeArtboard?: string;
+  overview?: boolean;
   onSelect: (ids: string[]) => void;
   dispatch: DesignDispatch;
 }) {
@@ -77,6 +79,7 @@ export default function DesignCanvas({
     host = useRef<HTMLDivElement>(null),
     renderer = useRef<Renderer | null>(null);
   const resourceCache = useRef(new Map<string, string>());
+  const activeView=useRef(activeArtboard);activeView.current=overview?undefined:activeArtboard;
   const latest = useRef(document),
     authoritative = useRef(document),
     camera = useRef<Camera>({ x: -80, y: -80, scale: 0.5 });
@@ -134,8 +137,8 @@ export default function DesignCanvas({
     ];
   }
   const fit = () => {
-    const boards = activeArtboard
-      ? latest.current.artboards.filter((b) => b.id === activeArtboard)
+    const boards = activeView.current
+      ? latest.current.artboards.filter((b) => b.id === activeView.current)
       : latest.current.artboards;
     if (!boards.length || !host.current) return;
     const left = Math.min(...boards.map((a) => a.frame.x)),
@@ -165,7 +168,8 @@ export default function DesignCanvas({
     let disposed = false,
       drawing = false,
       pending = false,
-      lastDocument: DesignDocument | null = null;
+      lastDocument: DesignDocument | null = null,
+      lastBoard: string|undefined;
     const controller = new AbortController();
     const observer = new ResizeObserver(([entry]) => {
       setSize({
@@ -184,9 +188,10 @@ export default function DesignCanvas({
           while (pending && !disposed && renderer.current && host.current) {
             pending = false;
             const doc = latest.current;
-            if (lastDocument !== doc) {
+            if (lastDocument !== doc || lastBoard!==activeView.current) {
+              const view=activeView.current?{...doc,artboards:doc.artboards.filter(b=>b.id===activeView.current),nodes:Object.fromEntries(Object.entries(doc.nodes).filter(([,n])=>n.artboard_id===activeView.current))}:doc;
               await renderer.current.setDocument(
-                doc,
+                view,
                 await resourceMap(
                   doc,
                   controller.signal,
@@ -194,6 +199,7 @@ export default function DesignCanvas({
                 ),
               );
               lastDocument = doc;
+              lastBoard=activeView.current;
             }
             const bounds = host.current.getBoundingClientRect();
             await renderer.current.render({
@@ -252,7 +258,7 @@ export default function DesignCanvas({
   }, [document, size]);
   useEffect(() => {
     if (ready) fit();
-  }, [activeArtboard, ready]);
+  }, [activeArtboard, overview, ready, size.width, size.height]);
   const world = (event: { clientX: number; clientY: number }) => {
     const bounds = host.current!.getBoundingClientRect(),
       c = camera.current;
@@ -459,9 +465,10 @@ export default function DesignCanvas({
           {error}
         </div>
       )}
-      {!document.artboards.length && (
+      {!Object.values(document.nodes).some(n=>overview||!activeArtboard||n.artboard_id===activeArtboard) && (
         <div className="design-canvas-empty">
-          Adicione uma prancheta para começar.
+          <strong>Sua ideia começa aqui.</strong>
+          <span>Conte ao agente o que você quer criar.</span>
         </div>
       )}
     </div>

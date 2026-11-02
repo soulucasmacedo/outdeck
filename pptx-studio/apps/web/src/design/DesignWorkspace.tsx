@@ -30,6 +30,7 @@ import DesignCanvas from "./DesignCanvas";
 import Inspector from "./Inspector";
 import AgentPanel from "./AgentPanel";
 import ExportPanel from "./ExportPanel";
+import ArtboardStrip from './ArtboardStrip';
 import { rgb, uid } from "./types";
 import type { DesignDispatch, DesignState } from "./types";
 import "./design.css";
@@ -56,10 +57,13 @@ export default function DesignWorkspace({ id }: { id?: string }) {
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
     pending = useRef(false);
-  const [tab, setTab] = useState<"layers" | "images">("layers"),
+  const [tab, setTab] = useState<"chat" | "layers" | "images">("chat"),
     [query, setQuery] = useState(""),
     [photos, setPhotos] = useState<PexelsPhoto[]>([]);
   const input = useRef<HTMLInputElement>(null);
+  const [overview,setOverview]=useState(false),[showInspector,setShowInspector]=useState(()=>window.innerWidth>1100);
+  const firstCreated=useRef<string|null>(null);
+  useEffect(()=>{const media=window.matchMedia('(max-width:760px)');const change=()=>{if(media.matches)setShowInspector(false);};media.addEventListener('change',change);return()=>media.removeEventListener('change',change);},[]);
   const adopt = useCallback((next: DesignState) => {
     if (
       current.current &&
@@ -599,7 +603,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
         {doc ? (
           <input
             aria-label="Título do design"
-            key={doc.id}
+            key={`${doc.id}:${doc.title}`}
             defaultValue={doc.title}
             onBlur={(e) => {
               if (e.target.value !== doc.title)
@@ -793,6 +797,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
               <Trash2 size={18} />
             </button>
             <span className="design-toolbar-spacer" />
+            <button aria-label="Mostrar propriedades" aria-pressed={showInspector} onClick={()=>setShowInspector(v=>!v)}>Propriedades</button>
             <select
               aria-label="Adicionar prancheta"
               value=""
@@ -808,9 +813,10 @@ export default function DesignWorkspace({ id }: { id?: string }) {
               ))}
             </select>
           </div>
-          <div className="design-editor-grid">
-            <aside className="design-layer-panel">
+          <div className={`design-editor-grid${showInspector?'':' inspector-collapsed'}`}>
+            <div className="design-sidebar">
               <div className="design-tabs">
+                <button className={tab==='chat'?'active':''} onClick={()=>setTab('chat')}>Agente</button>
                 <button
                   className={tab === "layers" ? "active" : ""}
                   onClick={() => setTab("layers")}
@@ -824,6 +830,21 @@ export default function DesignWorkspace({ id }: { id?: string }) {
                   Imagens
                 </button>
               </div>
+              <div className="design-chat-dock" hidden={tab!=='chat'}>
+                <AgentPanel designId={doc.id} selected={selected} activeArtboard={board?.id}
+                  onComplete={()=>{if(firstCreated.current){setActive(firstCreated.current);select([]);firstCreated.current=null;}}}
+                  adopt={(next)=>{
+                    const previous=current.current?.document;
+                    const oldBoards=new Set(previous?.artboards.map(a=>a.id));
+                    const added=next.document.artboards.filter(a=>!oldBoards.has(a.id));
+                    const cover=next.document.artboards.find(a=>a.metadata?.generation_index===0&&a.metadata.generation_request_id!==previous?.artboards.find(b=>b.id===a.id)?.metadata?.generation_request_id);
+                    if(cover&&!firstCreated.current)firstCreated.current=cover.id;
+                    else if(added.length&&!firstCreated.current)firstCreated.current=added[0].id;
+                    adopt(next);
+                    if(added.length){setActive(added[added.length-1].id);select([]);}
+                  }}/>
+              </div>
+            <aside className="design-layer-panel" hidden={tab==='chat'}>
               {tab === "layers" ? (
                 <>
                   <label className="design-field">
@@ -910,16 +931,25 @@ export default function DesignWorkspace({ id }: { id?: string }) {
                 </div>
               )}
             </aside>
+            </div>
+            <main className="design-stage">
+            <div className="design-stage-heading"><span><b>{String(doc.artboards.findIndex(a=>a.id===board?.id)+1).padStart(2,'0')}</b> {board?.name || 'Sua próxima página'}</span><button aria-pressed={overview} onClick={()=>setOverview(v=>!v)}>{overview?'Página atual':'Visão geral'}</button></div>
             <DesignCanvas
               document={doc}
               selected={selected}
               activeArtboard={board?.id}
+              overview={overview}
               onSelect={(ids) => {
                 select(ids);
+                if(ids.length&&window.innerWidth>760)setShowInspector(true);
                 if (ids[0]) setActive(doc.nodes[ids[0]].artboard_id);
               }}
               dispatch={dispatch}
             />
+            <ArtboardStrip document={doc} active={board?.id} onSelect={(id)=>{setActive(id);select([]);setOverview(false);}}/>
+            </main>
+            {showInspector && <div className="design-inspector-shell">
+            <button className="design-panel-close" aria-label="Fechar propriedades" onClick={()=>setShowInspector(false)}>Fechar propriedades ×</button>
             <Inspector
               document={doc}
               selected={selected}
@@ -927,26 +957,8 @@ export default function DesignWorkspace({ id }: { id?: string }) {
               dispatch={async (ops, summary) => {
                 await dispatch(ops, summary).catch(() => undefined);
               }}
-            />
+            /></div>}
           </div>
-          <AgentPanel
-            designId={doc.id}
-            selected={selected}
-            activeArtboard={board?.id}
-            adopt={(next) => {
-              const oldBoards = new Set(
-                current.current?.document.artboards.map((a) => a.id),
-              );
-              const added = next.document.artboards.filter(
-                (a) => !oldBoards.has(a.id),
-              );
-              adopt(next);
-              if (added.length) {
-                setActive(added[added.length - 1].id);
-                select([]);
-              }
-            }}
-          />
         </>
       ) : (
         <div className="design-loading">
