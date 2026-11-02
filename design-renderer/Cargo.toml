@@ -21,6 +21,7 @@ base64 = "0.22.1"
 resvg = { version = "0.45.1", default-features = false, features = ["text", "raster-images"] }
 png = "0.17.16"
 ttf-parser = "0.25.1"
+imagesize = "0.13.0"
 bytemuck = { version = "1.25.0", features = ["derive"], optional = true }
 wgpu = { version = "29.0.1", default-features = false, features = ["std", "wgsl", "dx12", "vulkan", "gles", "webgpu"], optional = true }
 

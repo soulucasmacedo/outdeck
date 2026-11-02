@@ -108,14 +108,61 @@ fn cycles_and_dangling_resources_are_rejected() {
     );
 }
 #[test]
+fn partial_text_edits_preserve_typography_and_remain_reversible() {
+    let text = json!({"op":"node.add","node":{"id":"text","artboard_id":"board","kind":"text","frame":{"x":0,"y":0,"w":400,"h":100},"text":{"runs":[{"text":"Before","font_id":"font:manrope","font_size":42,"fill":{"type":"solid","color":[0.2,0.3,0.4,1]},"letter_spacing":2}]}}});
+    let initial = apply(&document(), json!([board(), text]), "system")["document"].clone();
+    let edited = apply(
+        &initial,
+        json!([{"op":"node.update","id":"text","patch":{"text":{"runs":[{"text":"After"}]}}}]),
+        "agent",
+    );
+    assert_eq!(edited["ok"], true);
+    let run = &edited["document"]["nodes"]["text"]["text"]["runs"][0];
+    assert_eq!(run["text"], "After");
+    assert_eq!(run["font_id"], "font:manrope");
+    assert_eq!(run["font_size"], 42.);
+    assert_eq!(run["letter_spacing"], 2.);
+    assert_eq!(
+        run["fill"],
+        initial["nodes"]["text"]["text"]["runs"][0]["fill"]
+    );
+    let undone = apply(
+        &edited["document"],
+        edited["receipt"]["undo"].clone(),
+        "system",
+    );
+    assert_eq!(undone["document"]["nodes"], initial["nodes"]);
+    let invalid = apply(
+        &initial,
+        json!([{"op":"node.update","id":"text","patch":{"text":{"runs":[{"text":"X","font_id":"missing"}]}}}]),
+        "agent",
+    );
+    assert_eq!(invalid["ok"], false);
+}
+
+#[test]
 fn chart_has_real_dataset_binding_and_visible_synthetic_label() {
-    let doc = apply(&document(), json!([board()]), "user")["document"].clone();
+    let mut cover = node("cover");
+    cover["node"]["z_index"] = json!(999);
+    let doc = apply(&document(), json!([board(), cover]), "user")["document"].clone();
     let composed = call(
         json!({"action":"chart","document":doc,"artboard_id":"board","frame":{"x":60,"y":60,"w":700,"h":500},"dataset":{"id":"data","data":{"categories":["A","B"],"series":[{"name":"Teste","values":[10,40]}]},"provenance":{"kind":"synthetic","label":"Valores fictícios para exemplo"}},"chart_type":"bar","title":"Exemplo"}),
     );
     assert_eq!(composed["ok"], true);
     let result = apply(&doc, composed["operations"].clone(), "agent");
     assert_eq!(result["ok"], true);
+    let scene = call(json!({"action":"resolve","document":result["document"]}));
+    let top = scene["scene"]["artboards"][0]["nodes"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(top["node"]["metadata"]["semantic_role"], "chart");
+    assert!(top["node"]["z_index"].as_i64().unwrap() > 999);
+    assert!(top["children"].as_array().unwrap().iter().any(|n| {
+        n["node"]["id"].as_str().unwrap().ends_with(":background")
+            && n["node"]["style"]["fills"][0]["color"][3] == 1.
+    }));
     assert_eq!(
         result["document"]["datasets"]["data"]["provenance"]["kind"],
         "synthetic"

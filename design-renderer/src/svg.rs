@@ -385,19 +385,35 @@ impl<'a> SvgContext<'a> {
                 String::new()
             };
             if let Some(crop) = image.get("crop").filter(|v| !v.is_null()) {
-                let iw = num(asset, "width", 0.0);
-                let ih = num(asset, "height", 0.0);
+                // Crops are normalized source-image fractions, independent of node geometry.
+                // Imported images need no redundant intrinsic-size metadata to remain editable.
+                let dimensions = imagesize::blob_size(bytes)
+                    .ok()
+                    .map(|s| (s.width as f64, s.height as f64))
+                    .or_else(|| {
+                        if mime != "image/svg+xml" {
+                            return None;
+                        }
+                        let mut options = crate::usvg::Options::default();
+                        options.fontdb = self.assets.font_database();
+                        options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+                        crate::usvg::Tree::from_data(bytes, &options)
+                            .ok()
+                            .map(|tree| (tree.size().width() as f64, tree.size().height() as f64))
+                    });
+                let (iw, ih) =
+                    dimensions.unwrap_or((num(asset, "width", 0.0), num(asset, "height", 0.0)));
                 if iw <= 0.0 || ih <= 0.0 {
                     return Err(RenderError::InvalidScene(
-                        "Cropped images require source width and height".into(),
+                        "Could not decode the cropped image's intrinsic dimensions".into(),
                     ));
                 }
                 local += &format!(
                     "<g clip-path=\"url(#{clip})\"{gray}><svg width=\"{w}\" height=\"{h}\" viewBox=\"{} {} {} {}\" preserveAspectRatio=\"{fit}\"><image width=\"{iw}\" height=\"{ih}\" href=\"{uri}\"/></svg></g>",
-                    num(crop, "x", 0.0),
-                    num(crop, "y", 0.0),
-                    num(crop, "w", iw),
-                    num(crop, "h", ih)
+                    num(crop, "x", 0.0) * iw,
+                    num(crop, "y", 0.0) * ih,
+                    num(crop, "w", 1.0) * iw,
+                    num(crop, "h", 1.0) * ih
                 );
             } else {
                 local += &format!(

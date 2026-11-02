@@ -7,7 +7,7 @@ let runtime:Promise<Runtime>|undefined;
 /** The engine receives bytes, never credentials or remote URLs. No server round-trip for viewport rendering. */
 export async function createDesignRenderer(canvas:HTMLCanvasElement,options:{forceCpu?:boolean;baseUrl?:string}={}):Promise<DesignRenderer>{
  const base=options.baseUrl??'/design/';
- runtime??=(async()=>{const url=`${base}design_renderer.js`;const module=await import(/* @vite-ignore */url) as Runtime;await module.default({module_or_path:`${base}design_renderer_bg.wasm`});return module;})();
+ runtime??=(async()=>{const url=new URL(`${base}design_renderer.js`,globalThis.location.href).href;const module=await import(/* @vite-ignore */url) as Runtime;await module.default({module_or_path:`${base}design_renderer_bg.wasm`});return module;})();
  let module:Runtime;try{module=await runtime;}catch(error){runtime=undefined;throw new Error(`Motor Rust indisponível. Execute o build do Design Studio. ${error instanceof Error?error.message:''}`);}
  const forceCpu=options.forceCpu===true||!globalThis.navigator||!('gpu' in navigator)||!navigator.gpu;
  const engine=await module.DesignRenderer.create(canvas,forceCpu);let alive=true;

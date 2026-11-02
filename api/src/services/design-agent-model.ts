@@ -1,0 +1,184 @@
+import { DesignError } from "./design-core.js";
+import { decodeJsonObject, type ChatMessage } from "./llm.js";
+import { designFunctions } from "./design-agent-functions.js";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve, sep } from "node:path";
+import { randomUUID } from "node:crypto";
+
+export type DesignModelKind = "chat" | "generation";
+/** One bounded request. Generation never borrows the conversational account. */
+export async function designAgentModel(
+  messages: ChatMessage[],
+  kind: DesignModelKind,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+  const prefix =
+    kind === "generation" ? "WORKERS_AI_GENERATION_" : "WORKERS_AI_";
+  const account = process.env[`${prefix}ACCOUNT_ID`];
+  const token =
+    process.env[`${prefix}API_TOKEN`] ||
+    (kind === "chat" ? process.env.TOKEN_WORKERAI : undefined);
+  const model =
+    process.env[`${prefix}MODEL`] ||
+    process.env.WORKERS_AI_MODEL ||
+    "@cf/openai/gpt-oss-120b";
+  if (!account || !token)
+    throw new DesignError(
+      503,
+      "DESIGN_AI_NOT_CONFIGURED",
+      kind === "generation"
+        ? "Configure a conta de geração em WORKERS_AI_GENERATION_ACCOUNT_ID e WORKERS_AI_GENERATION_API_TOKEN. O briefing foi preservado."
+        : "A conta de conversa ainda não foi configurada.",
+    );
+  const timeout = AbortSignal.timeout(120_000);
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/v1/chat/completions`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature: 0.25,
+        max_tokens: 10000,
+        stream: false,
+        tools: designFunctions,
+        tool_choice: "auto",
+      }),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    },
+  ).catch(() => {
+    throw new DesignError(
+      signal?.aborted ? 499 : 502,
+      signal?.aborted ? "DESIGN_CANCELLED" : "DESIGN_AI_NETWORK",
+      "Não foi possível concluir a resposta da IA. As alterações confirmadas foram preservadas.",
+    );
+  });
+  const body: any = await response.json().catch(() => ({}));
+  if (
+    !response.ok ||
+    body.success === false ||
+    body.error ||
+    body.errors?.length
+  ) {
+    const code =
+      response.status === 429
+        ? "DESIGN_AI_QUOTA"
+        : response.status === 401 || response.status === 403
+          ? "DESIGN_AI_ACCESS"
+          : "DESIGN_AI_UNAVAILABLE";
+    throw new DesignError(
+      503,
+      code,
+      "A conta de IA não concluiu o pedido. Não fiz novas tentativas automáticas; seu briefing e as alterações confirmadas foram preservados.",
+    );
+  }
+  const choice = body.choices?.[0] ?? body.result?.choices?.[0];
+  if (choice?.finish_reason === "length")
+    throw new DesignError(
+      502,
+      "DESIGN_AI_LENGTH",
+      "A resposta ficou incompleta e nenhum comando parcial foi aplicado.",
+    );
+  const message = choice?.message ?? body.result ?? {};
+  const content = message.content ?? message.response ?? "";
+  const calls = message.tool_calls ?? [];
+  // Acceptance captures only final output/tool proposals, never tokens or private reasoning.
+  const capture = process.env.DESIGN_AI_CAPTURE_DIR;
+  if (process.env.DESIGN_STUDIO_ACCEPTANCE === "1" && capture) {
+    const storage = resolve(process.env.OUTDECK_STORAGE_ROOT ?? "/app/storage");
+    const directory = resolve(capture);
+    if (directory.startsWith(storage + sep))
+      try {
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        await writeFile(
+          resolve(directory, `${Date.now()}-${kind}-${randomUUID()}.json`),
+          JSON.stringify({
+            kind,
+            content,
+            tool_calls: calls,
+            finish_reason: choice?.finish_reason,
+            usage: body.usage ?? body.result?.usage,
+          }),
+          { mode: 0o600, flag: "wx" },
+        );
+      } catch {
+        /* Optional private diagnostics must not break an otherwise valid turn. */
+      }
+  }
+  if (
+    typeof content !== "string" ||
+    content.length > 600_000 ||
+    !Array.isArray(calls) ||
+    calls.length > 8
+  )
+    throw new DesignError(
+      502,
+      "DESIGN_AI_RESPONSE",
+      "O modelo não retornou uma proposta completa.",
+    );
+  const reply = content
+    .replace(/<(think|analysis)>[\s\S]*?<\/\1>/gi, "")
+    .trim();
+  if (calls.length) {
+    const tools = calls.map((call: any) => {
+      const fn = call?.function ?? call;
+      if (!designFunctions.some((tool) => tool.function.name === fn?.name))
+        throw new DesignError(
+          422,
+          "DESIGN_TOOL_DENIED",
+          "O modelo pediu uma ferramenta indisponível.",
+        );
+      let args: any;
+      try {
+        args =
+          typeof fn.arguments === "string"
+            ? JSON.parse(fn.arguments)
+            : fn.arguments;
+      } catch {
+        throw new DesignError(
+          422,
+          "DESIGN_TOOL_ARGUMENTS",
+          "Os argumentos da ferramenta ficaram incompletos; nada foi executado.",
+        );
+      }
+      if (
+        !args ||
+        typeof args !== "object" ||
+        Array.isArray(args) ||
+        Object.hasOwn(args, "name")
+      )
+        throw new DesignError(
+          422,
+          "DESIGN_TOOL_ARGUMENTS",
+          "A ferramenta retornou argumentos inválidos.",
+        );
+      return { name: fn.name, ...args };
+    });
+    return {
+      reply,
+      tools,
+      done: !tools.some((tool) =>
+        ["inspect_scene", "search_images"].includes(tool.name),
+      ),
+    };
+  }
+  // Accept the old validated envelope during migration; ordinary conversation is text.
+  if (reply.startsWith("{") || reply.startsWith("```"))
+    try {
+      const parsed = decodeJsonObject(reply);
+      if (
+        Object.keys(parsed).every((key) =>
+          ["reply", "tools", "done"].includes(key),
+        ) &&
+        (typeof parsed.reply === "string" || Array.isArray(parsed.tools))
+      )
+        return parsed;
+    } catch {
+      /* A conversational answer does not need to be JSON. */
+    }
+  return { reply, tools: [], done: true };
+}
