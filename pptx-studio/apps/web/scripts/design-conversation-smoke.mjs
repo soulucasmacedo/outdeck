@@ -91,6 +91,7 @@ try{
   await page.getByRole('button',{name:'Remover referência',exact:true}).click();assert.equal(await page.getByAltText('Referência pronta para enviar',{exact:true}).count(),0);
   await page.getByLabel('Imagem de referência',{exact:true}).setInputFiles(file);await page.getByAltText('Referência pronta para enviar',{exact:true}).waitFor();
   await page.screenshot({path:path.join(output,'chat-reference-attached.png'),fullPage:true});
+  await page.setViewportSize({width:390,height:844});const attachmentSend=await page.getByRole('button',{name:'Enviar mensagem',exact:true}).boundingBox();assert.ok(attachmentSend.y>=0&&attachmentSend.y+attachmentSend.height<=844,'Attachment send button must remain visible on mobile');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:path.join(output,'chat-reference-mobile.png'),fullPage:true});await page.setViewportSize({width:1600,height:1000});
  }
  await page.getByLabel('Mensagem para o agente',{exact:true}).fill('preciso criar uma apresentação moderna com a proposta de apresentar o outdeck');
  await page.getByRole('button',{name:'Enviar mensagem',exact:true}).click();
