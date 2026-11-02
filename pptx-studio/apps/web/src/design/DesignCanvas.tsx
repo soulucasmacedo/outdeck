@@ -32,7 +32,7 @@ async function resourceMap(
       .filter(
         (asset) =>
           used.has(asset.id) &&
-          /^(\/api\/v1\/media\/assets\/|assets\/|catalog\/)/.test(asset.uri),
+          /^(\/api\/v1\/media\/assets\/|\/api\/v1\/design\/fonts\/gf-[a-z0-9-]+\/file$|assets\/|catalog\/)/.test(asset.uri),
       )
       .map(async (asset) => {
         const cacheKey = `${asset.id}:${asset.uri}`;
@@ -212,6 +212,7 @@ export default function DesignCanvas({
               setError(
                 "Alguns recursos não puderam ser desenhados. Confira a biblioteca de imagens.",
               );
+            else setError("");
           }
         } catch (err) {
           if (!disposed)

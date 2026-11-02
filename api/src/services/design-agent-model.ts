@@ -1,6 +1,7 @@
 import { DesignError } from "./design-core.js";
 import { decodeJsonObject, type ChatMessage } from "./llm.js";
 import { designFunctions } from "./design-agent-functions.js";
+import {designReadOnlyExtensions} from './design-tool-extensions.js';
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -172,7 +173,7 @@ export async function designAgentModel(
       tools,
       call_ids: calls.map((call:any,index:number)=>typeof call.id==='string'?call.id:`call_${index}`),
       done: !tools.some((tool) =>
-        ["inspect_scene", "search_images"].includes(tool.name),
+        ["inspect_scene", "search_images",...designReadOnlyExtensions].includes(tool.name),
       ),
     };
   }

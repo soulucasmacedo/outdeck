@@ -1,4 +1,5 @@
 // Provider hints mirror the executor's validated tools. Rust remains authoritative.
+import {designExtensionFunctions} from './design-tool-extensions.js';
 const number = { type: "number" },
   string = { type: "string" },
   boolean = { type: "boolean" };
@@ -113,6 +114,7 @@ const deckProperties=designFunctions.find(tool=>tool.function.name==='compose_de
 deckProperties.direction.properties.palette={type:'object',additionalProperties:false,properties:Object.fromEntries(['paper','ink','accent','muted','card','alternate'].map(key=>[key,{type:'string',pattern:'^#[a-fA-F0-9]{6}$'}])),required:['paper','ink','accent','muted','card','alternate']};
 deckProperties.direction.properties.font_id={type:'string',description:'An exact registered font ID from document.fonts; never invent an ID.'};
 deckProperties.direction.required.push('palette');
+designFunctions.push(...designExtensionFunctions as any);
 designFunctions.push(fn('compose_scene','Create a fully custom, editable 2D design. Supply original object positions; no layout enum. Register fonts/images first. Cached art direction approval applies to this exact scene.',{
  title:{type:'string',minLength:1,maxLength:120},direction:deckProperties.direction,
  artboards:{type:'array',minItems:1,maxItems:12,items:{type:'object',additionalProperties:false,required:['name','width','height','background','nodes'],properties:{name:string,width:{type:'number',exclusiveMinimum:0,maximum:100000},height:{type:'number',exclusiveMinimum:0,maximum:100000},background:{type:'string',pattern:'^#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?$'},nodes:{type:'array',minItems:1,maxItems:250,items:{type:'object',additionalProperties:false,required:['id','kind','box'],properties:{id:{type:'string',pattern:'^[a-zA-Z0-9_-]{1,80}$'},kind:{enum:['rect','ellipse','text','path','image','group']},box:{type:'array',minItems:4,maxItems:4,items:number,description:'[x,y,width,height] in logical pixels, local to the parent group or artboard.'},parent:string,name:string,rotation:number,z_index:{type:'integer'},text:string,size:number,font_id:string,color:string,fill:string,radius:number,style:{type:'object',additionalProperties:true,description:'Native NodeStyle: opacity, blend_mode, fills, stroke, corner_radii, effects.'},text_style:{type:'object',additionalProperties:true},commands:{type:'array',items:{type:'object',additionalProperties:true}},fill_rule:{enum:['nonzero','evenodd']},asset_id:string,fit:{enum:['cover','contain','stretch']},image_style:{type:'object',additionalProperties:true},clip:boolean,role:string}}}}}},

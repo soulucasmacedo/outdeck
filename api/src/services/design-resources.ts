@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import { resolve, relative, isAbsolute, sep } from "node:path";
 import type { DesignDocument } from "@outdeck/design-model";
 import { DesignError } from "./design-core.js";
+import {loadGoogleFontBytes} from './design-fonts.js';
 
 const UUID =
   "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
@@ -81,6 +82,8 @@ export async function loadDesignResources(
       );
     let bytes: Buffer;
     if (asset.kind === "font") {
+      const google=/^\/api\/v1\/design\/fonts\/(gf-[a-z0-9-]+)\/file$/.exec(asset.uri);
+      if(google){bytes=await loadGoogleFontBytes(google[1]);total+=bytes.length;if(total>RESOURCE_LIMIT)throw new DesignError(413,'DESIGN_RESOURCE_LIMIT','Os recursos excedem 128 MB.');result[id]=bytes.toString('base64');continue;}
       const name = asset.uri.startsWith("catalog/")
         ? asset.uri.slice("catalog/".length)
         : "";

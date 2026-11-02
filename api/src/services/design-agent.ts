@@ -23,6 +23,7 @@ import {directionSchema,makeProposal,planHash,proposalReply,type ArtDirection,ty
 import type {ChatVisualReference} from './design-briefing-model.js';
 import {scenePlanSchema,compileScene,type ScenePlan} from './design-scene.js';
 import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './design-formats.js';
+import {isDesignExtension,executeDesignExtension} from './design-tool-extensions.js';
 
 export interface AgentInput {
   message_id: string;
@@ -1084,6 +1085,15 @@ export async function runDesignAgentTurn(
       for (const proposal of answer.tools) {
         cancelled(signal);
         try {
+          if(isDesignExtension(proposal.name)){
+            const result=await executeDesignExtension(proposal,{document:()=>state.document,principal:turn.principal,message:input.message,messageId:input.message_id,taskId:task.id,signal,target,selection:scopedSelection,allowedBoards,media:deps.media,apply:async(operations,summary)=>{
+              const resources=operations.filter(op=>['asset.put','font.put','dataset.put'].includes(op.op));
+              const changes=validateToolOperations(operations.filter(op=>!resources.includes(op)) as any[]);
+              return commit([...resources,...changes],summary);
+            }},discussionOnly);
+            if(result.message)appliedDescriptions.push(result.message);
+            results.push({tool:proposal.name,ok:true,...result});continue;
+          }
           const tool=toolSchema.parse(proposal);
           if(discussionOnly&&!['inspect_scene','search_images'].includes(tool.name))throw new DesignError(422,'DESIGN_DISCUSSION_ONLY','O usuário pediu uma explicação ou sugestão. Converse sem alterar o documento.');
           if(tool.name==='compose_scene'){

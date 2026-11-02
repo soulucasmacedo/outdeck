@@ -16,6 +16,7 @@ import { internalDesignRoutes } from './routes/internal/design.js';
 import { studioRoutes } from './routes/studio.js';
 import { designRoutes } from './routes/designs.js';
 import { designAgentRoutes } from './routes/design-agent.js';
+import {designLibraryRoutes} from './routes/design-library.js';
 import { designExportRoutes } from './routes/design-exports.js';
 import { referenceRoutes } from './routes/references.js';
 import { documentRoutes } from './routes/documents.js';
@@ -92,6 +93,7 @@ export function buildServer(): FastifyInstance {
   server.register(documentRoutes, { prefix: '/api/v1' });
   server.register(designRoutes, { prefix: '/api/v1' });
   server.register(designAgentRoutes, { prefix: '/api/v1' });
+  server.register(designLibraryRoutes,{prefix:'/api/v1'});
   server.register(designExportRoutes, { prefix: '/api/v1' });
   server.register(referenceRoutes, { prefix: '/api/v1' });
 
