@@ -13,6 +13,7 @@ import {
   listDesignAgentTasks,
 } from "../services/design-agent-store.js";
 import {findDesignReferences} from '../services/reference-store.js';
+import {uploadBriefingImage,readBriefingImage,analyzeBriefingImage} from '../services/design-briefing-store.js';
 
 const idSchema = z.string().uuid();
 const inputSchema = z
@@ -22,10 +23,11 @@ const inputSchema = z
     selection_ids: z.array(z.string().min(1).max(160)).max(100).optional(),
     artboard_id: z.string().min(1).max(160).optional(),
     task_id: idSchema.optional(),
+    attachment_ids:z.array(idSchema).max(1).optional(),
     scope:z.enum(['selection','page','document']).optional(),
     proposal_action:z.object({action:z.enum(['approve','revise','discard']),proposal_id:idSchema,revision:z.number().int().positive()}).strict().optional(),
   })
-  .strict();
+  .strict().refine(value=>!value.proposal_action||!value.attachment_ids?.length,{message:'Envie a referência antes de aprovar a direção.'});
 export const designAgentRoutes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", async (request, reply) => {
     if (process.env.DESIGN_STUDIO_ENABLED !== "1")
@@ -59,6 +61,17 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
         .code(400)
         .send({ error: "DESIGN_INPUT", message: "Documento inválido." });
     return listDesignAgentTasks(id.data, request.principal!);
+  });
+  app.post('/designs/:id/agent/attachments',{bodyLimit:3*1024*1024},async(request,reply)=>{
+    const id=idSchema.safeParse((request.params as any).id),body=z.object({name:z.string().min(1).max(160),data_url:z.string().max(2800000)}).strict().safeParse(request.body);
+    if(!id.success||!body.success)return reply.code(422).send({error:'DESIGN_REFERENCE_IMAGE',message:'Envie uma imagem PNG, JPG ou WebP de até 2 MB.'});
+    return {attachment:await uploadBriefingImage(id.data,request.principal!,body.data.name,body.data.data_url)};
+  });
+  app.get('/designs/:id/agent/attachments/:imageId',async(request,reply)=>{
+    const params=z.object({id:idSchema,imageId:idSchema}).safeParse(request.params);
+    if(!params.success)return reply.code(400).send({error:'DESIGN_INPUT',message:'Referência inválida.'});
+    const image=await readBriefingImage(params.data.id,request.principal!,params.data.imageId);
+    return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').type(image.mime).send(image.data);
   });
   app.post("/designs/:id/agent/messages", async (request, reply) => {
     const id = idSchema.safeParse((request.params as any).id),
@@ -133,6 +146,7 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
             checkpoint: (task, receipts) =>
               checkpointDesignAgent(input.data.message_id, task, receipts),
             references:process.env.DESIGN_REFERENCES_ENABLED==='1'?findDesignReferences:undefined,
+            visualReference:(imageId,signal)=>analyzeBriefingImage(id.data,principal,imageId,input.data.message_id,signal),
             media: async (method, path, body) => {
               if (controller.signal.aborted)
                 throw new DesignError(

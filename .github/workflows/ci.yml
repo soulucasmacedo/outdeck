@@ -38,7 +38,7 @@ jobs:
       - run: cd packages/deck-model && npm ci && npm run build
       - run: cd packages/design-model && npm ci && npm run build
       - run: cd api && npm ci --install-links && npm run build
-      - run: node --test api/tests/design-agent.cjs api/tests/design-auth.cjs api/tests/design-provider.cjs api/tests/design-references.cjs
+      - run: node --test api/tests/design-agent.cjs api/tests/design-auth.cjs api/tests/design-provider.cjs api/tests/design-references.cjs api/tests/design-briefing.cjs
 
   design-export:
     runs-on: ubuntu-latest
@@ -197,3 +197,4 @@ jobs:
       - run: cargo build --locked --manifest-path design-core/Cargo.toml
       - run: cd api && node --test scripts/test-design-documents.cjs
       - run: cd api && node --test scripts/test-design-references.cjs
+      - run: cd api && node --test scripts/test-design-briefing.cjs

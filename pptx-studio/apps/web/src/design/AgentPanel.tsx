@@ -1,15 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, Sparkles, Square } from "lucide-react";
-import { api, apiBase, getApiToken } from "../api";
+import { ArrowUp, ChevronDown, Paperclip, Sparkles, Square, X } from "lucide-react";
+import { api, apiBase, downloadBlob, getApiToken } from "../api";
 import { ChatEventParser } from "../studio/chat-stream";
 import type { DesignState } from "./types";
 import "./agent.css";
 
+type Attachment={id:string;name:string;mime:string;size:number;preview?:string};
+type PendingReference={name:string;data_url:string};
+function ReferenceThumbnail({designId,image}:{designId:string;image:Attachment}){
+  const [source,setSource]=useState(image.preview??'');
+  useEffect(()=>{
+    if(image.preview){setSource(image.preview);return;}
+    const controller=new AbortController();let url='';
+    void downloadBlob(`${apiBase}/designs/${designId}/agent/attachments/${image.id}`,controller.signal).then(blob=>{if(controller.signal.aborted)return;url=URL.createObjectURL(blob);setSource(url);}).catch(()=>{});
+    return()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
+  },[designId,image.id,image.preview]);
+  return <figure className="design-chat-reference">{source&&<img src={source} alt={`Referência: ${image.name}`} />}<figcaption><strong>Referência visual</strong><span>{image.name}</span></figcaption></figure>;
+}
 type Message = {
   id: string;
   role: "user" | "assistant";
   text: string;
   error?: boolean;
+  attachments?:Attachment[];
 };
 type Task = {
   id: string;
@@ -45,9 +58,13 @@ export default function AgentPanel({
     bottom = useRef<HTMLDivElement>(null),
     messageHost=useRef<HTMLDivElement>(null);
   const [scope,setScope]=useState<'auto'|'selection'|'page'|'document'>('auto');
+  const [reference,setReference]=useState<PendingReference|null>(null),[vision,setVision]=useState<{enabled:boolean;licenseAccepted:boolean}|null>(null);
+  const fileInput=useRef<HTMLInputElement>(null),activeDesign=useRef(designId);
   useEffect(()=>{if(!messageHost.current)return;const observer=new ResizeObserver(()=>bottom.current?.scrollIntoView({block:'nearest'}));observer.observe(messageHost.current);return()=>observer.disconnect();},[]);
   useEffect(() => {
     const controller = new AbortController();
+    activeDesign.current=designId;
+    setDraft('');setReference(null);setVision(null);setBusy(false);
     setMessages([]);
     setError("");
     setTask(null);
@@ -55,18 +72,23 @@ export default function AgentPanel({
     setScope('auto');
     void api<{
       tasks: Task[];
+      attachments?:Attachment[];
+      vision?:{enabled:boolean;licenseAccepted:boolean};
       messages: Array<{
         id: string;
         message: string;
         reply: string;
         error_code?: string;
+        attachment_ids?:string[];
       }>;
     }>(`/designs/${designId}/agent/tasks`, { signal: controller.signal })
       .then((value) => {
+        if(controller.signal.aborted)return;
+        setVision(value.vision??null);
         setTask(value.tasks[0] ?? null);
         setMessages(
           value.messages.flatMap((m) => [
-            { id: `${m.id}:user`, role: "user" as const, text: m.message },
+            { id: `${m.id}:user`, role: "user" as const, text: m.message,attachments:(m.attachment_ids??[]).flatMap(id=>value.attachments?.filter(a=>a.id===id)??[]) },
             ...(m.reply
               ? [
                   {
@@ -91,8 +113,20 @@ export default function AgentPanel({
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [messages, activity, task?.context?.proposal?.id, task?.context?.proposal?.status]);
+  async function chooseReference(file?:File){
+    if(!file||busy)return;
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>2*1024*1024||!file.size){setError('Envie uma imagem PNG, JPG ou WebP de até 2 MB.');return;}
+    const current=designId;
+    try{
+      const data_url=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file);});
+      if(activeDesign.current===current){setReference({name:file.name.slice(0,160)||'Referência visual',data_url});setError('');}
+    }catch(e){setError(e instanceof Error?e.message:'Não foi possível abrir a imagem.');}
+  }
   async function send(message = draft,proposal_action?:ProposalAction) {
-    if (!message.trim() || busy) return;
+    if(proposal_action&&reference){setError('Envie a nova referência para revisar a direção ou remova o anexo antes de aprovar.');return;}
+    const attached=proposal_action?null:reference;
+    if ((!message.trim()&&!attached) || busy) return;
+    message=message.trim()||'Use esta referência visual para orientar o briefing e a direção de arte.';
     setDraft("");
     setBusy(true);
     setError("");
@@ -107,7 +141,9 @@ export default function AgentPanel({
     ]);
     let done = false,
       publicReply = false;
+    let accepted=false;
     const handle = (event: string, data: string) => {
+      if(activeDesign.current!==designId)return;
       const value = JSON.parse(data);
       if (event === "document") adopt(value);
       if (event === "task") setTask(value);
@@ -136,6 +172,13 @@ export default function AgentPanel({
       if (event === "done") done = true;
     };
     try {
+      let attachment:Attachment|undefined;
+      if(attached){
+        setActivity([{phase:'uploading',label:'Anexando a referência visual'}]);
+        attachment=(await api<{attachment:Attachment}>(`/designs/${designId}/agent/attachments`,{method:'POST',body:JSON.stringify(attached),signal:controller.signal})).attachment;
+        const image={...attachment,preview:attached.data_url};
+        setMessages(items=>items.map(item=>item.id===messageId?{...item,attachments:[image]}:item));
+      }
       const response = await fetch(
         `${apiBase}/designs/${designId}/agent/messages`,
         {
@@ -153,6 +196,7 @@ export default function AgentPanel({
             task_id: task?.id,
             ...(scope!=='auto'?{scope}:{}),
             ...(proposal_action?{proposal_action}:{}),
+            ...(attachment?{attachment_ids:[attachment.id]}:{}),
           }),
           signal: controller.signal,
         },
@@ -161,6 +205,7 @@ export default function AgentPanel({
         const body = await response.json().catch(() => ({}));
         throw new Error(body.message || "Não foi possível iniciar o agente.");
       }
+      accepted=true;if(attached)setReference(null);
       if (
         !response.body ||
         !response.headers.get("Content-Type")?.includes("text/event-stream")
@@ -184,6 +229,8 @@ export default function AgentPanel({
         );
       onComplete?.();
     } catch (e) {
+      if(activeDesign.current!==designId)return;
+      if(!accepted){setDraft(message);if(attached)setReference(attached);setMessages(items=>items.filter(item=>item.id!==messageId));}
       setError(
         controller.signal.aborted
           ? "Pedido interrompido. As etapas já confirmadas foram preservadas."
@@ -198,7 +245,7 @@ export default function AgentPanel({
       }
     } finally {
       if (abort.current === controller) abort.current = null;
-      setBusy(false);
+      if(activeDesign.current===designId)setBusy(false);
     }
   }
   const receipts = activity.filter((a) => a.receipt?.changed);
@@ -242,6 +289,7 @@ export default function AgentPanel({
           >
             <small>{m.role === "user" ? "VOCÊ" : "OUTDECK"}</small>
             <p>{m.text}</p>
+            {m.attachments?.map(image=><ReferenceThumbnail key={image.id} designId={designId} image={image}/>)}
           </div>
         ))}
 
@@ -270,6 +318,8 @@ export default function AgentPanel({
       </div>
         {task?.context?.proposal?.status==='proposed'&&<section className="design-proposal" aria-label="Aprovar direção de arte"><span>DIREÇÃO DE ARTE · V{task.context.proposal.revision}</span><h3>{task.context.proposal.title}</h3><p>O plano está salvo. A construção começa quando você aprovar esta versão.</p><details><summary>Ver plano de {task.context.proposal.slides.length} páginas</summary><ol>{task.context.proposal.slides.map((slide,i)=><li key={i}>{slide.title}</li>)}</ol>{task.context.proposal.references.length>0&&<p>Referências: {task.context.proposal.references.map(r=>r.title).join(' · ')}</p>}</details><div><button type="button" className="proposal-approve" disabled={busy} onClick={()=>void send('Aprovar e criar',{action:'approve',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Aprovar e criar</button><button type="button" disabled={busy} onClick={()=>void send('Quero revisar a direção',{action:'revise',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Revisar direção</button><button type="button" disabled={busy} onClick={()=>void send('Descartar proposta',{action:'discard',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Descartar</button></div></section>}
       <form
+        onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}}
+        onDrop={e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();if(vision?.enabled&&vision.licenseAccepted)void chooseReference(e.dataTransfer.files[0]);}}
         onSubmit={(e) => {
           e.preventDefault();
           void send();
@@ -290,6 +340,7 @@ export default function AgentPanel({
           placeholder="Peça uma mudança ou conte uma ideia…"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onPaste={e=>{const file=Array.from(e.clipboardData.files).find(file=>file.type.startsWith('image/'));if(file&&vision?.enabled&&vision.licenseAccepted){e.preventDefault();void chooseReference(file);}}}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -297,7 +348,10 @@ export default function AgentPanel({
             }
           }}
         />
+        {reference&&<div className="design-reference-pending"><img src={reference.data_url} alt="Referência pronta para enviar"/><div><strong>{reference.name}</strong><small>Será analisada ao enviar a mensagem.</small></div><button type="button" aria-label="Remover referência" disabled={busy} onClick={()=>setReference(null)}><X size={14}/></button></div>}
+        <input ref={fileInput} type="file" hidden aria-label="Imagem de referência" accept="image/png,image/jpeg,image/webp" onChange={e=>{void chooseReference(e.target.files?.[0]);e.target.value='';}}/>
         <footer>
+          <button type="button" className="design-attach-reference" aria-label="Anexar referência visual" disabled={busy||!vision?.enabled||!vision.licenseAccepted} title={vision?.enabled&&vision.licenseAccepted?'PNG, JPG ou WebP · até 2 MB · uma por mensagem':'Leitura visual indisponível neste momento'} onClick={()=>fileInput.current?.click()}><Paperclip size={16}/></button>
           <small>
             {task?.status === "waiting"
               ? "Seu pedido ficou salvo"
@@ -312,11 +366,12 @@ export default function AgentPanel({
               <Square size={14} />
             </button>
           ) : (
-            <button aria-label="Enviar mensagem" disabled={!draft.trim()}>
+            <button aria-label="Enviar mensagem" disabled={!draft.trim()&&!reference}>
               <ArrowUp size={17} />
             </button>
           )}
         </footer>
+        {vision?.enabled&&vision.licenseAccepted&&<small className="design-vision-notice">Referência: PNG, JPG ou WebP · até 2 MB · Built with Llama</small>}
       </form>
     </aside>
   );
