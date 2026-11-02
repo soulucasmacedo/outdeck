@@ -69,6 +69,13 @@ export default function DesignWorkspace({ id }: { id?: string }) {
       return;
     current.current = next;
     setState(next);
+    setNotice(
+      next.receipt
+        ? next.receipt.changed
+          ? `Salvo · versão ${next.document.version}`
+          : "Nenhuma alteração foi necessária."
+        : "",
+    );
     select((ids) => ids.filter((value) => !!next.document.nodes[value]));
     setActive((value) =>
       next.document.artboards.some((a) => a.id === value)

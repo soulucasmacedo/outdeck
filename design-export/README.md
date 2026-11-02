@@ -25,6 +25,10 @@ The request comes from stdin. Output consists of one JSON receipt on stdout, and
 
 Resource IDs map to base64 bytes. The worker never resolves arbitrary HTTP URLs or filesystem paths. The host resolves image/font assets through its authorized storage and font catalog; the renderer supplies its bundled Manrope catalog. Fonts remain explicit, never loaded from the machine's system font directory.
 
+Ordinary wrapped text with rectangular overflow clipping remains editable in PPTX.
+The adapter writes DrawingML `vertOverflow` and `horzOverflow` explicitly, following
+[Microsoft's body property documentation](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.drawing.bodyproperties.verticaloverflow?view=openxml-3.0.1).
+
 Every successful receipt contains MIME type, extension, byte length, SHA-256, document ID/version, selected artboard IDs, fidelity and detailed warnings. The API can associate this with the exact saved document version. Fidelity is not a claim of visual verification.
 
 - **PNG** keeps straight RGBA transparency; **JPEG** composites transparency over white and reports this; `quality` applies only to JPEG. **WebP** currently uses lossless encoding and reports this.

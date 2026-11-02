@@ -109,13 +109,27 @@ fn cycles_and_dangling_resources_are_rejected() {
 }
 #[test]
 fn chart_has_real_dataset_binding_and_visible_synthetic_label() {
-    let doc = apply(&document(), json!([board()]), "user")["document"].clone();
+    let mut cover = node("cover");
+    cover["node"]["z_index"] = json!(999);
+    let doc = apply(&document(), json!([board(), cover]), "user")["document"].clone();
     let composed = call(
         json!({"action":"chart","document":doc,"artboard_id":"board","frame":{"x":60,"y":60,"w":700,"h":500},"dataset":{"id":"data","data":{"categories":["A","B"],"series":[{"name":"Teste","values":[10,40]}]},"provenance":{"kind":"synthetic","label":"Valores fictícios para exemplo"}},"chart_type":"bar","title":"Exemplo"}),
     );
     assert_eq!(composed["ok"], true);
     let result = apply(&doc, composed["operations"].clone(), "agent");
     assert_eq!(result["ok"], true);
+    let scene = call(json!({"action":"resolve","document":result["document"]}));
+    let top = scene["scene"]["artboards"][0]["nodes"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(top["node"]["metadata"]["semantic_role"], "chart");
+    assert!(top["node"]["z_index"].as_i64().unwrap() > 999);
+    assert!(top["children"].as_array().unwrap().iter().any(|n| {
+        n["node"]["id"].as_str().unwrap().ends_with(":background")
+            && n["node"]["style"]["fills"][0]["color"][3] == 1.
+    }));
     assert_eq!(
         result["document"]["datasets"]["data"]["provenance"]["kind"],
         "synthetic"

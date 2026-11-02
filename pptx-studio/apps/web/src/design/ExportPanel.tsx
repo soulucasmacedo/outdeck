@@ -107,6 +107,7 @@ export default function ExportPanel({
           <label className="design-field">
             <span>Formato</span>
             <select
+              aria-label="Formato"
               value={format}
               onChange={(e) => {
                 setFormat(e.target.value);
@@ -142,6 +143,7 @@ export default function ExportPanel({
             <label className="design-field">
               <span>Escala</span>
               <select
+                aria-label="Escala"
                 value={scale}
                 onChange={(e) => setScale(Number(e.target.value))}
               >

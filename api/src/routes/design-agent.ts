@@ -24,12 +24,19 @@ const inputSchema = z
   })
   .strict();
 export const designAgentRoutes: FastifyPluginAsync = async (app) => {
-  app.addHook("preHandler", async (_request, reply) => {
+  app.addHook("preHandler", async (request, reply) => {
     if (process.env.DESIGN_STUDIO_ENABLED !== "1")
       return reply.code(503).send({
         error: "DESIGN_STUDIO_DISABLED",
         message: "O novo estúdio ainda não foi habilitado neste ambiente.",
       });
+    if (!request.principal)
+      return reply
+        .code(401)
+        .send({
+          error: "Unauthorized",
+          message: "Entre com uma conta para usar o agente de design.",
+        });
   });
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof DesignError)

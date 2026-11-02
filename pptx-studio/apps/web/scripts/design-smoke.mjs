@@ -155,6 +155,7 @@ try{
     await page.getByText('Duas etapas confirmadas no documento.',{exact:true}).waitFor();
     await eventually(async()=>Number(await page.getByLabel('Opacidade (%)',{exact:true}).inputValue())===70,'SSE document updates did not reach the inspector');
     assert.equal(document.nodes[nodeId].style.corner_radii.tl,64);
+    await eventually(async()=> (await page.locator('.design-save-state').innerText()).trim().endsWith(String(document.version)),'The saved version indicator must follow the agent commits');
   }
   let exported;
   if(testExport){

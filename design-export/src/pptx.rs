@@ -310,7 +310,6 @@ fn native(node: &Node) -> bool {
                 && r.tr == 0.0
                 && r.br == 0.0
                 && r.bl == 0.0
-                && text.overflow == TextOverflow::Visible
                 && text.runs.iter().all(|r| {
                     r.fill
                         .as_ref()
@@ -482,6 +481,11 @@ fn text_shape(
         VerticalAlign::Middle => "ctr",
         VerticalAlign::Bottom => "b",
     };
+    // DrawingML body properties represent rectangular text clipping natively.
+    let overflow = match text.overflow {
+        TextOverflow::Clip => "clip",
+        TextOverflow::Visible => "overflow",
+    };
     let mut paragraphs = String::new();
     let mut runs = String::new();
     let pstart = format!(
@@ -541,7 +545,7 @@ fn text_shape(
         stroke.width *= fit;
     }
     Ok(format!(
-        "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{}\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr>{}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>{}</p:spPr><p:txBody><a:bodyPr wrap=\"{}\" lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\" anchor=\"{anchor}\"><a:noAutofit/></a:bodyPr><a:lstStyle/>{paragraphs}</p:txBody></p:sp>",
+        "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{}\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr>{}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>{}</p:spPr><p:txBody><a:bodyPr wrap=\"{}\" vertOverflow=\"{overflow}\" horzOverflow=\"{overflow}\" lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\" anchor=\"{anchor}\"><a:noAutofit/></a:bodyPr><a:lstStyle/>{paragraphs}</p:txBody></p:sp>",
         xml(&node.name),
         xfrm(node, fit, ox, oy),
         style(&styled),

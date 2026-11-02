@@ -298,6 +298,33 @@ fn pptx_has_valid_parts_editable_text_and_shapes() {
 }
 
 #[test]
+fn pptx_keeps_wrapped_clipped_agent_text_editable() {
+    let mut r = request(Format::Pptx);
+    let node = r.document.nodes.get_mut("node:text").unwrap();
+    let design_core::NodeKind::Text { text } = &mut node.payload else {
+        panic!("text fixture")
+    };
+    text.wrap = true;
+    text.overflow = design_core::TextOverflow::Clip;
+    let file = export(&r).unwrap();
+    let slide = zip_xml(&file.data, "ppt/slides/slide1.xml");
+    let doc = roxmltree::Document::parse(&slide).unwrap();
+    assert!(
+        doc.descendants()
+            .any(|n| n.has_tag_name("t") && n.text().is_some_and(|t| t.contains("OutDeck")))
+    );
+    let body = doc
+        .descendants()
+        .find(|n| n.has_tag_name("bodyPr"))
+        .unwrap();
+    assert_eq!(body.attribute("wrap"), Some("square"));
+    assert_eq!(body.attribute("vertOverflow"), Some("clip"));
+    assert_eq!(body.attribute("horzOverflow"), Some("clip"));
+    assert!(!doc.descendants().any(|n| n.has_tag_name("pic")));
+    assert_eq!(file.receipt.fidelity, "editable");
+}
+
+#[test]
 fn pptx_rasterizes_complex_prefix_with_real_backdrop_and_preserves_upper_text() {
     let mut r = request(Format::Pptx);
     add_node(

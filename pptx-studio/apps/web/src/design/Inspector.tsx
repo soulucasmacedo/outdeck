@@ -175,6 +175,11 @@ export default function Inspector({
             value={node.rotation ?? 0}
             commit={(v) => update({ rotation: Number(v) }, "Rotacionar objeto")}
           />
+          <Field
+            label="Ordem da camada"
+            value={node.z_index ?? 0}
+            commit={(v) => update({ z_index: Number(v) }, "Reordenar camada")}
+          />
           <h3>Aparência</h3>
           <Field
             label="Opacidade (%)"

@@ -36,6 +36,17 @@ async function fixture(boards=1,withCard=false,withImage=false){
   return{run,task,events,calls,get state(){return state;}};
 }
 
+test('bootstrap text is painted above its background card in the resolved Rust scene',async()=>{
+  const f=await fixture();
+  await f.run('Create a deck with 8 slides',{model:async()=>({tools:[],done:true})});
+  const result=await designCore({action:'resolve',document:f.state.document});
+  for(const board of result.scene.artboards){
+    const order=board.nodes.map((entry)=>entry.node.id);
+    const card=order.findIndex((id)=>id.endsWith(':card')),body=order.findIndex((id)=>id.endsWith(':body'));
+    assert.ok(card>=0&&body>card,'The background card must not cover the body text.');
+  }
+});
+
 test('creation from the UI blank board yields exactly eight real editable pages with incremental receipts',async()=>{
   const f=await fixture();let modelCalls=0;
   const outcome=await f.run('Crie um deck de 8 slides sobre o OutDeck só para testar',{model:async(_messages,kind)=>{modelCalls++;assert.equal(kind,'generation');return{reply:'Criei oito slides incríveis!',tools:[],done:true};}});

@@ -335,6 +335,7 @@ export function initialArtboardOperations(
     id: `${id}:${suffix}`,
     artboard_id: id,
     kind: "text",
+    z_index: 20,
     frame: { x: f.x * sx, y: f.y * sy, w: f.w * sx, h: f.h * sy },
     text: {
       runs: [
@@ -362,6 +363,7 @@ export function initialArtboardOperations(
   ];
   const accent: Node = {
     id: `${id}:accent`,
+    z_index: 0,
     kind: "ellipse",
     artboard_id: id,
     frame: {
@@ -374,6 +376,7 @@ export function initialArtboardOperations(
   };
   const card: Node = {
     id: `${id}:card`,
+    z_index: 10,
     kind: "rect",
     artboard_id: id,
     frame: {
