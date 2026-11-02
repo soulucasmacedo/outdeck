@@ -52,6 +52,8 @@ export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:str
    }else if(item.kind==='image'){
     if(!item.asset_id||!document.assets[item.asset_id])throw new DesignError(422,'DESIGN_ASSET_MISSING','Registre a imagem antes de preparar a cena.');
     node={...base,kind:'image',image:{asset_id:item.asset_id,fit:item.fit??'cover',...item.image_style}};
+    const asset=document.assets[item.asset_id],datasetId=String(asset.metadata?.dataset_id??'');
+    if(asset.metadata?.source==='chartjs'&&asset.metadata.chartjs_spec&&document.datasets[datasetId])node.metadata={...node.metadata,semantic_role:'chart',chartjs_spec:asset.metadata.chartjs_spec,chartjs_dataset_id:datasetId,chartjs_provenance:document.datasets[datasetId].provenance};
    }else if(item.kind==='group')node={...base,kind:'group',clip_content:item.clip??false};
    else node={...base,kind:item.kind};
    compiled.set(item.id,node);
