@@ -605,7 +605,7 @@ export async function runDesignAgentTurn(
     if (jsonStart >= 0 && jsonEnd > jsonStart)
       try {
         const value = JSON.parse(input.message.slice(jsonStart, jsonEnd + 1));
-        if (Array.isArray(value.categories) && Array.isArray(value.series))
+        if ((Array.isArray(value.categories)||Array.isArray(value.labels)) && (Array.isArray(value.series)||Array.isArray(value.datasets)))
           task.context.provided_dataset = value;
       } catch {
         /* ordinary prose */
@@ -620,7 +620,9 @@ export async function runDesignAgentTurn(
             message,
           )),
       );
-    if (chartIntent && !generation) {
+    const chartJsPreferred=process.env.DESIGN_FREE_COMPOSITION==='1'||/chart\.?js|doughnut|rosca|radar|bubble|bolhas|dispersao|scatter|polar/.test(message);
+    if(chartIntent&&!generation&&chartJsPreferred){task.context.pending_chart={...task.context.pending_chart,artboard_id:target,chart_type:'bar'};if(target&&/invent[ae]|fictici|simulad/.test(message)&&!/nao\s+invent|sem\s+dados\s+fictic/.test(message))task.context.synthetic_consent={artboard_id:target,message_id:input.message_id};await setTask();}
+    if (chartIntent && !generation&&!chartJsPreferred) {
       task.context.pending_chart = {
         ...task.context.pending_chart,
         artboard_id: target,
@@ -1087,7 +1089,7 @@ export async function runDesignAgentTurn(
         cancelled(signal);
         try {
           if(isDesignExtension(proposal.name)){
-            const result=await executeDesignExtension(proposal,{document:()=>state.document,principal:turn.principal,message:input.message,messageId:input.message_id,taskId:task.id,signal,target,selection:scopedSelection,allowedBoards,media:deps.media,canImportPhoto:id=>searched.has(id),apply:async(operations,summary)=>{
+            const result=await executeDesignExtension(proposal,{document:()=>state.document,principal:turn.principal,message:input.message,messageId:input.message_id,taskId:task.id,signal,target,selection:scopedSelection,allowedBoards,media:deps.media,canImportPhoto:id=>searched.has(id),providedData:task.context.provided_dataset,syntheticConsent:task.context.synthetic_consent,apply:async(operations,summary)=>{
               const resources=operations.filter(op=>['asset.put','font.put','dataset.put'].includes(op.op));
               const changes=validateToolOperations(operations.filter(op=>!resources.includes(op)) as any[]);
               return commit([...resources,...changes],summary);
