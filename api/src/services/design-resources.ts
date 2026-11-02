@@ -111,7 +111,7 @@ export async function loadDesignResources(
       const uuid = (canonical?.[1] ?? legacy![1]).toLowerCase();
       const extensions = legacy
         ? [legacy[2].toLowerCase()]
-        : ["png", "jpg", "webp"];
+        : ["png", "jpg", "webp", "svg"];
       let found: Buffer | undefined;
       for (const extension of extensions) {
         try {

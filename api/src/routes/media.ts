@@ -449,11 +449,11 @@ export const mediaRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
       return reply.code(400).send({ error: 'INVALID_ASSET_ID', message: 'ID de imagem inválido.' });
     }
     const directory = path.join(storageRoot(), 'assets');
-    for (const [extension, mime] of [['png', 'image/png'], ['jpg', 'image/jpeg'], ['webp', 'image/webp']] as const) {
+    for (const [extension, mime] of [['png', 'image/png'], ['jpg', 'image/jpeg'], ['webp', 'image/webp'],['svg','image/svg+xml']] as const) {
       const absolutePath = path.join(directory, `${assetId}.${extension}`);
       try {
         const stats = await fs.stat(absolutePath);
-        return reply.header('Content-Type', mime)
+        return reply.header('Content-Type', mime).header('X-Content-Type-Options','nosniff')
           .header('Content-Length', stats.size)
           .header('Cache-Control', 'private, no-store')
           .send(fsSync.createReadStream(absolutePath));
