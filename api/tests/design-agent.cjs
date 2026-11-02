@@ -93,6 +93,19 @@ test('rounding an explicitly selected manually edited card executes real geometr
   assert.equal(second.receipts[0].changed,false);assert.match(second.reply,/não precisou mudar/);
 });
 
+test('the requested output determines page proportions even when the brief mentions other formats',async()=>{
+  for(const [message,width,height] of [
+    ['Crie um deck de 2 slides sobre transformar ideias em post para Instagram',1440,900],
+    ['Crie um post para Instagram divulgando nosso deck',1080,1080],
+    ['Crie um story divulgando nossa apresentação',1080,1920],
+  ]){
+    const f=await fixture();
+    await f.run(message,{model:async()=>({tools:[],done:true})});
+    assert.equal(f.state.document.artboards[0].frame.w,width,message);
+    assert.equal(f.state.document.artboards[0].frame.h,height,message);
+  }
+});
+
 test('a compound rounding and opacity request executes both properties without dropping the second intent',async()=>{
   const f=await fixture(1,true);
   const outcome=await f.run('Arredonde as bordas com raio 56 e diminua a opacidade para 30%',{artboard_id:'board-1'});

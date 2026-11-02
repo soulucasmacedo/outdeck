@@ -38,7 +38,7 @@ jobs:
       - run: cd packages/deck-model && npm ci && npm run build
       - run: cd packages/design-model && npm ci && npm run build
       - run: cd api && npm ci --install-links && npm run build
-      - run: node --test api/tests/design-agent.cjs api/tests/design-auth.cjs
+      - run: node --test api/tests/design-agent.cjs api/tests/design-auth.cjs api/tests/design-provider.cjs
 
   design-export:
     runs-on: ubuntu-latest

@@ -108,6 +108,39 @@ fn cycles_and_dangling_resources_are_rejected() {
     );
 }
 #[test]
+fn partial_text_edits_preserve_typography_and_remain_reversible() {
+    let text = json!({"op":"node.add","node":{"id":"text","artboard_id":"board","kind":"text","frame":{"x":0,"y":0,"w":400,"h":100},"text":{"runs":[{"text":"Before","font_id":"font:manrope","font_size":42,"fill":{"type":"solid","color":[0.2,0.3,0.4,1]},"letter_spacing":2}]}}});
+    let initial = apply(&document(), json!([board(), text]), "system")["document"].clone();
+    let edited = apply(
+        &initial,
+        json!([{"op":"node.update","id":"text","patch":{"text":{"runs":[{"text":"After"}]}}}]),
+        "agent",
+    );
+    assert_eq!(edited["ok"], true);
+    let run = &edited["document"]["nodes"]["text"]["text"]["runs"][0];
+    assert_eq!(run["text"], "After");
+    assert_eq!(run["font_id"], "font:manrope");
+    assert_eq!(run["font_size"], 42.);
+    assert_eq!(run["letter_spacing"], 2.);
+    assert_eq!(
+        run["fill"],
+        initial["nodes"]["text"]["text"]["runs"][0]["fill"]
+    );
+    let undone = apply(
+        &edited["document"],
+        edited["receipt"]["undo"].clone(),
+        "system",
+    );
+    assert_eq!(undone["document"]["nodes"], initial["nodes"]);
+    let invalid = apply(
+        &initial,
+        json!([{"op":"node.update","id":"text","patch":{"text":{"runs":[{"text":"X","font_id":"missing"}]}}}]),
+        "agent",
+    );
+    assert_eq!(invalid["ok"], false);
+}
+
+#[test]
 fn chart_has_real_dataset_binding_and_visible_synthetic_label() {
     let mut cover = node("cover");
     cover["node"]["z_index"] = json!(999);

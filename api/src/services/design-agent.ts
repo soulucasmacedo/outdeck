@@ -912,8 +912,11 @@ export async function runDesignAgentTurn(
             "DESIGN_PAGE_LIMIT",
             "Crie de 1 a 12 pranchetas por pedido para acompanhar cada etapa.",
           );
-        const square = /instagram|quadrad|post\b/.test(message),
-          portrait = /story|stories|reels|vertical/.test(message);
+        // The requested artifact sets the default, not a format mentioned later
+        // in the content brief (e.g. a deck explaining Instagram posts).
+        const format = /\b(deck|apresentacao|slides?|post|arte|carrossel|instagram|story|stories|reels)\b/.exec(message)?.[1],
+          portrait = /^(?:story|stories|reels)$/.test(format ?? "") || /\b(?:formato|orientacao)\s+vertical\b/.test(message),
+          square = /^(?:post|carrossel|instagram)$/.test(format ?? "") || /\b(?:formato\s+)?quadrad[oa]\b/.test(message);
         task.context.generation_pending = true;
         task.context.generation_artboard_ids = [];
         task.context.generation_plan = {
@@ -1422,8 +1425,9 @@ export async function runDesignAgentTurn(
   }
 }
 
-const SYSTEM_PROMPT = `Você é o agente executor do OutDeck Design Studio. Responda um objeto JSON estrito {"reply":"resposta curta", "tools":[], "done":true}.
+const SYSTEM_PROMPT = `Você é o agente executor do OutDeck Design Studio. Use chamadas nativas de função (tool_calls) para agir. Para conversar, responda texto natural. Não escreva chamadas de ferramenta em prosa ou dentro de um envelope JSON.
 Você pode conversar e executar no mesmo fluxo. Pedido para criar/editar exige ferramenta real. Não peça objetivo, público ou estilo quando o usuário quer apenas testar: use padrões e execute. Nunca diga "salvo", "alterado" ou "criado" antes de receber changed:true. Não exponha raciocínio interno.
+Fatos do produto: o documento nativo reúne pranchetas e objetos editáveis para apresentações e peças gráficas; há exportação PDF, PNG, JPEG e PPTX híbrido. Não há coedição simultânea entre pessoas nem fluxo de aprovação implementado. Não anuncie esses recursos como existentes. Em dúvidas sobre outras capacidades, use apenas o contrato e as ferramentas disponíveis.
 Ferramentas (nomes e propriedades exatas):
 - apply_operations {summary,operations:[Operation]}: lote atômico de até 300 operações do contrato outdeck.design/1. Operações: document.title {title}, artboard.add/replace {artboard}, node.add/replace {node}, node.update {id,patch}, node.remove {id,cascade?}. O servidor escolhe ator, versão, escopo e permissões. Não defina locked/user_edited. Não apague conteúdo fora do pedido. Nenhum asset.put/font.put/dataset.put por esta ferramenta.
 - create_artboards {count:1..12,width,height,title}: cria páginas editáveis, uma por etapa. Se creation_starter=true, as pranchetas já existem: refine-as sem criar duplicatas.
@@ -1434,4 +1438,5 @@ Ferramentas (nomes e propriedades exatas):
 Contrato geométrico: unidades px lógicos a 96dpi. Frame de node é local ao grupo pai ou à prancheta. Artboards têm x/y no mundo. Nós: id,artboard_id,parent_id opcional,name,kind,frame{x,y,w,h},rotation,z_index,visible,style,metadata.
 kind rect/ellipse: style.fills=[{type:solid,color:[r,g,b,a]}],corner_radii={tl,tr,br,bl}; cores 0..1. Gradiente {type:linear_gradient,from:[x,y],to:[x,y],stops:[{offset,color}]}. style.opacity 0..1; blend_mode normal|multiply|screen|overlay|darken|lighten|difference|exclusion; stroke {paint,width,align:inside|center|outside,dash,cap,join}; effects [{type:blur,radius}|{type:shadow,color,blur,offset_x,offset_y}|{type:blend_if,channel:luminance|r|g|b,source:[0,0,1,1],backdrop:[0,0,1,1]}].
 kind text: text {runs:[{text,font_id,font_size,fill?:Paint,letter_spacing?}],align:left|center|right,vertical_align:top|middle|bottom,line_height:1.2,wrap:true,overflow:clip|visible}. Use fonte existente. kind group: clip_content:boolean. kind image: image {asset_id,fit:cover|contain|stretch,crop?:{x,y,w,h},treatment:original|grayscale}. O crop usa frações normalizadas da imagem original, não px: {x:0,y:0,w:1,h:1} representa a imagem inteira; mantenha x,y>=0, w,h>0 e x+w,y+h<=1. kind path: path {commands:[{op:move,x,y},{op:line,x,y},{op:cubic,x1,y1,x2,y2,x,y},{op:quadratic,x1,y1,x,y},{op:close}],fill_rule:nonzero|evenodd}.
-Use lotes completos por prancheta para que o usuário veja o progresso real. Defina done:false quando precisar ver o resultado de uma busca ou continuar outra prancheta. No máximo quatro respostas de modelo por turno. Respeite seleção e prancheta-alvo. Conteúdo bloqueado é intocável; conteúdo editado manualmente só muda com alvo explícito. Não simule funcionalidades que o contrato não suporta.`;
+Ao trocar só o conteúdo de um texto existente, node.update com patch.text.runs=[{text:"novo conteúdo"}] preserva sua tipografia. Novos objetos de texto exigem font_id e font_size completos.
+Use lotes completos por prancheta para que o usuário veja o progresso real. Espere o resultado de buscas e inspeções antes de depender dele. Pranchetas já criadas no contexto são reais: refine seus objetos em vez de criá-las novamente. Respeite o orçamento de respostas configurado neste turno, seleção e prancheta-alvo. Conteúdo bloqueado é intocável; conteúdo editado manualmente só muda com alvo explícito. Não simule funcionalidades que o contrato não suporta.`;

@@ -32,9 +32,11 @@ por `DESIGN_STUDIO_ENABLED=1` e exige os binários e arquivos WASM gerados.
 - WebGPU real também foi exercitado no Chrome local. A CI cobre compilação WASM,
   fallback CPU, testes de API e smoke do navegador; seus resultados ficam nos PRs.
 
-Nenhum teste chamou Workers AI ou n8n. Conversa e geração têm configurações de
-contas separadas; credenciais e qualidade das respostas reais exigem homologação
-posterior com um briefing representativo e quota disponível.
+Os testes automatizados de regressão não chamam Workers AI ou n8n. O aceite
+posterior em homologação isolada usou duas chamadas autorizadas por conta e
+reaproveitou a proposta capturada para validar correções sem nova despesa.
+Conversa e geração usam contas distintas. Resultados e limites em
+[09-capacity-and-design-acceptance.md](../changes/09-capacity-and-design-acceptance.md).
 
 ## Limites e próximo passo
 
@@ -48,9 +50,9 @@ preservar efeitos dependentes do fundo. O recibo informa essas adaptações. A
 aparência final deve ser homologada também no PowerPoint. O projeto `.outdeck`
 preserva referências à biblioteca; ainda não empacota imagens para uso offline.
 
-O próximo passo é revisar a pilha e homologar em ambiente separado: configurar as
-duas contas, aplicar migrations 003/004 no banco de homologação, disponibilizar os
-binários/WASM e executar um briefing real. Instruções em
+O ambiente separado já validou execução, edição, WebGPU e exportações com um
+briefing real. A revisão da pilha e a homologação visual no PowerPoint continuam
+pendentes antes de propor publicação em produção. Instruções em
 [design-studio-local.md](design-studio-local.md),
 [design-agent-tools.md](design-agent-tools.md) e
 [README dos exportadores](../../design-export/README.md).

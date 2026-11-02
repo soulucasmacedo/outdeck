@@ -290,6 +290,31 @@ fn apply_one(
             }
             let mut value = serde_json::to_value(&old).unwrap();
             merge(&mut value, patch);
+            // Partial run edits inherit existing typography; the array still
+            // defines the new run count. New runs require their own text.
+            if let NodeKind::Text { text } = &old.payload {
+                if let Some(runs) = patch
+                    .get("text")
+                    .and_then(|t| t.get("runs"))
+                    .and_then(Value::as_array)
+                {
+                    let hydrated = runs
+                        .iter()
+                        .enumerate()
+                        .map(|(index, run)| {
+                            let template =
+                                text.runs.get(index).or_else(|| text.runs.last()).unwrap();
+                            let mut inherited = serde_json::to_value(template).unwrap();
+                            if index >= text.runs.len() {
+                                inherited.as_object_mut().unwrap().remove("text");
+                            }
+                            merge(&mut inherited, run);
+                            inherited
+                        })
+                        .collect();
+                    value["text"]["runs"] = Value::Array(hydrated);
+                }
+            }
             let mut n: Node = decode(value)?;
             guard(d, &n, actor, editable)?;
             if actor == Actor::User && n != old {
