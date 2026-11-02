@@ -189,6 +189,7 @@ dependencies = [
  "base64",
  "bytemuck",
  "design-core",
+ "imagesize",
  "js-sys",
  "png",
  "pollster",

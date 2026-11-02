@@ -14,6 +14,7 @@ import { mediaRoutes } from './routes/media.js';
 import { internalMediaRoutes } from './routes/internal/media.js';
 import { internalDesignRoutes } from './routes/internal/design.js';
 import { studioRoutes } from './routes/studio.js';
+import { designRoutes } from './routes/designs.js';
 import { documentRoutes } from './routes/documents.js';
 
 // Without explicit configuration the API refuses requests; ALLOW_INSECURE_DEV=1 opens it for local development only.
@@ -85,6 +86,7 @@ export function buildServer(): FastifyInstance {
   server.register(studioRoutes, { prefix: '/api/v1' });
   server.register(mediaRoutes, { prefix: '/api/v1' });
   server.register(documentRoutes, { prefix: '/api/v1' });
+  server.register(designRoutes, { prefix: '/api/v1' });
 
   // Also support /api/v1/ prefix alias
   server.register(presentationRoutes, { prefix: '/api/v1' });

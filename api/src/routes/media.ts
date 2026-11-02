@@ -475,6 +475,11 @@ export const mediaRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
       UNION ALL SELECT 1 FROM revisions WHERE snapshot_spec::text LIKE $2 LIMIT 1`,
       [JSON.stringify({assets:[{asset_id:assetId}]}),`%assets/${assetId}.%`]);
     if(linked.rowCount) return reply.code(409).send({error:'ASSET_IN_USE',message:'A imagem é usada por uma apresentação. Remova apenas a referência no briefing.'});
+    const nativeTable = await query("SELECT to_regclass('public.design_documents') AS name");
+    if (nativeTable.rows[0]?.name) {
+      const native = await query("SELECT 1 FROM design_documents d, jsonb_each(d.document->'assets') a WHERE a.value->>'uri'=$1 OR a.value->>'uri' LIKE $2 LIMIT 1", [`/api/v1/media/assets/${assetId}`, `assets/${assetId}.%`]);
+      if (native.rowCount) return reply.code(409).send({ error: 'ASSET_IN_USE', message: 'A imagem é usada por um projeto de design.' });
+    }
     for (const extension of ['png', 'jpg', 'webp']) {
       const key = `assets/${assetId}.${extension}`;
       const absolutePath = path.join(directory, `${assetId}.${extension}`);

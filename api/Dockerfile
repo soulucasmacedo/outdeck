@@ -1,5 +1,10 @@
 # Build context: repository root (or a staging dir) containing api/ and packages/deck-model/.
 #   docker build -f api/Dockerfile -t outdeck-api:<tag> .
+FROM rust:1-bookworm AS design-native
+WORKDIR /src
+COPY design-core/ design-core/
+RUN cargo build --locked --release --manifest-path design-core/Cargo.toml
+
 FROM node:22-bookworm-slim AS base
 WORKDIR /app
 
@@ -9,6 +14,11 @@ RUN cd packages/deck-model && npm ci
 COPY packages/deck-model/tsconfig.json packages/deck-model/
 COPY packages/deck-model/src packages/deck-model/src
 RUN cd packages/deck-model && npm run build
+COPY packages/design-model/package*.json packages/design-model/
+RUN cd packages/design-model && npm ci
+COPY packages/design-model/tsconfig.json packages/design-model/
+COPY packages/design-model/src packages/design-model/src
+RUN cd packages/design-model && npm run build
 COPY api/package*.json api/
 RUN cd api && npm ci --install-links
 COPY api/tsconfig.json api/
@@ -19,6 +29,7 @@ FROM base AS production
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
 ENV NODE_ENV=production
+ENV DESIGN_CORE_BIN=/app/bin/design-core
 RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 apiuser
 WORKDIR /app/api
@@ -26,6 +37,7 @@ COPY --from=build /app/api/dist ./dist
 COPY --from=build /app/api/node_modules ./node_modules
 COPY --from=build /app/api/package.json ./
 COPY api/scripts/ ./scripts/
+COPY --from=design-native /src/design-core/target/release/design-core /app/bin/design-core
 USER apiuser
 EXPOSE 8084
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

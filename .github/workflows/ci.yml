@@ -67,9 +67,18 @@ jobs:
       - run: node ../../../engine/build.mjs
       - run: cargo install wasm-bindgen-cli --version 0.2.116 --locked
       - run: node ../../../design-renderer/build.mjs
+      - run: cargo build --locked --manifest-path ../../../design-core/Cargo.toml
+      - run: npm install --prefix "$RUNNER_TEMP/design-browser" --no-audit --no-fund playwright@1.56.1
+      - run: '"$RUNNER_TEMP/design-browser/node_modules/.bin/playwright" install --with-deps chromium'
+      - name: Native editor browser smoke without AI
+        run: node scripts/design-smoke.mjs
+        env:
+          DESIGN_SMOKE_SKIP_AGENT: '1'
+          DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
       - run: npm run test:chat
       - run: npm run build
       - run: test -s dist/engine/outdeck_engine.wasm && test $(find dist/fonts -name '*.ttf' | wc -l) -eq 10
+      - run: test -s dist/design/design_renderer_bg.wasm && test -s dist/design/design_core.wasm
       - uses: actions/upload-artifact@v4
         with:
           name: outdeck-web
@@ -127,3 +136,6 @@ jobs:
             docker exec -i ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U postgres -d outdeck_reliability_test_ci < "$migration"
           done
       - run: cd api && npm run test:reliability
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --manifest-path design-core/Cargo.toml
+      - run: cd api && node --test scripts/test-design-documents.cjs

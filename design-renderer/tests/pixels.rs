@@ -82,6 +82,30 @@ fn bad_dimensions_are_rejected_before_allocating() {
     );
 }
 #[test]
+fn normalized_crop_decodes_source_size_without_asset_metadata() {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, 4, 2);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        let row = [
+            255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255,
+        ];
+        writer.write_image_data(&[row, row].concat()).unwrap();
+    }
+    let mut doc=serde_json::to_value(document(json!({"photo":{"id":"photo","artboard_id":"a","kind":"image","frame":{"x":8,"y":8,"w":48,"h":48},"image":{"asset_id":"photo-data","fit":"stretch","crop":{"x":0.5,"y":0,"w":0.5,"h":1}}}}))).unwrap();
+    doc["assets"]["photo-data"] = json!({"id":"photo-data","kind":"image","uri":"/api/v1/media/assets/example","media_type":"image/png"});
+    let scene = resolve_document(&serde_json::from_value(doc).unwrap()).unwrap();
+    let mut resources = AssetStore::default();
+    resources.insert("photo-data", bytes);
+    let image = render_scene_cpu(&scene, &Default::default(), &resources).unwrap();
+    assert_eq!(pixel(&image, 32, 32), [0, 0, 255, 255]);
+    assert_eq!(pixel(&image, 45, 32), [0, 0, 255, 255]);
+    let svg = design_renderer::scene_artboard_svg(&scene, "a", &resources).unwrap();
+    assert!(svg.contains("viewBox=\"2 0 2 2\""));
+}
+#[test]
 fn overview_renders_independent_artboards_with_bounded_surfaces() {
     let mut doc = serde_json::to_value(document(json!({}))).unwrap();
     let mut boards = vec![];
