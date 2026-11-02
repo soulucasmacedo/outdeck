@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,7 +11,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 const web=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const root=path.resolve(web,'../../..');
 const binary=process.env.DESIGN_CORE_BIN??path.join(root,'design-core','target','debug',`design-core${process.platform==='win32'?'.exe':''}`);
+const testExport=process.env.DESIGN_SMOKE_EXPORT==='1';
+const exportBinary=process.env.DESIGN_EXPORT_BIN??path.join(root,'design-export','target','debug',`outdeck-export${process.platform==='win32'?'.exe':''}`);
 assert.ok(existsSync(binary),'Build design-core before running the browser smoke test.');
+if(testExport)assert.ok(existsSync(exportBinary),'Build design-export before enabling DESIGN_SMOKE_EXPORT=1.');
 assert.ok(existsSync(path.join(web,'public/design/design_renderer_bg.wasm')),'Run node design-renderer/build.mjs before the browser smoke test.');
 const moduleName=process.env.DESIGN_PLAYWRIGHT_MODULE??'playwright';
 const {chromium}=await import(path.isAbsolute(moduleName)?pathToFileURL(moduleName).href:moduleName);
@@ -33,7 +36,8 @@ function apply(operations,actor='user',transaction_id=randomUUID(),editable_node
   if(result.receipt.changed){applied.push({forward:operations,inverse:result.receipt.undo});undone.length=0;}
   return state(result.receipt);
 }
-let agentCommits=0;
+let agentCommits=0,exportResult;
+const exportRequests=[];
 const api=createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   let input={};
@@ -45,6 +49,30 @@ const api=createServer(async(req,res)=>{
     if(/\/(?:projects|presentations)$/.test(url.pathname))return send({items:[],meta:{total:0,limit:24,offset:0}});
     if(url.pathname===`/api/v1/designs/${id}`)return send(state());
     if(url.pathname===`/api/v1/designs/${id}/agent/tasks`)return send({tasks,messages:[]});
+    if(testExport&&url.pathname===`/api/v1/designs/${id}/export`){
+      assert.equal(input.source_version,document.version,'The UI must export the saved source version it displays.');
+      assert.equal(input.format,'png');
+      assert.deepEqual(input.artboard_ids,['artboard-1'],'Raster export must select the active artboard.');
+      const snapshot=structuredClone(document),directory=mkdtempSync(path.join(output,'native-export-')),artifact=path.join(directory,'artifact.png');
+      exportRequests.push(structuredClone(input));
+      try{
+        const {source_version,...options}=input;
+        const native=spawnSync(exportBinary,['--output',artifact],{input:JSON.stringify({document:snapshot,...options,assets:{}}),encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024});
+        if(native.error)throw native.error;
+        const result=JSON.parse(native.stdout);
+        assert.equal(result.ok,true,JSON.stringify(result.error));assert.equal(result.path,artifact);
+        const data=readFileSync(artifact),receipt=result.receipt;
+        assert.equal(receipt.source_version,snapshot.version);assert.equal(receipt.source_document_id,snapshot.id);
+        assert.equal(receipt.content_type,'image/png');assert.equal(receipt.bytes,data.length);
+        assert.equal(receipt.sha256,createHash('sha256').update(data).digest('hex'));
+        exportResult={receipt,source_version,snapshot};
+        res.writeHead(200,{'Content-Type':'image/png','Content-Length':data.length,'Content-Disposition':`attachment; filename="outdeck-v${snapshot.version}.png"`,'X-Outdeck-Source-Version':String(snapshot.version),'X-Outdeck-Export-Receipt':Buffer.from(JSON.stringify(receipt)).toString('base64url')});
+        res.end(data);return;
+      }finally{
+        if(existsSync(artifact))unlinkSync(artifact);
+        rmdirSync(directory);
+      }
+    }
     if(url.pathname===`/api/v1/designs/${id}/ops`){
       if(input.base_version!==document.version)return send({error:'DESIGN_VERSION_CONFLICT',message:'Version conflict'},409);
       return send(apply(input.operations,'user',input.operation_id));
@@ -127,10 +155,44 @@ try{
     await page.getByText('Duas etapas confirmadas no documento.',{exact:true}).waitFor();
     await eventually(async()=>Number(await page.getByLabel('Opacidade (%)',{exact:true}).inputValue())===70,'SSE document updates did not reach the inspector');
     assert.equal(document.nodes[nodeId].style.corner_radii.tl,64);
+    await eventually(async()=> (await page.locator('.design-save-state').innerText()).trim().endsWith(String(document.version)),'The saved version indicator must follow the agent commits');
+  }
+  let exported;
+  if(testExport){
+    const sourceVersion=document.version;
+    await page.getByRole('button',{name:'Exportar',exact:true}).click();
+    const panel=page.locator('.design-export-panel');
+    await panel.getByLabel('Formato',{exact:true}).selectOption('png');
+    await panel.getByLabel('Escala',{exact:true}).selectOption('2');
+    const downloadEvent=page.waitForEvent('download');
+    await panel.getByRole('button',{name:'Baixar PNG',exact:true}).click();
+    const download=await downloadEvent;
+    assert.equal(await download.failure(),null);assert.ok(download.suggestedFilename().endsWith('.png'));
+    const downloaded=path.join(output,'downloaded-design.png');await download.saveAs(downloaded);
+    const bytes=readFileSync(downloaded);
+    assert.deepEqual(bytes.subarray(0,8),Buffer.from([137,80,78,71,13,10,26,10]));
+    assert.equal(bytes.readUInt32BE(16),3200);assert.equal(bytes.readUInt32BE(20),1800);
+    assert.equal(exportRequests.length,1);assert.equal(exportRequests[0].source_version,sourceVersion);
+    assert.equal(exportResult.receipt.source_version,sourceVersion);assert.equal(document.version,sourceVersion,'Export must not mutate the design.');
+    assert.equal(createHash('sha256').update(bytes).digest('hex'),exportResult.receipt.sha256);
+    const frame=exportResult.snapshot.nodes[nodeId].frame;
+    const image=await page.evaluate(async({base64,frame})=>{
+      const image=new Image();image.src=`data:image/png;base64,${base64}`;await image.decode();
+      const canvas=window.document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+      const context=canvas.getContext('2d');context.drawImage(image,0,0);
+      const pixel=(x,y)=>Array.from(context.getImageData(Math.round(x),Math.round(y),1,1).data);
+      return{width:image.naturalWidth,height:image.naturalHeight,background:pixel(5,5),center:pixel((frame.x+frame.w/2)*2,(frame.y+frame.h/2)*2),corner:pixel((frame.x+1)*2,(frame.y+1)*2)};
+    },{base64:bytes.toString('base64'),frame});
+    assert.equal(image.width,3200);assert.equal(image.height,1800);
+    assert.notDeepEqual(image.center,image.background,'The exported PNG must contain the edited shape.');
+    assert.deepEqual(image.corner,image.background,'Rounded corners must remain visible in the reopened PNG.');
+    await panel.getByRole('status').getByText(`Exportado da versão ${sourceVersion}.`,{exact:true}).waitFor();
+    assert.equal(await panel.getByRole('alert').count(),0);
+    exported={format:'png',width:image.width,height:image.height,sourceVersion,sha256:exportResult.receipt.sha256,download:downloaded};
   }
   await page.screenshot({path:path.join(output,'design-smoke.png'),fullPage:true});
   assert.deepEqual(errors,[],'No uncaught errors in the browser');
-  console.log(JSON.stringify({status:'passed',renderer:'rust-wasm-cpu',nativeCore:true,inspector:true,drag:true,history:true,agentSSECommits:agentCommits,version:document.version,screenshot:path.join(output,'design-smoke.png')}));
+  console.log(JSON.stringify({status:'passed',renderer:'rust-wasm-cpu',nativeCore:true,inspector:true,drag:true,history:true,agentSSECommits:agentCommits,version:document.version,...(exported?{export:exported}:{}),screenshot:path.join(output,'design-smoke.png')}));
 }catch(error){
   if(page){
     await page.screenshot({path:path.join(output,'design-smoke-failure.png'),fullPage:true}).catch(()=>{});

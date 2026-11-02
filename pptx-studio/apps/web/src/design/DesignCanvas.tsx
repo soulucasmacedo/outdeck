@@ -6,12 +6,33 @@ import type { DesignDispatch } from "./types";
 
 type Camera = { x: number; y: number; scale: number };
 type Renderer = Awaited<ReturnType<typeof createDesignRenderer>>;
-const resources = new Map<string, string>();
-async function resourceMap(document: DesignDocument, signal: AbortSignal) {
+async function resourceMap(
+  document: DesignDocument,
+  signal: AbortSignal,
+  resources: Map<string, string>,
+) {
+  const used = new Set<string>();
+  for (const node of Object.values(document.nodes)) {
+    if (node.kind === "image") used.add(node.image.asset_id);
+    if (node.kind === "text")
+      for (const run of node.text.runs) {
+        const asset = document.fonts[run.font_id]?.asset_id;
+        if (asset) used.add(asset);
+      }
+  }
+  const retained = new Set(
+    Object.values(document.assets)
+      .filter((a) => used.has(a.id))
+      .map((a) => `${a.id}:${a.uri}`),
+  );
+  for (const key of resources.keys())
+    if (!retained.has(key)) resources.delete(key);
   const entries = await Promise.all(
     Object.values(document.assets)
-      .filter((asset) =>
-        /^(\/api\/v1\/media\/assets\/|assets\/|catalog\/)/.test(asset.uri),
+      .filter(
+        (asset) =>
+          used.has(asset.id) &&
+          /^(\/api\/v1\/media\/assets\/|assets\/|catalog\/)/.test(asset.uri),
       )
       .map(async (asset) => {
         const cacheKey = `${asset.id}:${asset.uri}`;
@@ -55,6 +76,7 @@ export default function DesignCanvas({
   const canvas = useRef<HTMLCanvasElement>(null),
     host = useRef<HTMLDivElement>(null),
     renderer = useRef<Renderer | null>(null);
+  const resourceCache = useRef(new Map<string, string>());
   const latest = useRef(document),
     authoritative = useRef(document),
     camera = useRef<Camera>({ x: -80, y: -80, scale: 0.5 });
@@ -165,7 +187,11 @@ export default function DesignCanvas({
             if (lastDocument !== doc) {
               await renderer.current.setDocument(
                 doc,
-                await resourceMap(doc, controller.signal),
+                await resourceMap(
+                  doc,
+                  controller.signal,
+                  resourceCache.current,
+                ),
               );
               lastDocument = doc;
             }

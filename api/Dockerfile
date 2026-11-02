@@ -4,6 +4,9 @@ FROM rust:1-bookworm AS design-native
 WORKDIR /src
 COPY design-core/ design-core/
 RUN cargo build --locked --release --manifest-path design-core/Cargo.toml
+COPY design-renderer/ design-renderer/
+COPY design-export/ design-export/
+RUN cargo build --locked --release --manifest-path design-export/Cargo.toml
 
 FROM node:22-bookworm-slim AS base
 WORKDIR /app
@@ -30,6 +33,8 @@ ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
 ENV NODE_ENV=production
 ENV DESIGN_CORE_BIN=/app/bin/design-core
+ENV DESIGN_EXPORT_BIN=/app/bin/outdeck-export
+ENV DESIGN_FONT_CATALOG_ROOT=/app/design-fonts
 RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 apiuser
 WORKDIR /app/api
@@ -38,6 +43,8 @@ COPY --from=build /app/api/node_modules ./node_modules
 COPY --from=build /app/api/package.json ./
 COPY api/scripts/ ./scripts/
 COPY --from=design-native /src/design-core/target/release/design-core /app/bin/design-core
+COPY --from=design-native /src/design-export/target/release/outdeck-export /app/bin/outdeck-export
+COPY ops/reference-v4/processor/assets/fonts/ /app/design-fonts/
 USER apiuser
 EXPOSE 8084
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

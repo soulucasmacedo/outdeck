@@ -21,13 +21,18 @@ const Body = z
   })
   .strict();
 export const designRoutes: FastifyPluginAsync = async (app) => {
-  app.addHook("preHandler", async (_request, reply) => {
+  app.addHook("preHandler", async (request, reply) => {
     if (process.env.DESIGN_STUDIO_ENABLED !== "1")
+      return reply.code(503).send({
+        error: "DESIGN_STUDIO_DISABLED",
+        message: "O novo estúdio ainda não foi habilitado neste ambiente.",
+      });
+    if (!request.principal)
       return reply
-        .code(503)
+        .code(401)
         .send({
-          error: "DESIGN_STUDIO_DISABLED",
-          message: "O novo estúdio ainda não foi habilitado neste ambiente.",
+          error: "Unauthorized",
+          message: "Entre com uma conta para usar o Design Studio.",
         });
   });
   app.setErrorHandler((error, request, reply) => {
@@ -40,12 +45,10 @@ export const designRoutes: FastifyPluginAsync = async (app) => {
         .code(error.status)
         .send({ error: error.code, message: error.message });
     request.log.error({ err: error }, "Design request failed");
-    return reply
-      .code(500)
-      .send({
-        error: "DESIGN_FAILED",
-        message: "Não foi possível concluir a operação de design.",
-      });
+    return reply.code(500).send({
+      error: "DESIGN_FAILED",
+      message: "Não foi possível concluir a operação de design.",
+    });
   });
   app.get("/designs/capabilities", async () =>
     designCore({ action: "capabilities" }),
@@ -65,12 +68,10 @@ export const designRoutes: FastifyPluginAsync = async (app) => {
       .strict()
       .safeParse(request.body ?? {});
     if (!body.success)
-      return reply
-        .code(400)
-        .send({
-          error: "DESIGN_INPUT",
-          message: "Informe um título e um projeto válidos.",
-        });
+      return reply.code(400).send({
+        error: "DESIGN_INPUT",
+        message: "Informe um título e um projeto válidos.",
+      });
     return reply
       .code(201)
       .send(
@@ -106,12 +107,10 @@ export const designRoutes: FastifyPluginAsync = async (app) => {
       .strict()
       .safeParse(request.body);
     if (!body.success)
-      return reply
-        .code(400)
-        .send({
-          error: "DESIGN_INPUT",
-          message: "Escolha um projeto OutDeck válido.",
-        });
+      return reply.code(400).send({
+        error: "DESIGN_INPUT",
+        message: "Escolha um projeto OutDeck válido.",
+      });
     const validated = await designCore({
       action: "validate",
       document: body.data.document,
@@ -145,12 +144,10 @@ export const designRoutes: FastifyPluginAsync = async (app) => {
     const id = Id.safeParse((request.params as any).id),
       body = Body.safeParse(request.body);
     if (!id.success || !body.success)
-      return reply
-        .code(400)
-        .send({
-          error: "DESIGN_INPUT",
-          message: "Operação ou versão inválida.",
-        });
+      return reply.code(400).send({
+        error: "DESIGN_INPUT",
+        message: "Operação ou versão inválida.",
+      });
     return mutateDesign(
       id.data,
       request.principal!,
@@ -177,12 +174,10 @@ export const designRoutes: FastifyPluginAsync = async (app) => {
       .strict()
       .safeParse(request.body);
     if (!id.success || !body.success)
-      return reply
-        .code(400)
-        .send({
-          error: "DESIGN_INPUT",
-          message: "Dados do gráfico inválidos.",
-        });
+      return reply.code(400).send({
+        error: "DESIGN_INPUT",
+        message: "Dados do gráfico inválidos.",
+      });
     const state = await readDesign(id.data);
     const { operation_id, base_version, ...chart } = body.data;
     const result = await designCore({
@@ -208,12 +203,10 @@ export const designRoutes: FastifyPluginAsync = async (app) => {
         .strict()
         .safeParse(request.body);
       if (!id.success || !body.success)
-        return reply
-          .code(400)
-          .send({
-            error: "DESIGN_INPUT",
-            message: "Operação ou versão inválida.",
-          });
+        return reply.code(400).send({
+          error: "DESIGN_INPUT",
+          message: "Operação ou versão inválida.",
+        });
       return mutateDesign(id.data, request.principal!, {
         ...body.data,
         history,
