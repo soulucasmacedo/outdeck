@@ -67,7 +67,7 @@ o [mecanismo oficial de compatibilidade](https://zod.dev/v4/versioning).
 
 ## Verificação e limites
 
-A suíte local combinada passou 98 testes de API/contratos/exportação HTTP. O renderer
+A suíte local combinada passou 99 testes de API/contratos/exportação HTTP. O renderer
 passou oito testes de pixels, incluindo divergência entre nome interno e catálogo.
 O navegador executou a criação livre de duas artes (900×1200 e 1200×675), com fonte
 Space Grotesk, SVG com gradiente, Chart.js, aprovação persistida, alteração de título,
@@ -84,6 +84,10 @@ já existente e o novo smoke de composição livre.
 A revisão para homologação também permite conversar sobre uma direção pendente
 sem perder a proposta, limita perguntas a ferramentas de leitura, impede copiar
 o briefing inteiro como título e dá nome a projetos novos ao aprovar a cena livre.
+Uma homologação pode definir `DESIGN_AI_ACCEPTANCE_MAX_CALLS` (1–4) e
+`DESIGN_AI_ACCEPTANCE_LEDGER` sob o storage privado, com `DESIGN_STUDIO_ACCEPTANCE=1`.
+Cada tentativa é reservada atomicamente antes do HTTP e continua contando em caso
+de falha ou reinício. A produção não recebe esses parâmetros de homologação.
 
 Os limites de 12 pranchetas por plano, 250 objetos por prancheta e 100.000 pixels
 lógicos por dimensão protegem recursos; exportações têm limites menores próprios.

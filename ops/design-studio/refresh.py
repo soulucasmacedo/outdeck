@@ -8,6 +8,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('root')
     parser.add_argument('revision')
+    parser.add_argument('--free-composition',action='store_true')
+    parser.add_argument('--acceptance-budget',type=int,choices=range(1,5))
     args = parser.parse_args()
     root = pathlib.Path(args.root).resolve()
     assert root.parent == pathlib.Path('/root') and re.fullmatch(r'outdeck-design-stage-[a-f0-9]{12}', root.name)
@@ -39,8 +41,13 @@ def main():
     assert not backup.exists()
     private_file(backup, env.read_text())
     # Capture/replay diagnostics are no longer needed for the immutable candidate.
-    private_file(env, ''.join(line + '\n' for line in env.read_text().splitlines()
-                             if not line.startswith(('DESIGN_STUDIO_ACCEPTANCE=', 'DESIGN_AI_CAPTURE_DIR='))))
+    values=dict(line.split('=',1) for line in env.read_text().splitlines() if '=' in line)
+    for key in ['DESIGN_STUDIO_ACCEPTANCE','DESIGN_AI_CAPTURE_DIR','DESIGN_AI_ACCEPTANCE_MAX_CALLS','DESIGN_AI_ACCEPTANCE_LEDGER']:values.pop(key,None)
+    if args.free_composition:values.update(DESIGN_FREE_COMPOSITION='1',DESIGN_ART_DIRECTION_APPROVAL='1')
+    if args.acceptance_budget:
+        private_root='/app/storage/private/acceptance-'+args.revision[:12]
+        values.update(DESIGN_STUDIO_ACCEPTANCE='1',DESIGN_AI_CAPTURE_DIR=private_root+'/responses',DESIGN_AI_ACCEPTANCE_MAX_CALLS=str(args.acceptance_budget),DESIGN_AI_ACCEPTANCE_LEDGER=private_root+'/budget',DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN='4')
+    private_file(env,''.join(f'{key}={value}\n' for key,value in values.items()))
     renamed = []
     try:
         for key in ['web', 'api']:

@@ -7,6 +7,17 @@ import { resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 
 export type DesignModelKind = "chat" | "generation";
+/** Optional durable acceptance cap: reserve before HTTP, including failed provider attempts. */
+async function reserveAcceptanceCall(kind:DesignModelKind,model:string){
+  if(process.env.DESIGN_STUDIO_ACCEPTANCE!=='1'||process.env.DESIGN_AI_ACCEPTANCE_MAX_CALLS===undefined)return;
+  const limit=Number(process.env.DESIGN_AI_ACCEPTANCE_MAX_CALLS),storage=resolve(process.env.OUTDECK_STORAGE_ROOT??'/app/storage','private'),directory=resolve(process.env.DESIGN_AI_ACCEPTANCE_LEDGER??'');
+  if(!Number.isInteger(limit)||limit<1||limit>4||!directory.startsWith(storage+sep))throw new DesignError(503,'DESIGN_AI_BUDGET_CONFIG','O orçamento de homologação precisa de um limite de 1 a 4 e um diretório privado válido.');
+  await mkdir(directory,{recursive:true,mode:0o700});
+  for(let index=1;index<=limit;index++)try{
+    await writeFile(resolve(directory,`attempt-${index}.json`),JSON.stringify({kind,model,at:new Date().toISOString()}),{flag:'wx',mode:0o600});return;
+  }catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw new DesignError(503,'DESIGN_AI_BUDGET_STORE','Não foi possível reservar o orçamento privado da homologação.');}
+  throw new DesignError(503,'DESIGN_AI_BUDGET_EXHAUSTED','O limite de requisições desta homologação foi atingido. Nenhuma nova chamada foi enviada.');
+}
 /** One bounded request. Generation never borrows the conversational account. */
 export async function designAgentModel(
   messages: ChatMessage[],
@@ -40,6 +51,7 @@ export async function designAgentModel(
   if(context?.discussion_only)availableFunctions=availableFunctions.filter(tool=>['inspect_scene','search_images',...designReadOnlyExtensions].includes(tool.function.name));
   if(context?.free_composition_required)availableFunctions=availableFunctions.filter(tool=>!['compose_deck','compose_slide'].includes(tool.function.name));
   if(context?.approval_required)availableFunctions=availableFunctions.map(tool=>tool.function.name==='compose_deck'?{...tool,function:{...tool.function,parameters:{...tool.function.parameters,required:[...new Set([...tool.function.parameters.required,'direction'])]}}}:tool);
+  await reserveAcceptanceCall(kind,model);
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/v1/chat/completions`,
     {
