@@ -1,0 +1,64 @@
+import {z} from 'zod';
+import type {Artboard,DesignDocument,Node,NodeStyle,Operation,Paint,PathData,TextRun} from '@outdeck/design-model';
+import {directionSchema} from './design-proposals.js';
+import {DesignError} from './design-core.js';
+const id=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),number=z.number().finite();
+const color=z.string().regex(/^#[a-f\d]{6}([a-f\d]{2})?$/i);
+export const sceneNodeSchema=z.object({
+ id,kind:z.enum(['rect','ellipse','text','path','image','group']),
+ box:z.tuple([number,number,number.positive().max(100000),number.positive().max(100000)]),
+ parent:id.optional(),name:z.string().max(160).optional(),rotation:number.optional(),z_index:z.number().int().optional(),
+ text:z.string().max(8000).optional(),size:number.positive().max(2000).optional(),font_id:z.string().max(160).optional(),
+ color:color.optional(),fill:color.optional(),radius:number.min(0).optional(),
+ style:z.record(z.unknown()).optional(),text_style:z.record(z.unknown()).optional(),
+ commands:z.array(z.record(z.unknown())).max(2000).optional(),fill_rule:z.enum(['nonzero','evenodd']).optional(),
+ asset_id:z.string().max(160).optional(),fit:z.enum(['cover','contain','stretch']).optional(),
+ image_style:z.record(z.unknown()).optional(),clip:z.boolean().optional(),role:z.string().max(80).optional(),
+}).strict();
+export const scenePlanSchema=z.object({
+ title:z.string().trim().min(1).max(120),direction:directionSchema,
+ artboards:z.array(z.object({name:z.string().min(1).max(120),width:number.positive().max(100000),height:number.positive().max(100000),background:color,nodes:z.array(sceneNodeSchema).min(1).max(250)}).strict()).min(1).max(12),
+}).strict();
+export type ScenePlan=z.infer<typeof scenePlanSchema>;
+export function scenePaint(value:string):Paint{
+ return {type:'solid',color:[1,3,5].map(i=>parseInt(value.slice(i,i+2),16)/255).concat(value.length===9?parseInt(value.slice(7,9),16)/255:1) as [number,number,number,number]};
+}
+/** No templates: every position, shape, hierarchy and text comes from the plan. */
+export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:string,taskId:string){
+ const plan=scenePlanSchema.parse(raw),result:Array<{board:Artboard;operations:Operation[]}>=[];
+ const blank=document.artboards.length===1&&!Object.keys(document.nodes).length&&!document.artboards[0].locked?document.artboards[0]:undefined;
+ let worldX=document.artboards.reduce((max,b)=>Math.max(max,b.frame.x+b.frame.w+80),0);
+ for(const [index,spec]of plan.artboards.entries()){
+  const boardId=index===0&&blank?blank.id:`scene:${requestId}:${index}`;
+  const board:Artboard={id:boardId,name:spec.name,frame:{x:index===0&&blank?blank.frame.x:worldX,y:0,w:spec.width,h:spec.height},background:scenePaint(spec.background),clip_content:true,metadata:{generation_request_id:requestId,generation_task_id:taskId,generation_index:index,composition:'free',art_direction:plan.direction as any}};
+  worldX=board.frame.x+spec.width+80;
+  const ids=new Set(spec.nodes.map(n=>n.id));
+  if(ids.size!==spec.nodes.length)throw new DesignError(422,'DESIGN_SCENE_IDS','Cada objeto da prancheta precisa de um identificador único.');
+  const compiled=new Map<string,Node>();
+  for(const item of spec.nodes){
+   if(item.parent&&!ids.has(item.parent))throw new DesignError(422,'DESIGN_SCENE_PARENT','O grupo pai não existe nesta prancheta.');
+   const style:NodeStyle={...(item.fill?{fills:[scenePaint(item.fill)]}:{}),...(item.radius!==undefined?{corner_radii:{tl:item.radius,tr:item.radius,br:item.radius,bl:item.radius}}:{}),...item.style};
+   const base={id:`${boardId}:${item.id}`,artboard_id:boardId,parent_id:item.parent?`${boardId}:${item.parent}`:undefined,name:item.name??item.id,frame:{x:item.box[0],y:item.box[1],w:item.box[2],h:item.box[3]},rotation:item.rotation??0,z_index:item.z_index??spec.nodes.indexOf(item),style,metadata:{semantic_role:item.role??(item.kind==='text'&&spec.nodes.filter(n=>n.kind==='text')[0]===item?'title':'decoration')}};
+   let node:Node;
+   if(item.kind==='text'){
+    if(!item.text?.trim())throw new DesignError(422,'DESIGN_SCENE_TEXT','Objetos de texto precisam de conteúdo.');
+    const fontId=item.font_id??plan.direction.font_id??Object.keys(document.fonts)[0];
+    if(!document.fonts[fontId])throw new DesignError(422,'DESIGN_FONT_MISSING','Registre a fonte antes de preparar a cena.');
+    node={...base,kind:'text',text:{runs:[{text:item.text,font_id:fontId,font_size:item.size??32,fill:scenePaint(item.color??plan.direction.palette.ink)} as TextRun],wrap:true,line_height:1.2,overflow:'clip',...item.text_style}};
+   }else if(item.kind==='path'){
+    if(!item.commands?.length)throw new DesignError(422,'DESIGN_SCENE_PATH','O caminho precisa de comandos vetoriais.');
+    node={...base,kind:'path',path:{commands:item.commands,fill_rule:item.fill_rule??'nonzero'} as PathData};
+   }else if(item.kind==='image'){
+    if(!item.asset_id||!document.assets[item.asset_id])throw new DesignError(422,'DESIGN_ASSET_MISSING','Registre a imagem antes de preparar a cena.');
+    node={...base,kind:'image',image:{asset_id:item.asset_id,fit:item.fit??'cover',...item.image_style}};
+   }else if(item.kind==='group')node={...base,kind:'group',clip_content:item.clip??false};
+   else node={...base,kind:item.kind};
+   compiled.set(item.id,node);
+  }
+  const ordered:Node[]=[],visiting=new Set<string>(),done=new Set<string>();
+  function add(local:string){if(done.has(local))return;if(visiting.has(local))throw new DesignError(422,'DESIGN_SCENE_PARENT','A hierarquia contém um ciclo.');visiting.add(local);const specNode=spec.nodes.find(n=>n.id===local)!;if(specNode.parent){if(compiled.get(specNode.parent)?.kind!=='group')throw new DesignError(422,'DESIGN_SCENE_PARENT','O pai precisa ser um grupo.');add(specNode.parent);}ordered.push(compiled.get(local)!);done.add(local);visiting.delete(local);}
+  for(const local of ids)add(local);
+  result.push({board,operations:[{op:index===0&&blank?'artboard.replace':'artboard.add',artboard:board},...ordered.map(node=>({op:'node.add' as const,node}))]});
+ }
+ return result;
+}

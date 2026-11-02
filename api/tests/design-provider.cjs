@@ -4,13 +4,14 @@ const {mkdtemp,readdir,readFile,rm}=require('node:fs/promises');
 const {tmpdir}=require('node:os');
 const path=require('node:path');
 const {designAgentModel}=require('../dist/services/design-agent-model.js');
+const {designFunctions}=require('../dist/services/design-agent-functions.js');
 test('provider transport uses native functions and accepts conversational text without inventing edits',async(t)=>{
  const keys=['WORKERS_AI_ACCOUNT_ID','WORKERS_AI_API_TOKEN','WORKERS_AI_GENERATION_ACCOUNT_ID','WORKERS_AI_GENERATION_API_TOKEN','DESIGN_STUDIO_ACCEPTANCE','DESIGN_AI_CAPTURE_DIR','OUTDECK_STORAGE_ROOT'];
  const saved=Object.fromEntries(keys.map(k=>[k,process.env[k]])),original=global.fetch;
  const folder=await mkdtemp(path.join(tmpdir(),'outdeck-provider-'));assert.equal(path.dirname(folder),path.resolve(tmpdir()));
  t.after(async()=>{global.fetch=original;for(const k of keys)if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];await rm(folder,{recursive:true,force:true});});
  Object.assign(process.env,{WORKERS_AI_ACCOUNT_ID:'chat',WORKERS_AI_API_TOKEN:'private-chat-test-token',WORKERS_AI_GENERATION_ACCOUNT_ID:'generation',WORKERS_AI_GENERATION_API_TOKEN:'private-generation-test-token',DESIGN_STUDIO_ACCEPTANCE:'1',OUTDECK_STORAGE_ROOT:folder,DESIGN_AI_CAPTURE_DIR:path.join(folder,'private')});
- let next,calls=0,expectedTools=8,expectedApproval=false;
+ let next,calls=0,expectedTools=designFunctions.length,expectedApproval=false;
  global.fetch=async(url,options)=>{
    calls++;const request=JSON.parse(options.body);
    assert.equal(request.tool_choice,'auto');assert.equal(request.tools.length,expectedTools);assert.equal(request.response_format,undefined);
@@ -37,7 +38,7 @@ test('provider transport uses native functions and accepts conversational text w
  next.choices[0].message.tool_calls=[{function:{name:'edit_text',arguments:'{"role":"title","text":"Da ideia ao design em uma conversa"}'}}];
  const focused=await designAgentModel([{role:'user',content:JSON.stringify({text_edit_only:true})}],'chat');
  assert.equal(focused.tools[0].role,'title');
- expectedTools=8;
+ expectedTools=designFunctions.length;
  next.choices[0].message.tool_calls=[{function:{name:'inspect_scene',arguments:'{"name":"apply_operations"}'}}];
  await assert.rejects(designAgentModel([],'generation'),e=>e.code==='DESIGN_TOOL_ARGUMENTS');
  const files=await readdir(path.join(folder,'private'));assert.equal(files.length,calls);
