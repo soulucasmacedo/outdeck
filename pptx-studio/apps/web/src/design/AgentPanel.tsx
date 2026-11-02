@@ -64,7 +64,7 @@ export default function AgentPanel({
   useEffect(() => {
     const controller = new AbortController();
     activeDesign.current=designId;
-    setDraft('');setReference(null);setVision(null);
+    setDraft('');setReference(null);setVision(null);setBusy(false);
     setMessages([]);
     setError("");
     setTask(null);
