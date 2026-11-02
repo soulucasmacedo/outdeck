@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, ChevronDown, CircleAlert, LoaderCircle, MessageCircle, Sparkles, Square, Undo2 } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, Check, ChevronDown, CircleAlert, LoaderCircle, MessageCircle, PanelLeftClose, Sparkles, Square, Undo2 } from 'lucide-react';
 import ChatContent from './ChatContent';
 import { StudioStore, useStudio } from './store';
 import type { AgentActivity } from './store';
@@ -39,7 +39,7 @@ function ActivitySteps({ activities, active = false, label }: { activities: Agen
   );
 }
 
-export default function ChatPanel({ store }: { store: StudioStore }) {
+export default function ChatPanel({ store, onClose }: { store: StudioStore; onClose?: () => void }) {
   const chat = useStudio(store, (s) => s.chat);
   const busy = useStudio(store, (s) => s.agentBusy);
   const status = useStudio(store, (s) => s.agentStatus);
@@ -71,17 +71,18 @@ export default function ChatPanel({ store }: { store: StudioStore }) {
 
   return (
     <section className="studio-chat" aria-label="Conversa com o agente">
-      <header><Sparkles size={16} /><strong>Agente OutDeck</strong><small>{creating ? 'Novo deck' : selection ? `Slide ${selection.slide + 1}` : 'Deck inteiro'}</small></header>
+      <header><span className="studio-agent-symbol"><Sparkles size={18} /></span><div className="studio-agent-heading"><span>DIREÇÃO CRIATIVA</span><strong>Agente OutDeck</strong></div>{onClose && <button className="studio-panel-close" onClick={onClose} aria-label="Ocultar agente" title="Ocultar agente"><PanelLeftClose size={17}/></button>}</header>
+      <div className="studio-chat-context"><span className="studio-agent-dot"/>Seu parceiro de criação<small>{creating ? 'Novo deck' : selection ? `Slide ${selection.slide + 1}` : 'Deck inteiro'}</small></div>
       <div className="studio-chat-list" ref={listRef} role="log" aria-live={busy ? 'off' : 'polite'} aria-label="Mensagens"
         onScroll={() => { const list = listRef.current; if (list) followLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 90; }}>
         {!chat.length && (
           <div className="studio-chat-empty">
-            <span className="studio-chat-greeting"><Sparkles size={19} /></span>
+            <span className="studio-chat-greeting"><Sparkles size={27} strokeWidth={1.5}/></span>
             <h3>{creating ? 'Vamos dar forma à sua ideia?' : 'Vamos melhorar este deck?'}</h3>
             <p>{discussing ? 'Explore a narrativa, compare caminhos e tire dúvidas. Neste modo, conversamos antes de mudar a apresentação.' : creating
               ? 'Conte o que você quer comunicar e para quem. Podemos pensar na narrativa e no visual juntos antes de criar.'
               : 'Converse sobre a apresentação ou peça uma mudança. O slide selecionado ajuda a dar contexto ao pedido.'}</p>
-            <div className="studio-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => send(text)}>{text}</button>)}</div>
+            <span className="studio-suggestion-label">UM PONTO DE PARTIDA</span><div className="studio-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => send(text)}><span>{text}</span><ArrowUpRight size={15}/></button>)}</div>
           </div>
         )}
         {chat.map((item) => (
@@ -122,7 +123,7 @@ export default function ChatPanel({ store }: { store: StudioStore }) {
           {busy ? <button className="button studio-stop" type="button" onClick={() => store.stopChat()} aria-label="Interromper resposta" title="Interromper resposta"><Square size={14} fill="currentColor" /></button>
             : <button className="button primary" type="submit" disabled={!draft.trim() || generationActive} aria-label="Enviar mensagem"><ArrowUp size={16} /></button>}
         </form>
-        <small className="studio-chat-mode-hint">{discussing ? 'Conversamos sem alterar o deck.' : 'Pergunte, explore ideias ou peça uma mudança.'}</small>
+        <div className="studio-composer-footer"><small className="studio-chat-mode-hint">{discussing ? 'Conversamos sem alterar o deck.' : 'Sua ideia, nossa próxima direção.'}</small><span><kbd>↵</kbd> enviar</span></div>
       </div>
     </section>
   );

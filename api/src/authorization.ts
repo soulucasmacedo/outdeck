@@ -10,6 +10,7 @@ export async function authorizeMutation(request: FastifyRequest): Promise<boolea
   if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return true;
   const route = request.routeOptions.url ?? '';
   if (route.endsWith('/design/chart')) return true;
+  if (route.endsWith('/designs/:id/export')) return true;
   if (principal.role === 'viewer') return false;
   if (request.method === 'DELETE' && route.includes('/media/assets/')) return false;
   const params = request.params as Record<string, string>;

@@ -22,7 +22,6 @@ pub const TEX_IMAGE_BASE: u32 = 2;
 
 pub const FLOATS_PER_VERTEX: usize = 8;
 
-const WORLD_BG: [u8; 3] = [0x2b, 0x20, 0x1f];
 const ACCENT: [u8; 3] = [0x3b, 0x82, 0xf6];
 const PLACEHOLDER_INK: [u8; 3] = [0x8a, 0x7a, 0x72];
 const IMAGE_PENDING: [u8; 3] = [0xd9, 0xd2, 0xcb];
@@ -472,8 +471,7 @@ impl Renderer {
     fn paint(&mut self, scene: Option<&mut Scene>, inp: &FrameInput) {
         let view = inp.view;
         let (dw, dh) = view.device_size();
-        let bg = premul(WORLD_BG, 1.0);
-        self.list.quad(TEX_SOLID, [Vtx::solid((0.0, 0.0), bg), Vtx::solid((dw, 0.0), bg), Vtx::solid((dw, dh), bg), Vtx::solid((0.0, dh), bg)]);
+        // The host paints the workspace outside slides. Slide backgrounds below remain opaque.
         let Some(scene) = scene else { return };
 
         let w2d = view.world_to_device();

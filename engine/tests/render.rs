@@ -57,7 +57,7 @@ struct Canvas {
 
 impl Canvas {
     fn new(w: usize, h: usize) -> Canvas {
-        Canvas { w, h, px: vec![[0.0, 0.0, 0.0, 1.0]; w * h] }
+        Canvas { w, h, px: vec![[0.0, 0.0, 0.0, 0.0]; w * h] }
     }
 
     /// Rasterizes the engine's current draw list with premultiplied
@@ -221,10 +221,11 @@ fn renders_slide_one_headless() {
     e.camera_focus_slide(0);
     let c = render(&mut e, "slide1");
 
-    // World background in the corner, slide background in an empty area.
-    assert!(close(c.rgb(2, 2), [0x2b, 0x20, 0x1f], 2), "world bg {:?}", c.rgb(2, 2));
+    // The host's workspace remains visible through the corner; slides remain opaque.
+    assert_eq!(c.px[2 * c.w + 2], [0.0, 0.0, 0.0, 0.0]);
     let (x, y) = to_px(&e, 0, 300_000.0, 6_600_000.0);
     assert!(close(c.rgb(x, y), [0xF5, 0xEF, 0xE6], 1), "slide bg {:?}", c.rgb(x, y));
+    assert!((c.px[y * c.w + x][3] - 1.0).abs() < 1e-6, "slide background must remain opaque");
 
     // Title area contains dark text pixels close to the text color.
     let (x0, y0) = to_px(&e, 0, 685_800.0, 457_200.0);

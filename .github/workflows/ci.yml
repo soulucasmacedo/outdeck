@@ -6,6 +6,53 @@ on:
     branches: [main]
 
 jobs:
+  design-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cargo test --locked --manifest-path design-core/Cargo.toml
+      - run: cargo build --locked --release --target wasm32-unknown-unknown --manifest-path design-core/Cargo.toml
+      - run: cd packages/design-model && npm ci && npm test
+
+  design-renderer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - run: cargo test --locked --manifest-path design-renderer/Cargo.toml --no-default-features
+      - run: cargo check --locked --target wasm32-unknown-unknown --manifest-path design-renderer/Cargo.toml
+
+  design-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --manifest-path design-core/Cargo.toml
+      - run: cd packages/deck-model && npm ci && npm run build
+      - run: cd packages/design-model && npm ci && npm run build
+      - run: cd api && npm ci --install-links && npm run build
+      - run: node --test api/tests/design-agent.cjs api/tests/design-auth.cjs api/tests/design-provider.cjs api/tests/design-references.cjs api/tests/design-briefing.cjs
+
+  design-export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --manifest-path design-export/Cargo.toml
+      - run: cd packages/deck-model && npm ci && npm run build
+      - run: cd packages/design-model && npm ci && npm run build
+      - run: cd api && npm ci --install-links && npm run build
+      - run: node --test api/scripts/test-design-exports.cjs
+
   deck-model:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: packages/deck-model } }
@@ -16,6 +63,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node ../../ops/project-design/validate.mjs
+      - name: Validate generation account routing without AI calls
+        run: |
+          node ../../ops/generation-ai/test-workflow.cjs
+          node ../../ops/incidents/20261006/validate-provider.cjs
 
   api:
     runs-on: ubuntu-latest
@@ -24,9 +75,26 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: cd packages/deck-model && npm ci && npm run build
+      - run: cd packages/design-model && npm ci && npm run build
       - run: cd api && npm ci --install-links && npx tsc --noEmit
       - run: cd api && npm run test:streaming
       - run: docker build --build-arg SOURCE_REVISION=${{ github.sha }} -f api/Dockerfile -t outdeck-api:ci .
+      - name: Package verified API image for isolated acceptance
+        env:
+          SOURCE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+          BUILD_REVISION: ${{ github.sha }}
+          BUILD_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/outdeck-api"
+          docker save outdeck-api:ci | gzip -1 > "$RUNNER_TEMP/outdeck-api/api-image.tar.gz"
+          (cd "$RUNNER_TEMP/outdeck-api" && sha256sum api-image.tar.gz > sha256sums.txt)
+          printf '{"source_revision":"%s","build_revision":"%s","run_id":"%s"}\n' "$SOURCE_REVISION" "$BUILD_REVISION" "$BUILD_RUN_ID" > "$RUNNER_TEMP/outdeck-api/manifest.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: outdeck-api
+          path: ${{ runner.temp }}/outdeck-api/
+          retention-days: 3
 
   web:
     runs-on: ubuntu-latest
@@ -39,9 +107,35 @@ jobs:
         with: { targets: wasm32-unknown-unknown }
       - run: npm ci
       - run: node ../../../engine/build.mjs
+      - run: cargo install wasm-bindgen-cli --version 0.2.116 --locked
+      - run: node ../../../design-renderer/build.mjs
+      - run: cargo build --locked --manifest-path ../../../design-core/Cargo.toml
+      - run: cargo build --locked --manifest-path ../../../design-export/Cargo.toml
+      - run: npm install --prefix "$RUNNER_TEMP/design-browser" --no-audit --no-fund playwright@1.56.1
+      - run: '"$RUNNER_TEMP/design-browser/node_modules/.bin/playwright" install --with-deps chromium'
+      - name: Native editor browser smoke without AI
+        run: node scripts/design-smoke.mjs
+        env:
+          DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
+          DESIGN_SMOKE_EXPORT: '1'
+      - name: Compile controller for conversation regression
+        run: |
+          cd ../../../packages/deck-model && npm ci && npm run build
+          cd ../design-model && npm ci && npm run build
+          cd ../../api && npm ci --install-links && npm run build
+      - name: Contextual creation and title edit in the browser without AI
+        run: node scripts/design-conversation-smoke.mjs
+        env:
+          DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
+      - name: Reference library and persisted approval in the browser without AI
+        run: node scripts/design-conversation-smoke.mjs
+        env:
+          DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
+          DESIGN_SMOKE_APPROVAL: '1'
       - run: npm run test:chat
       - run: npm run build
       - run: test -s dist/engine/outdeck_engine.wasm && test $(find dist/fonts -name '*.ttf' | wc -l) -eq 10
+      - run: test -s dist/design/design_renderer_bg.wasm && test -s dist/design/design_core.wasm
       - uses: actions/upload-artifact@v4
         with:
           name: outdeck-web
@@ -90,6 +184,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: cd packages/deck-model && npm ci && npm run build
+      - run: cd packages/design-model && npm ci && npm run build
       - run: cd api && npm ci --install-links
       - run: docker exec ${{ job.services.postgres.id }} psql -U postgres -d outdeck_reliability_test_ci -c 'CREATE ROLE pptx_studio;'
       - name: Apply clean database schema and migrations
@@ -98,3 +193,8 @@ jobs:
             docker exec -i ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U postgres -d outdeck_reliability_test_ci < "$migration"
           done
       - run: cd api && npm run test:reliability
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --manifest-path design-core/Cargo.toml
+      - run: cd api && node --test scripts/test-design-documents.cjs
+      - run: cd api && node --test scripts/test-design-references.cjs
+      - run: cd api && node --test scripts/test-design-briefing.cjs

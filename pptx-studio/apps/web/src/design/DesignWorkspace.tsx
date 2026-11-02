@@ -1,0 +1,970 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Circle,
+  Copy,
+  Eye,
+  EyeOff,
+  Group,
+  ImagePlus,
+  Layers,
+  Lock,
+  Plus,
+  Redo2,
+  Square,
+  Trash2,
+  Type,
+  Undo2,
+  Unlock,
+  Spline,
+} from "lucide-react";
+import type {
+  Artboard,
+  DesignDocument,
+  Node,
+  Operation,
+} from "@outdeck/design-model";
+import { api, uploadAsset } from "../api";
+import type { AssetReference, PexelsPhoto } from "../types";
+import DesignCanvas from "./DesignCanvas";
+import Inspector from "./Inspector";
+import AgentPanel from "./AgentPanel";
+import ExportPanel from "./ExportPanel";
+import ArtboardStrip from './ArtboardStrip';
+import { rgb, uid } from "./types";
+import type { DesignDispatch, DesignState } from "./types";
+import "./design.css";
+
+const presets = [
+  { name: "Apresentação", w: 1600, h: 900 },
+  { name: "Post quadrado", w: 1080, h: 1080 },
+  { name: "Story", w: 1080, h: 1920 },
+  { name: "A4", w: 794, h: 1123 },
+];
+type Listed = {
+  id: string;
+  title: string;
+  artboard_count: number;
+  version: number;
+};
+export default function DesignWorkspace({ id }: { id?: string }) {
+  const [state, setState] = useState<DesignState | null>(null),
+    current = useRef<DesignState | null>(null);
+  const [items, setItems] = useState<Listed[]>([]),
+    [selected, select] = useState<string[]>([]),
+    [active, setActive] = useState("");
+  const [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [busy, setBusy] = useState(false),
+    pending = useRef(false);
+  const [tab, setTab] = useState<"chat" | "layers" | "images">("chat"),
+    [query, setQuery] = useState(""),
+    [photos, setPhotos] = useState<PexelsPhoto[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+  const [overview,setOverview]=useState(false),[showInspector,setShowInspector]=useState(()=>window.innerWidth>1100);
+  const firstCreated=useRef<string|null>(null);
+  useEffect(()=>{const media=window.matchMedia('(max-width:760px)');const change=()=>{if(media.matches)setShowInspector(false);};media.addEventListener('change',change);return()=>media.removeEventListener('change',change);},[]);
+  const adopt = useCallback((next: DesignState) => {
+    if (
+      current.current &&
+      current.current.document.id === next.document.id &&
+      current.current.document.version > next.document.version
+    )
+      return;
+    current.current = next;
+    setState(next);
+    setNotice(
+      next.receipt
+        ? next.receipt.changed
+          ? `Salvo · versão ${next.document.version}`
+          : "Nenhuma alteração foi necessária."
+        : "",
+    );
+    select((ids) => ids.filter((value) => !!next.document.nodes[value]));
+    setActive((value) =>
+      next.document.artboards.some((a) => a.id === value)
+        ? value
+        : (next.document.artboards[0]?.id ?? ""),
+    );
+  }, []);
+  useEffect(() => {
+    const abort = new AbortController();
+    current.current = null;
+    setState(null);
+    setError("");
+    if (id)
+      void api<DesignState>(`/designs/${id}`, { signal: abort.signal })
+        .then(adopt)
+        .catch((e) => {
+          if (!abort.signal.aborted) setError(e.message);
+        });
+    else
+      void api<{ items: Listed[] }>("/designs", { signal: abort.signal })
+        .then((value) => setItems(value.items))
+        .catch((e) => {
+          if (!abort.signal.aborted) setError(e.message);
+        });
+    return () => abort.abort();
+  }, [id, adopt]);
+  const perform = useCallback(
+    async (path: string, payload: Record<string, unknown>) => {
+      if (pending.current)
+        throw new Error("Aguarde a operação atual terminar.");
+      pending.current = true;
+      setBusy(true);
+      setError("");
+      setNotice("");
+      try {
+        const next = await api<DesignState>(path, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        adopt(next);
+        setNotice(
+          next.receipt
+            ? next.receipt.changed
+              ? `Salvo · versão ${next.document.version}`
+              : "Nenhuma alteração foi necessária."
+            : "Documento criado.",
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Não foi possível salvar.");
+        if (id && (e as { status?: number }).status === 409)
+          adopt(await api<DesignState>(`/designs/${id}`));
+        throw e;
+      } finally {
+        pending.current = false;
+        setBusy(false);
+      }
+    },
+    [id, adopt],
+  );
+  const dispatch: DesignDispatch = useCallback(
+    async (operations, summary) => {
+      const snapshot = current.current;
+      if (!snapshot || !id) return;
+      await perform(`/designs/${id}/ops`, {
+        operation_id: crypto.randomUUID(),
+        base_version: snapshot.document.version,
+        operations,
+        summary,
+      });
+    },
+    [id, perform],
+  );
+  // UI event handlers report failures in the banner; pointer transactions can await/revert.
+  const act = (operations: Operation[], summary: string) =>
+    void dispatch(operations, summary).catch(() => undefined);
+  const doc = state?.document,
+    board = doc?.artboards.find((a) => a.id === active) ?? doc?.artboards[0];
+  async function importProject(file: File) {
+    setBusy(true);
+    setError("");
+    try {
+      if (file.size > 12 * 1024 * 1024)
+        throw new Error("O projeto pode ter at? 12 MB.");
+      const value = await api<DesignState>("/designs/import", {
+        method: "POST",
+        body: JSON.stringify({ document: JSON.parse(await file.text()) }),
+      });
+      location.hash = `/design/${value.document.id}`;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Projeto inv?lido.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function create(preset = presets[0]) {
+    setBusy(true);
+    setError("");
+    try {
+      const value = await api<DesignState>("/designs", {
+        method: "POST",
+        body: JSON.stringify({ title: `Novo ${preset.name.toLowerCase()}` }),
+      });
+      const artboard: Artboard = {
+        id: uid("artboard"),
+        name: `${preset.name} 1`,
+        frame: { x: 0, y: 0, w: preset.w, h: preset.h },
+        background: { type: "solid", color: rgb("#F4F0E6") },
+      };
+      await api(`/designs/${value.document.id}/ops`, {
+        method: "POST",
+        body: JSON.stringify({
+          operation_id: crypto.randomUUID(),
+          base_version: 0,
+          operations: [{ op: "artboard.add", artboard }],
+          summary: "Criar primeira prancheta",
+        }),
+      });
+      location.hash = `/design/${value.document.id}`;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível criar.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function addBoard(preset: (typeof presets)[number]) {
+    if (!doc) return;
+    const right = Math.max(
+      0,
+      ...doc.artboards.map((a) => a.frame.x + a.frame.w),
+    );
+    const artboard: Artboard = {
+      id: uid("artboard"),
+      name: `${preset.name} ${doc.artboards.length + 1}`,
+      frame: {
+        x: right + (doc.artboards.length ? 100 : 0),
+        y: 0,
+        w: preset.w,
+        h: preset.h,
+      },
+      background: { type: "solid", color: rgb("#F4F0E6") },
+    };
+    act([{ op: "artboard.add", artboard }], "Adicionar prancheta");
+    setActive(artboard.id);
+    select([]);
+  }
+  function add(kind: "rect" | "ellipse" | "text" | "path") {
+    if (!doc || !board) return;
+    const base = {
+      id: uid(kind),
+      artboard_id: board.id,
+      name: {
+        rect: "Retângulo",
+        ellipse: "Elipse",
+        text: "Texto",
+        path: "Caminho Bézier",
+      }[kind],
+      frame: {
+        x: board.frame.w * 0.15,
+        y: board.frame.h * 0.2,
+        w: board.frame.w * 0.35,
+        h: board.frame.h * 0.25,
+      },
+      z_index:
+        Math.max(
+          0,
+          ...Object.values(doc.nodes)
+            .filter((n) => n.artboard_id === board.id)
+            .map((n) => n.z_index ?? 0),
+        ) + 1,
+    };
+    const node: Node =
+      kind === "text"
+        ? {
+            ...base,
+            kind,
+            text: {
+              runs: [
+                {
+                  text: "Sua próxima grande ideia.",
+                  font_id: Object.keys(doc.fonts)[0],
+                  font_size: 48,
+                  fill: { type: "solid", color: rgb("#293329") },
+                },
+              ],
+              line_height: 1.2,
+            },
+          }
+        : kind === "path"
+          ? {
+              ...base,
+              kind,
+              path: {
+                commands: [
+                  { op: "move", x: 0, y: 100 },
+                  {
+                    op: "cubic",
+                    x1: 60,
+                    y1: -80,
+                    x2: 200,
+                    y2: 240,
+                    x: 300,
+                    y: 40,
+                  },
+                ],
+              },
+              style: {
+                stroke: {
+                  width: 8,
+                  paint: { type: "solid", color: rgb("#708453") },
+                  cap: "round",
+                },
+              },
+            }
+          : {
+              ...base,
+              kind,
+              style: {
+                fills: [{ type: "solid", color: rgb("#A7B885") }],
+                corner_radii: { tl: 24, tr: 24, bl: 24, br: 24 },
+              },
+            };
+    void dispatch([{ op: "node.add", node }], `Inserir ${node.name}`)
+      .then(() => select([node.id]))
+      .catch(() => undefined);
+  }
+  function group() {
+    if (!doc || selected.length < 2) return;
+    const nodes = selected.map((value) => doc.nodes[value]);
+    if (
+      nodes.some(
+        (n) =>
+          n.locked ||
+          n.rotation ||
+          n.parent_id !== nodes[0].parent_id ||
+          n.artboard_id !== nodes[0].artboard_id,
+      )
+    ) {
+      setError("Selecione objetos sem rotação e com o mesmo grupo de origem.");
+      return;
+    }
+    const x = Math.min(...nodes.map((n) => n.frame.x)),
+      y = Math.min(...nodes.map((n) => n.frame.y));
+    const node: Node = {
+      id: uid("group"),
+      kind: "group",
+      name: "Grupo",
+      parent_id: nodes[0].parent_id,
+      artboard_id: nodes[0].artboard_id,
+      frame: {
+        x,
+        y,
+        w: Math.max(...nodes.map((n) => n.frame.x + n.frame.w)) - x,
+        h: Math.max(...nodes.map((n) => n.frame.y + n.frame.h)) - y,
+      },
+      z_index: Math.min(...nodes.map((n) => n.z_index ?? 0)),
+    };
+    void dispatch(
+      [
+        { op: "node.add", node },
+        ...nodes.map(
+          (n): Operation => ({
+            op: "node.update",
+            id: n.id,
+            patch: {
+              parent_id: node.id,
+              frame: { ...n.frame, x: n.frame.x - x, y: n.frame.y - y },
+            },
+          }),
+        ),
+      ],
+      "Agrupar objetos",
+    )
+      .then(() => select([node.id]))
+      .catch(() => undefined);
+  }
+  function ungroup() {
+    if (!doc || selected.length !== 1) return;
+    const group = doc.nodes[selected[0]];
+    if (group.kind !== "group") return;
+    if (
+      group.rotation ||
+      group.clip_content ||
+      (group.style?.opacity ?? 1) !== 1 ||
+      (group.style?.blend_mode ?? "normal") !== "normal" ||
+      group.style?.effects?.length ||
+      group.style?.fills?.length ||
+      group.style?.stroke
+    ) {
+      setError(
+        "Para preservar a apar?ncia, remova rota??o, recorte e efeitos do grupo antes de desagrupar.",
+      );
+      return;
+    }
+    const children = Object.values(doc.nodes).filter(
+      (n) => n.parent_id === group.id,
+    );
+    act(
+      [
+        ...children.map(
+          (n): Operation => ({
+            op: "node.update",
+            id: n.id,
+            patch: {
+              parent_id: group.parent_id ?? null,
+              frame: {
+                ...n.frame,
+                x: n.frame.x + group.frame.x,
+                y: n.frame.y + group.frame.y,
+              },
+            },
+          }),
+        ),
+        { op: "node.remove", id: group.id },
+      ],
+      "Desagrupar objetos",
+    );
+  }
+  function duplicate() {
+    if (!doc || !selected.length) return;
+    const ids = new Set(selected);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const n of Object.values(doc.nodes))
+        if (n.parent_id && ids.has(n.parent_id) && !ids.has(n.id)) {
+          ids.add(n.id);
+          changed = true;
+        }
+    }
+    const mapping = new Map([...ids].map((value) => [value, uid("copy")]));
+    const ops = [...ids].map((value): Operation => {
+      const n = structuredClone(doc.nodes[value]);
+      n.id = mapping.get(value)!;
+      const carried = n.parent_id && mapping.has(n.parent_id);
+      n.parent_id = n.parent_id
+        ? (mapping.get(n.parent_id) ?? n.parent_id)
+        : null;
+      if (!carried) {
+        n.frame.x += 32;
+        n.frame.y += 32;
+      }
+      n.locked = false;
+      n.user_edited = false;
+      return { op: "node.add", node: n };
+    });
+    act(ops, "Duplicar seleção");
+  }
+  function align(axis: "x" | "y") {
+    if (!doc || selected.length < 2) return;
+    const nodes = selected.map((value) => doc.nodes[value]);
+    if (
+      nodes.some(
+        (n) =>
+          n.parent_id !== nodes[0].parent_id ||
+          n.artboard_id !== nodes[0].artboard_id,
+      )
+    ) {
+      setError("Alinhe objetos do mesmo grupo e prancheta.");
+      return;
+    }
+    const min = Math.min(...nodes.map((n) => n.frame[axis]));
+    act(
+      nodes.map((n) => ({
+        op: "node.update",
+        id: n.id,
+        patch: { frame: { ...n.frame, [axis]: min } },
+      })),
+      "Alinhar seleção",
+    );
+  }
+  async function insertAsset(asset: AssetReference) {
+    if (!board || !doc) return;
+    const assetId = `image:${asset.asset_id}`,
+      target = selected.length === 1 ? doc.nodes[selected[0]] : undefined;
+    const node: Node =
+      target?.kind === "image"
+        ? { ...target, image: { ...target.image, asset_id: assetId } }
+        : {
+            id: uid("image"),
+            kind: "image",
+            name: asset.alt_text || "Imagem",
+            artboard_id: board.id,
+            frame: {
+              x: 80,
+              y: 80,
+              w: board.frame.w * 0.6,
+              h: board.frame.h * 0.6,
+            },
+            z_index: 1,
+            image: { asset_id: assetId, fit: "cover" },
+          };
+    await dispatch(
+      [
+        {
+          op: "asset.put",
+          asset: {
+            id: assetId,
+            kind: "image",
+            uri: `/api/v1/media/assets/${asset.asset_id}`,
+            media_type: /\.png$/i.test(asset.storage_key)
+              ? "image/png"
+              : /\.webp$/i.test(asset.storage_key)
+                ? "image/webp"
+                : "image/jpeg",
+            metadata: {
+              source: asset.source,
+              alt: asset.alt_text ?? "",
+              photographer: asset.photographer ?? "",
+              photographer_url: asset.photographer_url ?? "",
+              source_url: asset.source_url ?? "",
+            },
+          },
+        },
+        { op: target?.kind === "image" ? "node.replace" : "node.add", node },
+      ],
+      target?.kind === "image" ? "Substituir imagem" : "Inserir imagem",
+    );
+    select([node.id]);
+  }
+  async function searchPhotos() {
+    setBusy(true);
+    setError("");
+    try {
+      const value = await api<{ photos: typeof photos }>(
+        `/media/pexels/search?q=${encodeURIComponent(query)}&per_page=12`,
+      );
+      setPhotos(value.photos);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function history(direction: "undo" | "redo") {
+    if (doc)
+      void perform(`/designs/${doc.id}/${direction}`, {
+        operation_id: crypto.randomUUID(),
+        base_version: doc.version,
+      }).catch(() => undefined);
+  }
+  const layers = (
+    document: DesignDocument,
+    parent: string | null = null,
+    depth = 0,
+  ): React.ReactNode =>
+    Object.values(document.nodes)
+      .filter(
+        (n) => n.artboard_id === board?.id && (n.parent_id ?? null) === parent,
+      )
+      .sort(
+        (a, b) =>
+          (b.z_index ?? 0) - (a.z_index ?? 0) || a.id.localeCompare(b.id),
+      )
+      .map((n) => (
+        <div key={n.id}>
+          <div
+            className={`design-layer ${selected.includes(n.id) ? "selected" : ""}`}
+            style={{ paddingLeft: 10 + depth * 14 }}
+          >
+            <button
+              onClick={(e) =>
+                select(
+                  e.shiftKey
+                    ? selected.includes(n.id)
+                      ? selected.filter((v) => v !== n.id)
+                      : [...selected, n.id]
+                    : [n.id],
+                )
+              }
+            >
+              {n.kind === "group" ? <Group size={14} /> : <Layers size={14} />}
+              <span>{n.name || n.kind}</span>
+            </button>
+            <button
+              aria-label={`${n.visible === false ? "Mostrar" : "Ocultar"} ${n.name}`}
+              onClick={() =>
+                act(
+                  [
+                    {
+                      op: "node.update",
+                      id: n.id,
+                      patch: { visible: n.visible === false },
+                    },
+                  ],
+                  "Visibilidade",
+                )
+              }
+            >
+              {n.visible === false ? <EyeOff size={13} /> : <Eye size={13} />}
+            </button>
+            <button
+              aria-label={`${n.locked ? "Desbloquear" : "Bloquear"} ${n.name}`}
+              onClick={() =>
+                act(
+                  [
+                    {
+                      op: "node.update",
+                      id: n.id,
+                      patch: { locked: !n.locked },
+                    },
+                  ],
+                  "Bloqueio",
+                )
+              }
+            >
+              {n.locked ? <Lock size={13} /> : <Unlock size={13} />}
+            </button>
+          </div>
+          {layers(document, n.id, depth + 1)}
+        </div>
+      ));
+  return (
+    <div className="design-workspace">
+      <header className="design-topbar">
+        <a href={id ? "#/design" : "#/overview"}>
+          <ArrowLeft size={18} />
+          <span>
+            outdeck <b>DESIGN</b>
+          </span>
+        </a>
+        {doc ? (
+          <input
+            aria-label="Título do design"
+            key={`${doc.id}:${doc.title}`}
+            defaultValue={doc.title}
+            onBlur={(e) => {
+              if (e.target.value !== doc.title)
+                act(
+                  [{ op: "document.title", title: e.target.value }],
+                  "Renomear design",
+                );
+            }}
+          />
+        ) : (
+          <span>Seu espaço de criação</span>
+        )}
+        <span className="design-save-state" role="status">
+          {busy
+            ? "Salvando…"
+            : notice || (doc ? `Versão ${doc.version}` : "Documento nativo")}
+        </span>
+        {doc && (
+          <>
+            <button
+              title="Desfazer"
+              aria-label="Desfazer"
+              disabled={busy || !state?.canUndo}
+              onClick={() => history("undo")}
+            >
+              <Undo2 size={18} />
+            </button>
+            <button
+              title="Refazer"
+              aria-label="Refazer"
+              disabled={busy || !state?.canRedo}
+              onClick={() => history("redo")}
+            >
+              <Redo2 size={18} />
+            </button>
+            <ExportPanel document={doc} activeArtboard={board?.id} />
+          </>
+        )}
+      </header>
+      {error && (
+        <div className="design-error" role="alert">
+          {error}
+          <button onClick={() => setError("")}>×</button>
+        </div>
+      )}
+      {!id ? (
+        <main className="design-library">
+          <span className="design-eyebrow">
+            DO PRIMEIRO TRAÇO À PRÓXIMA IDEIA
+          </span>
+          <h1>
+            Um espaço.
+            <br />
+            Muitas possibilidades.
+          </h1>
+          <p>Apresentações, posts e histórias no mesmo canvas.</p>
+          <div className="design-presets">
+            {presets.map((p) => (
+              <button
+                disabled={busy}
+                key={p.name}
+                onClick={() => void create(p)}
+              >
+                <Plus size={20} />
+                <strong>{p.name}</strong>
+                <small>
+                  {p.w} × {p.h}
+                </small>
+              </button>
+            ))}
+          </div>
+          <label className="design-import-project">
+            Abrir projeto .outdeck
+            <input
+              type="file"
+              accept=".outdeck,.json"
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void importProject(file);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <h2>Continue criando.</h2>
+          <div className="design-files">
+            {items.map((item) => (
+              <a key={item.id} href={`#/design/${item.id}`}>
+                <Layers size={26} />
+                <strong>{item.title}</strong>
+                <small>
+                  {item.artboard_count} pranchetas · v{item.version}
+                </small>
+              </a>
+            ))}
+          </div>
+          {!items.length && <p>Seus projetos aparecerão aqui.</p>}
+        </main>
+      ) : doc ? (
+        <>
+          <div className="design-toolbar" aria-label="Ferramentas">
+            <button
+              disabled={busy || !board}
+              onClick={() => add("rect")}
+              title="Retângulo"
+            >
+              <Square size={18} />
+              <span>Forma</span>
+            </button>
+            <button
+              disabled={busy || !board}
+              onClick={() => add("ellipse")}
+              title="Elipse"
+            >
+              <Circle size={18} />
+            </button>
+            <button
+              disabled={busy || !board}
+              onClick={() => add("text")}
+              title="Texto"
+            >
+              <Type size={19} />
+            </button>
+            <button
+              disabled={busy || !board}
+              onClick={() => add("path")}
+              title="Caminho Bézier"
+            >
+              <Spline size={19} />
+            </button>
+            <button onClick={() => setTab("images")} title="Imagens">
+              <ImagePlus size={19} />
+            </button>
+            <i />
+            <button
+              disabled={busy || selected.length < 2}
+              onClick={group}
+              title="Agrupar"
+            >
+              <Group size={19} />
+            </button>
+            <button
+              disabled={
+                busy ||
+                selected.length !== 1 ||
+                doc.nodes[selected[0]]?.kind !== "group"
+              }
+              onClick={ungroup}
+            >
+              Desagrupar
+            </button>
+            <button
+              disabled={busy || !selected.length}
+              onClick={duplicate}
+              title="Duplicar"
+            >
+              <Copy size={18} />
+            </button>
+            <button
+              disabled={busy || selected.length < 2}
+              onClick={() => align("x")}
+            >
+              Alinhar E
+            </button>
+            <button
+              disabled={busy || selected.length < 2}
+              onClick={() => align("y")}
+            >
+              Alinhar topo
+            </button>
+            <button
+              disabled={busy || !selected.length}
+              onClick={() =>
+                act(
+                  selected
+                    .filter(
+                      (value) =>
+                        !doc.nodes[value].parent_id ||
+                        !selected.includes(doc.nodes[value].parent_id!),
+                    )
+                    .map((value) => ({
+                      op: "node.remove",
+                      id: value,
+                      cascade: true,
+                    })),
+                  "Excluir seleção",
+                )
+              }
+              title="Excluir seleção"
+            >
+              <Trash2 size={18} />
+            </button>
+            <span className="design-toolbar-spacer" />
+            <button aria-label="Mostrar propriedades" aria-pressed={showInspector} onClick={()=>setShowInspector(v=>!v)}>Propriedades</button>
+            <select
+              aria-label="Adicionar prancheta"
+              value=""
+              disabled={busy}
+              onChange={(e) => {
+                const p = presets.find((v) => v.name === e.target.value);
+                if (p) addBoard(p);
+              }}
+            >
+              <option value="">+ Prancheta</option>
+              {presets.map((p) => (
+                <option key={p.name}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className={`design-editor-grid${showInspector?'':' inspector-collapsed'}`}>
+            <div className="design-sidebar">
+              <div className="design-tabs">
+                <button className={tab==='chat'?'active':''} onClick={()=>setTab('chat')}>Agente</button>
+                <button
+                  className={tab === "layers" ? "active" : ""}
+                  onClick={() => setTab("layers")}
+                >
+                  Camadas
+                </button>
+                <button
+                  className={tab === "images" ? "active" : ""}
+                  onClick={() => setTab("images")}
+                >
+                  Imagens
+                </button>
+              </div>
+              <div className="design-chat-dock" hidden={tab!=='chat'}>
+                <AgentPanel designId={doc.id} selected={selected} activeArtboard={board?.id}
+                  onComplete={()=>{if(firstCreated.current){setActive(firstCreated.current);select([]);firstCreated.current=null;}}}
+                  adopt={(next)=>{
+                    const previous=current.current?.document;
+                    const oldBoards=new Set(previous?.artboards.map(a=>a.id));
+                    const added=next.document.artboards.filter(a=>!oldBoards.has(a.id));
+                    const cover=next.document.artboards.find(a=>a.metadata?.generation_index===0&&a.metadata.generation_request_id!==previous?.artboards.find(b=>b.id===a.id)?.metadata?.generation_request_id);
+                    if(cover&&!firstCreated.current)firstCreated.current=cover.id;
+                    else if(added.length&&!firstCreated.current)firstCreated.current=added[0].id;
+                    adopt(next);
+                    if(added.length){setActive(added[added.length-1].id);select([]);}
+                  }}/>
+              </div>
+            <aside className="design-layer-panel" hidden={tab==='chat'}>
+              {tab === "layers" ? (
+                <>
+                  <label className="design-field">
+                    <span>Prancheta ativa</span>
+                    <select
+                      value={board?.id ?? ""}
+                      onChange={(e) => {
+                        setActive(e.target.value);
+                        select([]);
+                      }}
+                    >
+                      {doc.artboards.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name} · {a.frame.w} × {a.frame.h}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {layers(doc)}
+                </>
+              ) : (
+                <div className="design-image-panel">
+                  <button
+                    disabled={busy || !board}
+                    className="design-secondary"
+                    onClick={() => input.current?.click()}
+                  >
+                    Enviar imagem
+                  </button>
+                  <input
+                    ref={input}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file)
+                        void uploadAsset(file)
+                          .then(insertAsset)
+                          .catch((err) => setError(err.message));
+                      e.target.value = "";
+                    }}
+                  />
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void searchPhotos();
+                    }}
+                  >
+                    <label>
+                      Pesquisar no Pexels
+                      <input
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="Natureza, arquitetura…"
+                      />
+                    </label>
+                    <button disabled={busy || !query.trim()}>Buscar</button>
+                  </form>
+                  <div className="design-photo-grid">
+                    {photos.map((photo) => (
+                      <button
+                        disabled={busy || !board}
+                        key={photo.id}
+                        title={`Inserir foto de ${photo.photographer}`}
+                        onClick={() => {
+                          void api<AssetReference>("/media/pexels/import", {
+                            method: "POST",
+                            body: JSON.stringify({ photoId: photo.id }),
+                          })
+                            .then(insertAsset)
+                            .catch((e) => setError(e.message));
+                        }}
+                      >
+                        <img src={photo.preview_url} alt={photo.alt} />
+                        <small>{photo.photographer}</small>
+                      </button>
+                    ))}
+                  </div>
+                  <p>
+                    Uma imagem selecionada é substituída; sua geometria e seus
+                    efeitos são preservados.
+                  </p>
+                </div>
+              )}
+            </aside>
+            </div>
+            <main className="design-stage">
+            <div className="design-stage-heading"><span><b>{String(doc.artboards.findIndex(a=>a.id===board?.id)+1).padStart(2,'0')}</b> {board?.name || 'Sua próxima página'}</span><button aria-pressed={overview} onClick={()=>setOverview(v=>!v)}>{overview?'Página atual':'Visão geral'}</button></div>
+            <DesignCanvas
+              document={doc}
+              selected={selected}
+              activeArtboard={board?.id}
+              overview={overview}
+              onSelect={(ids) => {
+                select(ids);
+                if(ids.length&&window.innerWidth>760)setShowInspector(true);
+                if (ids[0]) setActive(doc.nodes[ids[0]].artboard_id);
+              }}
+              dispatch={dispatch}
+            />
+            <ArtboardStrip document={doc} active={board?.id} onSelect={(id)=>{setActive(id);select([]);setOverview(false);}}/>
+            </main>
+            {showInspector && <div className="design-inspector-shell">
+            <button className="design-panel-close" aria-label="Fechar propriedades" onClick={()=>setShowInspector(false)}>Fechar propriedades ×</button>
+            <Inspector
+              document={doc}
+              selected={selected}
+              activeArtboard={board?.id}
+              dispatch={async (ops, summary) => {
+                await dispatch(ops, summary).catch(() => undefined);
+              }}
+            /></div>}
+          </div>
+        </>
+      ) : (
+        <div className="design-loading">
+          {error ? "Documento indisponível." : "Abrindo seu canvas…"}
+        </div>
+      )}
+    </div>
+  );
+}

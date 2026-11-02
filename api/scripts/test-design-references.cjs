@@ -1,0 +1,35 @@
+// Real PostgreSQL tests. No provider requests and no production databases.
+const {test,after}=require('node:test');
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const {readFileSync}=require('node:fs');
+const {resolve}=require('node:path');
+const db=require('../dist/db/index.js');
+const store=require('../dist/services/reference-store.js');
+const configured=Boolean(process.env.DATABASE_URL);
+if(configured)assert.match(new URL(process.env.DATABASE_URL).pathname.slice(1),/^outdeck_(design|reliability)_test_[a-z0-9_]+$/,'Refusing non-test database');
+after(()=>db.closePool());
+test('reference persistence, review, search, optimistic concurrency and durable ingestion budget',{skip:configured?false:'Set an isolated test DATABASE_URL'},async(t)=>{
+ const actor=randomUUID(),refs=[];const beforeLimit=process.env.REFERENCES_AI_DAILY_CALL_LIMIT;process.env.REFERENCES_AI_DAILY_CALL_LIMIT='100';
+ t.after(async()=>{await db.query('DELETE FROM design_reference_jobs WHERE actor_id=$1',[actor]);await db.query('DELETE FROM design_references WHERE created_by=$1',[actor]);await db.query('DELETE FROM users WHERE id=$1',[actor]);if(beforeLimit===undefined)delete process.env.REFERENCES_AI_DAILY_CALL_LIMIT;else process.env.REFERENCES_AI_DAILY_CALL_LIMIT=beforeLimit;});
+ await db.query("INSERT INTO users(id,email,password_hash,name,role) VALUES($1,$2,'offline-test','Reference admin','admin')",[actor,`references-${actor}@test.invalid`]);
+ const original=JSON.parse(readFileSync(resolve(__dirname,'../../docs/references/reference.example.json'),'utf8'));original.title='Reference '+actor;original.tags.push(actor.replace(/-/g,''));
+ const imported=await store.importReference(actor,original,null);refs.push(imported.reference.id);assert.equal(imported.duplicate,false);assert.equal(imported.reference.status,'draft');
+ const duplicate=await store.importReference(actor,original,null);assert.equal(duplicate.duplicate,true);assert.equal(duplicate.reference.id,imported.reference.id);
+ assert.equal((await store.findDesignReferences(actor.replace(/-/g,''))).length,0,'Draft must never enter retrieval');
+ const published=await store.updateReference(imported.reference.id,1,actor,original,'published',null);assert.equal(published.revision,2);
+ const matches=await store.findDesignReferences(actor.replace(/-/g,''));assert.equal(matches.length,1);assert.equal(matches[0].revision,2);
+ await assert.rejects(store.updateReference(published.id,1,actor,original,'draft',null),e=>e.code==='REFERENCE_CONFLICT');
+ const job=randomUUID(),reserved=await store.beginReferenceJob(published.id,2,actor,job,'text');assert.equal(reserved.replay,false);
+ await assert.rejects(store.beginReferenceJob(published.id,2,actor,randomUUID(),'text'),e=>e.code==='REFERENCE_AI_RUNNING');
+ await assert.rejects(store.updateReference(published.id,2,actor,original,'published',null),e=>e.code==='REFERENCE_CONFLICT');
+ const normalized=structuredClone(original);normalized.art_direction.concept='Uma direção revisada e aguardando aprovação.';
+ await store.finishReferenceJob(job,published.id,2,{content:normalized,usage:{neurons:12}});
+ const current=await store.readReference(published.id);assert.equal(current.revision,3);assert.equal(current.status,'needs_review');assert.deepEqual(current.original,original);assert.equal((await store.findDesignReferences(actor.replace(/-/g,''))).length,0);
+ const history=await db.query('SELECT revision,status,content FROM design_reference_versions WHERE reference_id=$1 ORDER BY revision',[published.id]);assert.equal(history.rowCount,3);assert.deepEqual(history.rows[0].content,original);assert.equal(history.rows[1].status,'published');assert.equal(history.rows[2].status,'needs_review');
+ const replay=await store.beginReferenceJob(published.id,2,actor,job,'text');assert.equal(replay.replay,true);assert.equal(replay.status,'completed');
+ await assert.rejects(store.lookupReferenceJob(published.id,2,actor,job,'vision'),e=>e.code==='REFERENCE_JOB_CONFLICT');
+ assert.equal((await store.lookupReferenceJob(published.id,2,actor,job,'text')).status,'completed');
+ process.env.REFERENCES_AI_DAILY_CALL_LIMIT='1';await assert.rejects(store.beginReferenceJob(published.id,3,actor,randomUUID(),'text'),e=>e.code==='REFERENCE_DAILY_LIMIT');
+ const list=await store.listReferences(actor.replace(/-/g,''));assert.equal(list.length,1);assert.equal(list[0].original,undefined);assert.equal(list[0].content.layout_studies,undefined);
+});

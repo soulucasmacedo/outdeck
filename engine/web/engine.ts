@@ -266,7 +266,7 @@ export class OutdeckEngine {
 
   /** Creates the engine: WebGL2 context, WASM instance and the 10 fonts. */
   static async create(canvas: HTMLCanvasElement, wasmUrl: string, fontBaseUrl: string): Promise<OutdeckEngine> {
-    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, premultipliedAlpha: true, depth: false, stencil: false });
+    const gl = canvas.getContext("webgl2", { alpha: true, antialias: false, premultipliedAlpha: true, depth: false, stencil: false });
     if (!gl) throw new Error("OutdeckEngine: WebGL2 indisponível");
     const base = fontBaseUrl.endsWith("/") ? fontBaseUrl : `${fontBaseUrl}/`;
     const [instance, fonts] = await Promise.all([
@@ -507,7 +507,8 @@ export class OutdeckEngine {
     const batches = new Uint32Array(ex.memory.buffer, ex.batches_ptr(), ex.batches_len());
 
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(0.169, 0.125, 0.122, 1);
+    // The workspace owns the area outside the slide; slide backgrounds remain part of the scene.
+    gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(this.program);
     gl.uniform2f(this.uSize, this.canvas.width, this.canvas.height);
