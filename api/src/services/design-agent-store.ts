@@ -3,6 +3,7 @@ import type { OutdeckPrincipal } from "../auth.js";
 import { getClient, query } from "../db/index.js";
 import { requireDesignOwner } from "./design-documents.js";
 import { DesignError } from "./design-core.js";
+import {referenceAiStatus} from './reference-model.js';
 import type {
   AgentContext,
   AgentInput,
@@ -106,6 +107,10 @@ export async function beginDesignAgentTurn(
         "DESIGN_AGENT_RUNNING",
         "Há outro pedido sendo executado neste documento.",
       );
+    for(const imageId of input.attachment_ids??[]){
+      const image=await client.query('SELECT 1 FROM design_briefing_images WHERE id=$1 AND design_id=$2 AND actor_id=$3',[imageId,designId,principal.id]);
+      if(!image.rowCount)throw new DesignError(404,'DESIGN_REFERENCE_MISSING','Esta imagem não pertence à sua conversa neste projeto.');
+    }
     const found = await client.query(
       `SELECT * FROM design_agent_tasks WHERE design_id=$1 AND actor_id=$2 ${input.task_id ? "AND id=$3" : ""} ORDER BY updated_at DESC LIMIT 1`,
       input.task_id
@@ -139,7 +144,7 @@ export async function beginDesignAgentTurn(
       [task.id],
     );
     await client.query(
-      "INSERT INTO design_agent_messages(id,task_id,design_id,actor_id,request_hash,message,status) VALUES($1,$2,$3,$4,$5,$6,'running')",
+      "INSERT INTO design_agent_messages(id,task_id,design_id,actor_id,request_hash,message,status,attachment_ids) VALUES($1,$2,$3,$4,$5,$6,'running',$7)",
       [
         input.message_id,
         task.id,
@@ -147,6 +152,7 @@ export async function beginDesignAgentTurn(
         principal.id,
         requestHash,
         input.message,
+        JSON.stringify(input.attachment_ids??[]),
       ],
     );
     await client.query("COMMIT");
@@ -230,8 +236,9 @@ export async function listDesignAgentTasks(
     [designId, principal.id],
   );
   const messages = await query(
-    "SELECT id,task_id,message,reply,status,error_code,receipts,created_at FROM design_agent_messages WHERE design_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 40",
+    "SELECT id,task_id,message,reply,status,error_code,receipts,created_at,attachment_ids FROM design_agent_messages WHERE design_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 40",
     [designId, principal.id],
   );
-  return { tasks: result.rows, messages: messages.rows.reverse() };
+  const images=await query('SELECT id,name,mime,octet_length(data) AS size FROM design_briefing_images WHERE design_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 12',[designId,principal.id]);
+  return { tasks: result.rows, messages: messages.rows.reverse(),attachments:images.rows,vision:referenceAiStatus() };
 }

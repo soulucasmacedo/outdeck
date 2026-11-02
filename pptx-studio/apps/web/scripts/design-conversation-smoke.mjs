@@ -14,7 +14,7 @@ const approval=process.env.DESIGN_SMOKE_APPROVAL==='1';
 if(approval)process.env.DESIGN_ART_DIRECTION_APPROVAL='1';
 const {referenceSchema}=require(path.join(root,'api/dist/services/reference-contract.js'));
 const referenceExample=JSON.parse(readFileSync(path.join(root,'docs/references/reference.example.json'),'utf8'));
-const references=[];let modelCalls=0;
+const references=[],briefingImages=[];let modelCalls=0,visionCalls=0,uploadCalls=0;
 const binary=process.env.DESIGN_CORE_BIN??path.join(root,'design-core/target/debug',`design-core${process.platform==='win32'?'.exe':''}`);
 process.env.DESIGN_CORE_BIN=binary;
 const moduleName=process.env.DESIGN_PLAYWRIGHT_MODULE??'playwright';
@@ -45,21 +45,27 @@ const api=createServer(async(req,res)=>{
   if(url.pathname.endsWith('/overview'))return send({totals:{},recentJobs:[],recentPresentations:[]});
   if(/\/(projects|presentations)$/.test(url.pathname))return send({items:[],meta:{total:0}});
   if(url.pathname===`/api/v1/designs/${id}`)return send(state());
-  if(url.pathname.endsWith('/agent/tasks'))return send({tasks:history.length?[task]:[],messages:history});
+  if(url.pathname.endsWith('/agent/tasks'))return send({tasks:history.length?[task]:[],messages:history,attachments:briefingImages.map(({data,...metadata})=>metadata),vision:{enabled:approval,licenseAccepted:approval}});
+  if(url.pathname.endsWith('/agent/attachments')&&req.method==='POST'){
+   uploadCalls++;const image={id:randomUUID(),name:input.name,mime:'image/png',size:68,data:Buffer.from(input.data_url.split(',')[1],'base64')};briefingImages.push(image);const {data,...metadata}=image;return send({attachment:metadata});
+  }
+  if(url.pathname.includes('/agent/attachments/')){const image=briefingImages.find(image=>url.pathname.endsWith('/'+image.id));assert.ok(image);res.writeHead(200,{'Content-Type':image.mime});res.end(image.data);return;}
   if(url.pathname.endsWith('/agent/messages')){
    res.writeHead(200,{'Content-Type':'text/event-stream','X-Accel-Buffering':'no'});
    const outcome=await runDesignAgentTurn({input,principal,state:state(),task,history,emit:(event,value)=>res.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`)},{
     checkpoint:async()=>{},
+    visualReference:async imageId=>{visionCalls++;assert.ok(briefingImages.some(image=>image.id===imageId));return{id:imageId,name:'moodboard.png',summary:'Contraste editorial com acento azul.',palette:['#1144AA'],typography:'Títulos amplos.',layout:'Assimetria e respiro.',imagery:'Formas e recortes.',adaptation:'Adaptar o ritmo ao briefing.',uncertainties:[]};},
     references:async()=>approval?[{id:randomUUID(),revision:1,title:'Editorial autoral',concept:'Uma narrativa com hierarquia e respiro.'}]:[],
     mutate:async c=>{const r=core({action:'apply',document,base_version:c.base_version,transaction_id:c.operation_id,actor:c.actor,operations:c.operations,editable_node_ids:c.editable_node_ids});document=r.document;return state(r.receipt);},
     model:async(messages,kind)=>{
      modelCalls++;
+     if(approval)assert.equal(JSON.parse(messages.findLast(m=>m.role==='user').content).visual_references[0].summary,'Contraste editorial com acento azul.');
      if(kind==='generation')return{tools:[{name:'compose_deck',title:'Conheça o OutDeck',theme:'citrus',direction:{concept:'Da conversa ao design com objetos editáveis.',typography:'Títulos amplos e apoio legível.',imagery:'Grafismos vetoriais com sobreposição de cartões.',rhythm:'Alternar destaque, conteúdo e fechamento.',palette:{paper:'#F4F4EC',ink:'#19302B',accent:'#D5F470',muted:'#728077',card:'#E6E9DE',alternate:'#C7D6F3'}},slides:titles.map((title,i)=>({layout:layouts[i],title,subtitle:'Converse, experimente e transforme ideias em apresentações e peças editáveis.',items:[{title:'Uma conversa com contexto',body:'Sua ideia orienta o conteúdo e a direção visual.'},{title:'Objetos de verdade',body:'Ajuste textos, formas e efeitos no canvas.'},{title:'Do seu jeito',body:'Exporte para apresentação, imagem ou documento.'}]}))}],done:true};
      const context=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(context.explicit_text_role,'title');
      return{tools:[{name:'edit_text',role:'title',text:'OutDeck: sua ideia merece um design à altura'}],done:true};
     },
    });
-   outcomes.push(outcome);history.push({id:input.message_id,message:input.message,reply:outcome.reply});
+   outcomes.push(outcome);history.push({id:input.message_id,message:input.message,reply:outcome.reply,attachment_ids:input.attachment_ids??[]});
    res.write(`event: done\ndata: ${JSON.stringify({status:outcome.status,task_id:task.id})}\n\n`);res.end();return;
   }
   res.writeHead(404);res.end('{}');
@@ -78,14 +84,23 @@ try{
  await context.route('**/api/collections/**/auth-refresh',r=>r.fulfill({json:{token,record}}));
  page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`${origin}/#/design/${id}`);await page.getByLabel('Canvas de design',{exact:true}).waitFor();
+ if(approval){
+  const file={name:'moodboard.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=','base64')};
+  await page.getByRole('button',{name:'Anexar referência visual',exact:true}).waitFor();
+  await page.getByLabel('Imagem de referência',{exact:true}).setInputFiles(file);await page.getByAltText('Referência pronta para enviar',{exact:true}).waitFor();assert.equal(visionCalls,0);assert.equal(uploadCalls,0);
+  await page.getByRole('button',{name:'Remover referência',exact:true}).click();assert.equal(await page.getByAltText('Referência pronta para enviar',{exact:true}).count(),0);
+  await page.getByLabel('Imagem de referência',{exact:true}).setInputFiles(file);await page.getByAltText('Referência pronta para enviar',{exact:true}).waitFor();
+  await page.screenshot({path:path.join(output,'chat-reference-attached.png'),fullPage:true});
+ }
  await page.getByLabel('Mensagem para o agente',{exact:true}).fill('preciso criar uma apresentação moderna com a proposta de apresentar o outdeck');
  await page.getByRole('button',{name:'Enviar mensagem',exact:true}).click();
  if(approval){
   await page.getByRole('button',{name:'Aprovar e criar',exact:true}).waitFor();assert.equal(Object.keys(document.nodes).length,0);assert.equal(modelCalls,1);
+  assert.equal(visionCalls,1);assert.equal(uploadCalls,1);await page.getByAltText('Referência: moodboard.png',{exact:true}).waitFor();
   const approveBox=await page.getByRole('button',{name:'Aprovar e criar',exact:true}).boundingBox();assert.ok(approveBox.y+approveBox.height<=1000,'Approval must be visible without scrolling the chat');
   await page.screenshot({path:path.join(output,'proposal.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});const mobileApprove=await page.getByRole('button',{name:'Aprovar e criar',exact:true}).boundingBox();assert.ok(mobileApprove.y+mobileApprove.height<=844,'Approval must be visible on mobile');await page.screenshot({path:path.join(output,'proposal-mobile.png'),fullPage:true});await page.setViewportSize({width:1600,height:1000});
-  await page.reload();await page.getByRole('button',{name:'Aprovar e criar',exact:true}).waitFor();assert.equal(Object.keys(document.nodes).length,0);
+  await page.reload();await page.getByRole('button',{name:'Aprovar e criar',exact:true}).waitFor();assert.equal(Object.keys(document.nodes).length,0);await page.getByAltText('Referência: moodboard.png',{exact:true}).waitFor();assert.equal(visionCalls,1);
   await page.getByRole('button',{name:'Aprovar e criar',exact:true}).click();
  }
  await page.getByText(/Criei 6 slides/).waitFor();assert.equal(document.artboards.length,6);
@@ -118,7 +133,7 @@ try{
   await page.evaluate(()=>{for(const selector of ['.main','.content']){const e=document.querySelector(selector);if(e)e.scrollTop=0;}});
   await page.screenshot({path:path.join(output,'reference-library.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Reference dashboard must fit mobile');await page.screenshot({path:path.join(output,'reference-library-mobile.png'),fullPage:true});
-  assert.equal(modelCalls,2,'The manual library must consume no model calls');assert.deepEqual(errors,[]);
+  assert.equal(modelCalls,2,'The manual library must consume no model calls');assert.equal(visionCalls,1,'Follow-up edits must reuse visual context');assert.deepEqual(errors,[]);
  }
  writeFileSync(path.join(output,'document.json'),JSON.stringify(document));
  console.log(JSON.stringify({status:'passed',slides:6,title_edit:true,chat_docked:true,focus_on_cover:true,approval,manual_reference_library:approval,provider_calls:0,output}));

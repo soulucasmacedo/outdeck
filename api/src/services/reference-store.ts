@@ -3,6 +3,7 @@ import {getClient,query} from '../db/index.js';
 import {DesignError} from './design-core.js';
 import {referenceBrief,referenceHash,referenceSchema,type DesignReference} from './reference-contract.js';
 import {referenceDailyLimit,type ReferenceMode} from './reference-model.js';
+import {referenceDailyUsageSql} from './reference-budget.js';
 export interface ReferenceRow {id:string;title:string;original:DesignReference;content:DesignReference;revision:number;status:'draft'|'needs_review'|'published'|'archived';thumbnail_asset_id:string|null;source_hash:string;created_at:string;updated_at:string}
 export async function readReference(id:string){const r=await query<ReferenceRow>('SELECT * FROM design_references WHERE id=$1',[id]);if(!r.rowCount)throw new DesignError(404,'REFERENCE_MISSING','Referência não encontrada.');return r.rows[0];}
 export async function listReferences(search='',status=''){
@@ -31,7 +32,7 @@ export async function beginReferenceJob(id:string,revision:number,actorId:string
     if(ref.rows[0].revision!==revision||ref.rows[0].status==='archived')throw new DesignError(409,'REFERENCE_CONFLICT','Atualize a referência antes de organizar esta versão.');
     const active=await c.query("SELECT 1 FROM design_reference_jobs WHERE reference_id=$1 AND status='attempted'",[id]);
     if(active.rowCount)throw new DesignError(409,'REFERENCE_AI_RUNNING','Uma organização já está em andamento.');
-    const used=await c.query<{total:number}>("SELECT count(*)::int AS total FROM design_reference_jobs WHERE created_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'");
+    const used=await c.query<{total:number}>(referenceDailyUsageSql);
     if(used.rows[0].total>=referenceDailyLimit())throw new DesignError(429,'REFERENCE_DAILY_LIMIT','O limite diário de tentativas da biblioteca foi atingido. A revisão manual continua disponível.');
     await c.query("INSERT INTO design_reference_jobs(id,reference_id,actor_id,revision,mode,status) VALUES($1,$2,$3,$4,$5,'attempted')",[jobId,id,actorId,revision,mode]);await c.query('COMMIT');return {replay:false,status:'attempted'};
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}

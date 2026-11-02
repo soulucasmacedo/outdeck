@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const {randomUUID}=require('node:crypto');
 const {runDesignAgentTurn,resolveAgentTarget}=require('../dist/services/design-agent.js');
-const {designCore}=require('../dist/services/design-core.js');
+const {designCore,DesignError}=require('../dist/services/design-core.js');
 const {designAgentModel}=require('../dist/services/design-agent-model.js');
 const {beginDesignAgentTurn}=require('../dist/services/design-agent-store.js');
 const db=require('../dist/db/index.js');
@@ -35,11 +35,12 @@ async function fixture(boards=1,withCard=false,withImage=false,withText=false){
   const task={id:randomUUID(),status:'running',context:{}};
   let state={document,canUndo:withCard,canRedo:false};
   const events=[],calls=[];
-  async function run(message,{selection_ids,artboard_id,scope,proposal_action,model,core,media,references,signal,onEvent}={}){
-    const outcome=await runDesignAgentTurn({input:{message_id:randomUUID(),message,selection_ids,artboard_id,scope,proposal_action},principal,state,task,signal,emit:(event,value)=>{events.push({event,value});onEvent?.(event,value);}},{
+  async function run(message,{selection_ids,artboard_id,scope,proposal_action,attachment_ids,visualReference,model,core,media,references,signal,onEvent}={}){
+    const outcome=await runDesignAgentTurn({input:{message_id:randomUUID(),message,selection_ids,artboard_id,scope,proposal_action,attachment_ids},principal,state,task,signal,emit:(event,value)=>{events.push({event,value});onEvent?.(event,value);}},{
       core:core??designCore,
       media,
       references,
+      visualReference,
       model:model??(async()=>{throw Error('Unexpected model call');}),checkpoint:async()=>{},
       mutate:async(input,signal)=>{
         calls.push(input);
@@ -153,6 +154,25 @@ test('a contextual presentation defaults to six composed slides and never paints
   assert.ok(new Set(f.state.document.artboards.map(b=>b.metadata.layout)).size>=3);
 });
 
+const visualObservation=id=>({id,name:'moodboard.png',summary:'Editorial com acento azul e bastante respiro.',palette:['#1144AA'],typography:'Títulos amplos.',layout:'Composição assimétrica.',imagery:'Recortes.',adaptation:'Variar escala e contraste.',uncertainties:[]});
+test('an attached visual reference reaches the model and persists for follow-up edits without another vision call',async()=>{
+ const f=await fixture(),id=randomUUID();let visionCalls=0;
+ await f.run('Crie uma apresentação de 2 slides sobre o OutDeck',{attachment_ids:[id],visualReference:async imageId=>{visionCalls++;assert.equal(imageId,id);return visualObservation(id);},model:async messages=>{const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.deepEqual(c.visual_references,[visualObservation(id)]);return composition(2);}});
+ await f.run('Mude o título',{artboard_id:f.state.document.artboards[0].id,visualReference:async()=>{throw Error('Must reuse visual context');},model:async messages=>{const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(c.visual_references[0].id,id);return {tools:[{name:'edit_text',role:'title',text:'Ideias com identidade'}],done:true};}});
+ assert.equal(visionCalls,1);assert.equal(f.task.context.visual_references.length,1);
+});
+test('an image attached to crie revises a pending direction instead of executing the old proposal',async(t)=>{
+ const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+ const f=await fixture();await f.run('Crie uma apresentação de 2 slides',{model:async()=>composition(2)});const prior=f.task.context.proposal.id,id=randomUUID();
+ const revised=await f.run('crie',{attachment_ids:[id],visualReference:async()=>visualObservation(id),model:async messages=>{assert.equal(JSON.parse(messages.findLast(m=>m.role==='user').content).visual_references[0].id,id);return composition(2);}});
+ assert.equal(revised.status,'waiting');assert.equal(f.calls.length,0);assert.notEqual(f.task.context.proposal.id,prior);
+ assert.equal((await f.run('crie')).status,'completed');assert.equal(f.state.document.artboards.length,2);
+});
+test('a failed vision request cannot silently fall through to generation or mutate the design',async()=>{
+ const f=await fixture();let modelCalls=0;
+ const result=await f.run('Crie uma apresentação baseada nesta imagem',{attachment_ids:[randomUUID()],visualReference:async()=>{throw new DesignError(429,'REFERENCE_DAILY_LIMIT','Limite visual atingido.');},model:async()=>{modelCalls++;return composition(6);}});
+ assert.equal(result.error_code,'REFERENCE_DAILY_LIMIT');assert.equal(modelCalls,0);assert.equal(f.calls.length,0);assert.match(f.task.context.brief,/baseada nesta imagem/);
+});
 test('a saved art direction waits for approval and then builds without another model call',async(t)=>{
  const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
  const f=await fixture();let calls=0;const before=structuredClone(f.state.document);
