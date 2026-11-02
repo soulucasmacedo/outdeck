@@ -210,7 +210,7 @@ export function resolveAgentTarget(
 ): string | undefined {
   const message = normalize(input.message);
   const ordinal =
-    /(?:slide|pagina|prancheta)\s*(\d{1,3})|(?:n[oa]\s+)?(\d{1,3})\s*[ºªo]?\s*(?:slide|pagina|prancheta)/.exec(
+    /(?:slide|pagina|prancheta)\s*(\d{1,3})(?!\d)|(?:n[oa]\s+)?(\d{1,3})\s*[ºªo]?\s*(?:slide|pagina|prancheta)(?![a-z])/.exec(
       message,
     );
   const word = /primeir[oa]/.test(message)
@@ -789,10 +789,9 @@ export async function runDesignAgentTurn(
     }
     if (generation) {
       if (creation) {
-        const requestedFormat=/\b(deck|apresentacao|presentation|slides?|post|arte|carrossel|instagram|story|stories|reels)\b/.exec(message)?.[1];
-        const countMatch = /(\d{1,2})\s*(?:slides?|paginas?|pranchetas?)/.exec(
-            message,
-          ),
+        const requestText=/^(?:pode\s+)?(?:criar|crie|gere|gerar|monte|montar|faca|fazer)[.!\s]*$/.test(message)?normalize(task.context.brief??message):message;
+        const requestedFormat=/\b(deck|apresentacao|presentation|slides?|post|arte|carrossel|instagram|story|stories|reels)\b/.exec(requestText)?.[1];
+        const countMatch = [...requestText.matchAll(/(\d{1,2})\s*(?:slides?|paginas?|pranchetas?)/g)].at(-1),
           count = countMatch
             ? Number(countMatch[1])
             : requestedFormat==='carrossel'

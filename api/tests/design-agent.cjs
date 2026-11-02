@@ -158,6 +158,13 @@ test('asking how to create a presentation remains a conversation rather than cre
  assert.equal(result.status,'completed');assert.deepEqual(f.state.document,before);assert.match(result.reply,/mensagem principal/);
 });
 
+test('a conversational go-ahead retains the page count discussed before the creation command',async()=>{
+ const f=await fixture();
+ await f.run('Vamos pensar em uma apresentação de 8 slides sobre o OutDeck',{model:async()=>({reply:'Podemos organizar a narrativa em oito páginas, começando pelo benefício principal.',tools:[],done:true})});
+ const result=await f.run('pode criar',{model:async(messages,kind)=>{assert.equal(kind,'generation');const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(c.creation_request.count,8);return composition(8);}});
+ assert.equal(result.status,'completed');assert.equal(f.state.document.artboards.length,8);
+});
+
 test('chart data can be supplied as labelled conversational values without JSON or an LLM call',async()=>{
  const f=await fixture();
  const result=await f.run('Adicione um gráfico de barras na primeira página, dados: Janeiro: 10; Fevereiro: 20');

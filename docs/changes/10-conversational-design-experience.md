@@ -40,7 +40,10 @@ Pedidos compostos podem editar título/subtítulo/cards no mesmo turno. “No sl
 todo” preserva as outras páginas; só pedidos explícitos de todos os slides
 ampliam o escopo para o documento.
 
-Validação offline: 40 verificações do agente/autorização/transporte; Chrome com
+“Pode criar” mantém a quantidade discutida anteriormente, em vez de reiniciar
+o briefing como uma página isolada.
+
+Validação offline: 41 verificações do agente/autorização/transporte; Chrome com
 Rust/WASM reais cobre o pedido relatado, seis páginas, alteração do título com
 um card selecionado, foco na capa e layout móvel sem overflow. O smoke existente
 de propriedades, drag, histórico e SSE também passou. Provedores são simulados
