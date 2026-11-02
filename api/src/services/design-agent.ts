@@ -521,6 +521,7 @@ export async function runDesignAgentTurn(
         await composePlannedSlides();proposal.status='completed';task.context.generation_pending=false;delete task.context.generation_plan;
         return finish(appliedDescriptions.join('\n\n'));
       }
+      if(/^(?:aguarde|espere|ainda nao|nao (?:crie|gere|execute|pode criar))[.!\s]*$/.test(message))return finish('Proposta preservada. Aguardo sua aprovação ou os ajustes que você quiser pedir.','waiting');
       if(discussionOnly||/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message)||input.proposal_action?.action==='revise')return finish(discussionOnly?`${proposal.summary}\n\nPosso ajustar essa direção. Para construir, aprove a proposta.`:'O que você quer ajustar na direção? Você também pode aprovar a proposta atual para começar a construção.','waiting');
       // A revised proposal is a new plan. Approval of the previous revision cannot execute it.
       if(reviseProposal){proposal.status='discarded';const plan=task.context.generation_plan;if(plan){delete plan.recipes;delete plan.direction;plan.request_id=input.message_id;}}

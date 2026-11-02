@@ -187,6 +187,7 @@ test('a manual document change makes a pending approval stale rather than overwr
 test('discarding or asking to revise a proposal consumes no additional AI and preserves the document',async(t)=>{
  const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
  const f=await fixture();await f.run('Crie uma apresentação',{model:async()=>composition(6)});const p=f.task.context.proposal;
+ const hold=await f.run('ainda não');assert.equal(hold.status,'waiting');assert.equal(f.calls.length,0);assert.equal(f.task.context.proposal.status,'proposed');
  const revise=await f.run('Quero revisar a direção',{proposal_action:{action:'revise',proposal_id:p.id,revision:p.revision}});assert.equal(revise.status,'waiting');assert.equal(f.calls.length,0);
  const discard=await f.run('Descartar proposta',{proposal_action:{action:'discard',proposal_id:p.id,revision:p.revision}});assert.equal(discard.status,'completed');assert.equal(f.task.context.proposal.status,'discarded');assert.equal(f.calls.length,0);
 });
