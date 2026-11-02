@@ -118,6 +118,15 @@ jobs:
         env:
           DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
           DESIGN_SMOKE_EXPORT: '1'
+      - name: Compile controller for conversation regression
+        run: |
+          cd ../../../packages/deck-model && npm ci && npm run build
+          cd ../design-model && npm ci && npm run build
+          cd ../../api && npm ci --install-links && npm run build
+      - name: Contextual creation and title edit in the browser without AI
+        run: node scripts/design-conversation-smoke.mjs
+        env:
+          DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
       - run: npm run test:chat
       - run: npm run build
       - run: test -s dist/engine/outdeck_engine.wasm && test $(find dist/fonts -name '*.ttf' | wc -l) -eq 10

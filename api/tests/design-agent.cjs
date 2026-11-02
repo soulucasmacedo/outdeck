@@ -9,6 +9,7 @@ const {beginDesignAgentTurn}=require('../dist/services/design-agent-store.js');
 const db=require('../dist/db/index.js');
 const {createHash}=require('node:crypto');
 const principal={kind:'user',id:randomUUID(),email:'test@example.invalid',name:'Test',role:'member'};
+const composition=count=>({reply:'',tools:[{name:'compose_deck',title:'OutDeck: ideias ganham forma',theme:'citrus',slides:Array.from({length:count},(_,i)=>({layout:['cover','split','cards','statement','steps','closing'][i%6],title:i===0?'OutDeck, da ideia ao design':`Uma nova possibilidade ${i+1}`,subtitle:'Crie apresentações e peças editáveis no mesmo espaço.',items:[{title:'Conte sua ideia',body:'Uma conversa orienta a criação.'},{title:'Ajuste o design',body:'Texto, formas e efeitos editáveis.'},{title:'Compartilhe',body:'Escolha o formato de exportação.'}]}))}],done:true});
 
 test('an operator may cap a turn at one model call without provider retries',async(t)=>{
   const previous=process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN;
@@ -22,11 +23,14 @@ test('an operator may cap a turn at one model call without provider retries',asy
   assert.equal(invalid.error_code,'DESIGN_AI_CONFIG');assert.equal(calls,1);
 });
 
-async function fixture(boards=1,withCard=false,withImage=false){
+async function fixture(boards=1,withCard=false,withImage=false,withText=false){
   let document=(await designCore({action:'create',id:randomUUID(),title:'Design de teste'})).document;
   const operations=Array.from({length:boards},(_,i)=>({op:'artboard.add',artboard:{id:`board-${i+1}`,name:`Página ${i+1}`,frame:{x:i*1500,y:0,w:1440,h:900},background:{type:'solid',color:[1,1,1,1]}}}));
   if(withCard)operations.push({op:'node.add',node:{id:'manual-card',kind:'rect',artboard_id:'board-1',frame:{x:100,y:100,w:500,h:300},style:{fills:[{type:'solid',color:[.4,.3,.8,1]}]}}});
   if(withImage)operations.push({op:'asset.put',asset:{id:'photo',kind:'image',uri:`/api/v1/media/assets/${randomUUID()}`,media_type:'image/jpeg'}},{op:'node.add',node:{id:'manual-image',kind:'image',artboard_id:'board-1',frame:{x:100,y:100,w:400,h:300},rotation:25,image:{asset_id:'photo',fit:'contain'},style:{corner_radii:{tl:40,tr:40,br:40,bl:40}}}});
+  if(withText)operations.push({op:'node.add',node:{id:'manual-title',kind:'text',artboard_id:'board-1',locked:withText==='locked',frame:{x:80,y:80,w:1000,h:240},text:{runs:[{text:'Título sem sentido',font_id:'font:manrope',font_size:78,fill:{type:'solid',color:[.1,.2,.1,1]}}]},metadata:{semantic_role:'title'}}});
+  if(withText==='multiple')operations.push({op:'node.add',node:{id:'manual-subtitle',kind:'text',artboard_id:'board-1',frame:{x:80,y:400,w:1000,h:120},text:{runs:[{text:'Subtítulo inicial',font_id:'font:manrope',font_size:32}]},metadata:{semantic_role:'subtitle'}}});
+  if(withImage==='both')operations.push({op:'node.add',node:{id:'other-image',kind:'image',artboard_id:'board-2',frame:{x:100,y:100,w:400,h:300},image:{asset_id:'photo',fit:'contain'}}});
   if(operations.length)document=(await designCore({action:'apply',document,base_version:document.version,transaction_id:randomUUID(),actor:'user',operations})).document;
   const task={id:randomUUID(),status:'running',context:{}};
   let state={document,canUndo:withCard,canRedo:false};
@@ -48,33 +52,32 @@ async function fixture(boards=1,withCard=false,withImage=false){
   return{run,task,events,calls,get state(){return state;}};
 }
 
-test('bootstrap text is painted above its background card in the resolved Rust scene',async()=>{
+test('composed text is painted above its background cards in the real Rust scene',async()=>{
   const f=await fixture();
-  await f.run('Create a deck with 8 slides',{model:async()=>({tools:[],done:true})});
+  await f.run('Create a deck with 8 slides',{model:async()=>composition(8)});
   const result=await designCore({action:'resolve',document:f.state.document});
   for(const board of result.scene.artboards){
-    const order=board.nodes.map((entry)=>entry.node.id);
-    const card=order.findIndex((id)=>id.endsWith(':card')),body=order.findIndex((id)=>id.endsWith(':body'));
-    assert.ok(card>=0&&body>card,'The background card must not cover the body text.');
+    const nodes=board.nodes.map(e=>e.node),firstText=nodes.findIndex(n=>n.kind==='text');
+    assert.ok(firstText>=0);assert.ok(nodes.slice(firstText).every(n=>n.kind==='text'),'Decorations must not cover text.');
   }
 });
 
 test('creation from the UI blank board yields exactly eight real editable pages with incremental receipts',async()=>{
   const f=await fixture();let modelCalls=0;
-  const outcome=await f.run('Crie um deck de 8 slides sobre o OutDeck só para testar',{model:async(_messages,kind)=>{modelCalls++;assert.equal(kind,'generation');return{reply:'Criei oito slides incríveis!',tools:[],done:true};}});
+  const outcome=await f.run('Crie um deck de 8 slides sobre o OutDeck só para testar',{model:async(_messages,kind)=>{modelCalls++;assert.equal(kind,'generation');return composition(8);}});
   assert.equal(outcome.status,'completed');assert.equal(modelCalls,1);
   assert.equal(f.state.document.artboards.length,8);
-  assert.equal(Object.keys(f.state.document.nodes).length,40);
+  assert.ok(Object.keys(f.state.document.nodes).length>40);
   assert.equal(f.state.document.artboards[0].id,'board-1','Reuse the blank board');
   assert.equal(f.events.filter((e)=>e.event==='document').length,8);
   assert.equal(outcome.receipts.length,8);
   assert.ok(outcome.receipts.every((r)=>r.changed));
-  assert.match(outcome.reply,/confirmadas/);
+  assert.match(outcome.reply,/Criei 8 slides/);
 });
 
 test('the original natural-language creation request executes eight slides without an imperative verb',async()=>{
   const f=await fixture();
-  const result=await f.run('Quero um deck de 8 slides apresentando nosso novo serviço para clientes',{model:async(_messages,kind)=>{assert.equal(kind,'generation');return{reply:'',tools:[],done:true};}});
+  const result=await f.run('Quero um deck de 8 slides apresentando nosso novo serviço para clientes',{model:async(_messages,kind)=>{assert.equal(kind,'generation');return composition(8);}});
   assert.equal(result.status,'completed');assert.equal(f.state.document.artboards.length,8);assert.equal(result.receipts.filter((receipt)=>receipt.changed).length,8);
   const existing=await fixture(1,true);
   await existing.run('Quero alterar o deck que já existe',{artboard_id:'board-1',model:async(_messages,kind)=>{assert.equal(kind,'chat');return{reply:'',tools:[{name:'apply_operations',summary:'Editar deck existente',operations:[{op:'node.update',id:'manual-card',patch:{style:{opacity:.5}}}]}],done:true};}});
@@ -93,14 +96,102 @@ test('rounding an explicitly selected manually edited card executes real geometr
   assert.equal(second.receipts[0].changed,false);assert.match(second.reply,/não precisou mudar/);
 });
 
+test('the reported title request overrides an unrelated shape selection without changing that shape',async()=>{
+  const f=await fixture(1,true,false,true),before=structuredClone(f.state.document),title=before.nodes['manual-title'];
+  const result=await f.run('mude o titulo não faz sentido',{selection_ids:['manual-card'],artboard_id:'board-1',model:async(messages)=>{
+    const context=JSON.parse(messages.findLast(m=>m.role==='user').content);
+    assert.equal(context.explicit_text_role,'title');assert.deepEqual(context.selection_ids,['manual-title']);
+    assert.equal(context.text_edit_only,true);assert.equal(context.document.nodes.length,1);
+    assert.equal(context.document.text_targets.title,'manual-title');
+    return{tools:[{name:'edit_text',role:'title',text:'OutDeck: sua ideia, pronta para ganhar forma'}],done:true};
+  }});
+  assert.equal(result.status,'completed');assert.match(result.reply,/O título agora é/);
+  assert.equal(f.state.document.nodes['manual-title'].text.runs[0].text,'OutDeck: sua ideia, pronta para ganhar forma');
+  assert.equal(f.state.document.nodes['manual-title'].text.runs[0].font_size,title.text.runs[0].font_size);
+  assert.deepEqual(f.state.document.nodes['manual-title'].text.runs[0].fill,title.text.runs[0].fill);
+  assert.deepEqual(f.state.document.nodes['manual-card'],before.nodes['manual-card']);
+  assert.deepEqual(f.calls[0].editable_node_ids,['manual-title']);
+});
+
+test('a semantic title request still respects locks and explains the actual blocker',async()=>{
+  const f=await fixture(1,true,false,'locked');
+  const result=await f.run('Mude o título, não faz sentido',{selection_ids:['manual-card'],model:async()=>({tools:[{name:'edit_text',role:'title',text:'Um título melhor'}],done:true})});
+  assert.equal(result.status,'waiting');assert.match(result.reply,/bloqueado/);
+  assert.equal(f.state.document.nodes['manual-title'].text.runs[0].text,'Título sem sentido');
+  assert.equal(f.task.context.last_failure.code,'LOCKED');
+});
+
+test('an exact quoted title change is executed without an AI call even when a card is selected',async()=>{
+ const f=await fixture(1,true,false,true),card=structuredClone(f.state.document.nodes['manual-card']);
+ const result=await f.run('Mude o título para "OutDeck: apresentações e posts no mesmo espaço"',{selection_ids:['manual-card']});
+ assert.equal(result.status,'completed');assert.equal(f.state.document.nodes['manual-title'].text.runs[0].text,'OutDeck: apresentações e posts no mesmo espaço');assert.deepEqual(f.state.document.nodes['manual-card'],card);
+});
+
+test('one conversational request can change the title and round cards without narrowing away the second intent',async()=>{
+ const f=await fixture(1,true,false,true);
+ const result=await f.run('Mude o título e arredonde os cards da primeira página',{selection_ids:['manual-card'],model:async()=>({tools:[{name:'edit_text',role:'title',text:'Da conversa ao design'},{name:'apply_operations',summary:'Arredondar cards',operations:[{op:'node.update',id:'manual-card',patch:{style:{corner_radii:{tl:48,tr:48,bl:48,br:48}}}}]}],done:true})});
+ assert.equal(result.status,'completed');assert.equal(f.state.document.nodes['manual-title'].text.runs[0].text,'Da conversa ao design');assert.equal(f.state.document.nodes['manual-card'].style.corner_radii.tl,48);
+});
+
+test('title and subtitle roles can both be edited in the same turn',async()=>{
+ const f=await fixture(1,true,false,'multiple');
+ const result=await f.run('Reescreva o título e o subtítulo da primeira página',{selection_ids:['manual-card'],model:async()=>({tools:[{name:'edit_text',role:'title',text:'Uma ideia, muitas possibilidades'},{name:'edit_text',role:'subtitle',text:'Conte o contexto e ajuste os detalhes no mesmo editor.'}],done:true})});
+ assert.equal(result.status,'completed');assert.equal(f.state.document.nodes['manual-title'].text.runs[0].text,'Uma ideia, muitas possibilidades');assert.equal(f.state.document.nodes['manual-subtitle'].text.runs[0].text,'Conte o contexto e ajuste os detalhes no mesmo editor.');
+});
+
+test('a contextual presentation defaults to six composed slides and never paints the brief as the heading',async()=>{
+  const f=await fixture(),brief='preciso criar uma apresentação moderna com a proposta de apresentar o outdeck';
+  const result=await f.run(brief,{model:async(messages)=>{
+    const context=JSON.parse(messages.findLast(m=>m.role==='user').content);
+    assert.equal(context.creation_request.count,6);assert.equal(context.creation_starter,false);
+    assert.equal(Object.keys(context.document.nodes).length,0);
+    return composition(6);
+  }});
+  assert.equal(result.status,'completed');assert.equal(f.state.document.artboards.length,6);
+  assert.ok(!Object.values(f.state.document.nodes).some(n=>n.kind==='text'&&n.text.runs.some(r=>r.text===brief)));
+  assert.ok(new Set(f.state.document.artboards.map(b=>b.metadata.layout)).size>=3);
+});
+
+test('asking how to create a presentation remains a conversation rather than creating pages',async()=>{
+ const f=await fixture(),before=structuredClone(f.state.document);
+ const result=await f.run('Como criar uma apresentação melhor?',{model:async(_messages,kind)=>{assert.equal(kind,'chat');return{reply:'Podemos começar pela mensagem principal e organizar uma ideia por página.',tools:[],done:true};}});
+ assert.equal(result.status,'completed');assert.deepEqual(f.state.document,before);assert.match(result.reply,/mensagem principal/);
+});
+
+test('a conversational go-ahead retains the page count discussed before the creation command',async()=>{
+ const f=await fixture();
+ await f.run('Vamos pensar em uma apresentação de 8 slides sobre o OutDeck',{model:async()=>({reply:'Podemos organizar a narrativa em oito páginas, começando pelo benefício principal.',tools:[],done:true})});
+ const result=await f.run('pode criar',{model:async(messages,kind)=>{assert.equal(kind,'generation');const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(c.creation_request.count,8);return composition(8);}});
+ assert.equal(result.status,'completed');assert.equal(f.state.document.artboards.length,8);
+});
+
+test('chart data can be supplied as labelled conversational values without JSON or an LLM call',async()=>{
+ const f=await fixture();
+ const result=await f.run('Adicione um gráfico de barras na primeira página, dados: Janeiro: 10; Fevereiro: 20');
+ assert.equal(result.status,'completed');const dataset=Object.values(f.state.document.datasets)[0];
+ assert.deepEqual(dataset.data.categories,['Janeiro','Fevereiro']);assert.deepEqual(dataset.data.series[0].values,[10,20]);assert.equal(dataset.provenance.kind,'provided');
+});
+
+test('incomplete slide content is repaired through native tool results without saving generic fallback text',async()=>{
+ const f=await fixture();let calls=0;
+ const result=await f.run('Crie uma apresentação sobre o OutDeck',{model:async(messages)=>{
+  if(calls++===0){const draft=composition(6);delete draft.tools[0].slides[0].subtitle;return draft;}
+  assert.equal(f.calls.length,0,'Incomplete content must not become saved placeholders');
+  const feedback=JSON.parse(messages.findLast(m=>m.role==='tool').content);
+  assert.equal(feedback.result.code,'DESIGN_TOOL_ARGUMENTS');assert.match(feedback.result.message,/subtitle/);
+  return composition(6);
+ }});
+ assert.equal(result.status,'completed');assert.equal(calls,2);assert.equal(f.state.document.artboards.length,6);
+});
+
 test('the requested output determines page proportions even when the brief mentions other formats',async()=>{
   for(const [message,width,height] of [
-    ['Crie um deck de 2 slides sobre transformar ideias em post para Instagram',1440,900],
+    ['Crie um deck de 2 slides sobre transformar ideias em post para Instagram',1600,900],
     ['Crie um post para Instagram divulgando nosso deck',1080,1080],
     ['Crie um story divulgando nossa apresentação',1080,1920],
   ]){
     const f=await fixture();
-    await f.run(message,{model:async()=>({tools:[],done:true})});
+    await f.run(message,{model:async()=>composition(message.includes('2 slides')?2:1)});
     assert.equal(f.state.document.artboards[0].frame.w,width,message);
     assert.equal(f.state.document.artboards[0].frame.h,height,message);
   }
@@ -168,21 +259,27 @@ test('a full-slide image resets rotation and rounded corners before claiming ful
   assert.deepEqual(image.style.corner_radii,{tl:0,tr:0,br:0,bl:0});assert.ok(Math.abs(image.style.opacity-.3)<1e-6);
 });
 
+test('the whole first slide is not interpreted as permission to change images on every slide',async()=>{
+ const f=await fixture(2,false,'both'),other=structuredClone(f.state.document.nodes['other-image']);
+ const result=await f.run('Preciso que a foto do primeiro slide esteja no slide todo por trás esmaecida',{artboard_id:'board-1'});
+ assert.equal(result.status,'completed');assert.deepEqual(f.state.document.nodes['other-image'],other);assert.equal(f.state.document.nodes['manual-image'].frame.w,1440);
+});
+
 test('a model promise without any tool never becomes a saved alteration',async()=>{
   const f=await fixture(1,true);let requests=0;
   const outcome=await f.run('Mude os elementos para algo moderno',{model:async()=>{requests++;return{reply:'Tudo foi alterado e salvo!',tools:[],done:true};}});
   assert.equal(requests,2,'One bounded repair rather than an endless loop');
   assert.equal(outcome.status,'waiting');assert.equal(f.calls.length,0);
-  assert.match(outcome.reply,/Nenhuma alteração foi aplicada/);
+  assert.match(outcome.reply,/Não consegui aplicar/);
   assert.doesNotMatch(f.events.filter((e)=>e.event==='message').map((e)=>e.value.text).join(' '),/Tudo foi alterado/);
 });
 
 test('natural style requests and conversational replies cannot display an unverified completion claim',async()=>{
   const f=await fixture(1,true);
   const result=await f.run('Quero algo mais moderno e feliz',{model:async()=>({reply:'Atualizei tudo e salvei o deck!',tools:[],done:true})});
-  assert.match(result.reply,/Nenhuma alteração foi aplicada/);assert.equal(f.calls.length,0);assert.doesNotMatch(result.reply,/Atualizei/);
+  assert.match(result.reply,/Não consegui aplicar/);assert.equal(f.calls.length,0);assert.doesNotMatch(result.reply,/Atualizei/);
   const conversation=await f.run('O que você recomenda?',{model:async()=>({reply:'Use mais espaço em branco para destacar o título.',tools:[],done:true})});
-  assert.match(conversation.reply,/O documento não foi alterado/);assert.match(conversation.reply,/espaço em branco/);
+  assert.doesNotMatch(conversation.reply,/O documento não foi alterado/);assert.match(conversation.reply,/espaço em branco/);
   const lie=await f.run('Ficou melhor?',{model:async()=>({reply:'Atualizei os slides e salvei tudo.',tools:[],done:true})});
   assert.match(lie.reply,/O documento não foi alterado/);assert.doesNotMatch(lie.reply,/Atualizei/);
 });
@@ -195,11 +292,11 @@ test('an explicit target protects the other pages even when the model returns a 
   assert.ok(f.events.some((e)=>e.event==='activity'&&e.value.code==='DESIGN_TOOL_SCOPE'));
 });
 
-test('provider failure preserves already committed pages and reports partial execution truthfully',async()=>{
+test('provider failure preserves the brief without saving generic placeholder slides',async()=>{
   const f=await fixture();
   const outcome=await f.run('Crie 3 slides para testar',{model:async()=>{throw Error('quota');}});
-  assert.equal(outcome.status,'failed');assert.equal(outcome.receipts.filter((r)=>r.changed).length,3);
-  assert.equal(f.state.document.artboards.length,3);
+  assert.equal(outcome.status,'failed');assert.equal(outcome.receipts.filter((r)=>r.changed).length,0);
+  assert.equal(f.state.document.artboards.length,1);assert.equal(Object.keys(f.state.document.nodes).length,0);
   assert.ok(f.task.context.brief.includes('Crie 3 slides'));
   assert.deepEqual(f.events.findLast((e)=>e.event==='error').value.committed_versions,outcome.receipts.map((r)=>r.version));
 });
@@ -271,20 +368,20 @@ test('continuing a partial creation uses the generation account and never duplic
   const boardIds=f.state.document.artboards.map((b)=>b.id);
   const outcome=await f.run('continue',{model:async(_messages,kind)=>{
     assert.equal(kind,'generation');
-    return{reply:'Concluído',tools:[{name:'apply_operations',summary:'Refinar capa',operations:[{op:'node.update',id:`${boardIds[0]}:heading`,patch:{text:{runs:[{text:'OutDeck, ideias em movimento.',font_id:'font:manrope',font_size:80}]}}}]}],done:true};
+    return composition(2);
   }});
-  assert.equal(outcome.status,'completed');assert.equal(f.state.document.artboards.length,2);assert.deepEqual(f.state.document.artboards.map((b)=>b.id),boardIds);
+  assert.equal(outcome.status,'completed');assert.equal(f.state.document.artboards.length,2);assert.equal(f.state.document.artboards[0].id,boardIds[0]);
   assert.equal(f.task.context.generation_pending,false);
 });
 
 test('cancelling after page two retains the eight-page plan; continue derives progress from document stamps',async()=>{
   const f=await fixture(),controller=new AbortController();let committed=0;
-  const interrupted=await f.run('Crie um deck de 8 slides para testar',{signal:controller.signal,onEvent:(event)=>{if(event==='document'&&++committed===2)controller.abort();}});
+  const interrupted=await f.run('Crie um deck de 8 slides para testar',{model:async()=>composition(8),signal:controller.signal,onEvent:(event)=>{if(event==='document'&&++committed===2)controller.abort();}});
   assert.equal(interrupted.status,'interrupted');assert.equal(f.state.document.artboards.length,2);
   assert.equal(f.task.context.generation_pending,true);assert.equal(f.task.context.generation_plan.count,8);
   const firstIds=f.state.document.artboards.map((board)=>board.id),requestId=f.task.context.generation_plan.request_id;
   delete f.task.context.generation_artboard_ids; // Simulate a crash between the receipt and context checkpoint.
-  const resumed=await f.run('continue',{model:async(_messages,kind)=>{assert.equal(kind,'generation');return{reply:'Concluído',tools:[],done:true};}});
+  const resumed=await f.run('continue',{model:async()=>{throw Error('A persisted composition must resume without another provider request');}});
   assert.equal(resumed.status,'completed');assert.equal(f.state.document.artboards.length,8);
   assert.deepEqual(f.state.document.artboards.slice(0,2).map((board)=>board.id),firstIds);
   const stamped=f.state.document.artboards.filter((board)=>board.metadata.generation_request_id===requestId);
@@ -297,7 +394,7 @@ test('Pexels placement accepts the real media contract without mime_type and ret
   const f=await fixture(1,true);let step=0;
   const assetId=randomUUID();
   const outcome=await f.run('Adicione uma foto na primeira página',{
-    model:async()=>step++===0?{reply:'',tools:[{name:'search_images',query:'happy creative team',orientation:'landscape'}],done:false}:{reply:'Foto inserida.',tools:[{name:'place_pexels_image',photo_id:42,artboard_id:'board-1',frame:{x:0,y:0,w:1440,h:900},opacity:1,behind:true}],done:true},
+    model:async(messages)=>{if(step++===0)return{reply:'',tools:[{name:'search_images',query:'happy creative team',orientation:'landscape'}],done:false};const result=messages.findLast(m=>m.role==='tool');assert.ok(result?.tool_call_id);assert.ok(messages.some(m=>m.role==='assistant'&&m.tool_calls?.some(c=>c.id===result.tool_call_id)));return{reply:'Foto inserida.',tools:[{name:'place_pexels_image',photo_id:42,artboard_id:'board-1',frame:{x:0,y:0,w:1440,h:900},opacity:1,behind:true}],done:true};},
     media:async(method,url)=>method==='GET'?{photos:[{id:42,photographer:'Fotógrafo'}]}:{asset_id:assetId,storage_key:`assets/${assetId}.webp`,source:'pexels',alt_text:'Equipe criativa',photographer:'Fotógrafo',photographer_url:'https://www.pexels.com/@example',source_url:'https://www.pexels.com/photo/example-42/'},
   });
   assert.equal(outcome.status,'completed');

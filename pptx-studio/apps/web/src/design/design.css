@@ -6,11 +6,15 @@
   --d-green: #596743;
   color: var(--d-ink);
   background: #171b18;
-  min-height: 100vh;
+  min-height: 100dvh;
   font-family: Inter, Manrope, system-ui, sans-serif;
   display: flex;
   flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
 }
+.design-workspace [hidden]{display:none!important;}
+.design-workspace:has(.design-library){height:auto;overflow:auto;}
 .design-workspace button,
 .design-workspace input,
 .design-workspace select {
@@ -179,11 +183,32 @@
 }
 .design-editor-grid {
   display: grid;
-  grid-template-columns: 245px minmax(220px, 1fr) 278px;
+  grid-template-columns: 342px minmax(220px, 1fr) 270px;
   flex: 1;
   height: calc(100vh - 120px);
-  min-height: 450px;
+  min-height: 0;
+  overflow:hidden;
 }
+.design-editor-grid.inspector-collapsed{grid-template-columns:342px minmax(220px,1fr);}
+.design-sidebar{display:flex;flex-direction:column;min-height:0;overflow:hidden;background:#fdfcf8;border-right:1px solid var(--d-line);}
+.design-sidebar>.design-tabs{margin:0;padding:0 14px;flex:none;gap:8px;}
+.design-sidebar>.design-tabs button{flex:1;padding:15px 6px;font-size:12px;}
+.design-chat-dock{display:flex;flex:1;min-height:0;}
+.design-stage{display:flex;flex-direction:column;min-width:0;min-height:0;background:#eceee9;}
+.design-inspector-shell{display:flex;flex-direction:column;min-height:0;overflow:hidden;background:#faf8f0;border-left:1px solid var(--d-line);}
+.design-inspector-shell>.design-inspector{border-left:0;min-height:0;flex:1;}
+.design-panel-close{border:0;border-bottom:1px solid var(--d-line);background:transparent;color:#78866c;text-align:right;padding:9px 14px;font-size:10px!important;}
+.design-stage-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:0 22px;font-size:11px;color:#7b8479;}
+.design-stage-heading>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.design-stage-heading b{font-weight:500;color:#465744;margin-right:12px;}
+.design-stage-heading button{flex:none;border:1px solid #d4dacf;border-radius:7px;background:transparent;color:#5e7153;padding:5px 10px;font-size:10px;}
+.design-artboard-strip{display:flex;gap:12px;overflow:auto;flex:none;min-height:116px;max-height:116px;background:#f8f9f5;border-top:1px solid #dce1d5;padding:12px 20px;box-sizing:border-box;}
+.design-artboard-strip>button{position:relative;display:flex;flex-direction:column;flex:none;width:132px;padding:5px;border:1px solid #d8dfd2;border-radius:9px;background:#fff;text-align:left;color:#718067;}
+.design-artboard-strip>button[aria-current]{border:2px solid #6d8754;padding:4px;box-shadow:0 0 0 2px #dae5cd;}
+.design-artboard-number{position:absolute;top:6px;left:7px;border-radius:3px;background:#fffdf5cc;font-size:8px;padding:2px 3px;z-index:1;}
+.design-artboard-preview{display:block;overflow:hidden;width:100%;height:60px;border-radius:4px;background:#f1f2ec;}
+.design-artboard-preview svg{width:100%;height:100%;display:block;}
+.design-artboard-name{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;padding:6px 1px 0;}
 .design-layer-panel,
 .design-inspector {
   background: #faf8f0;
@@ -193,11 +218,15 @@
   font-size: 12px;
 }
 .design-layer-panel {
-  border-right: 1px solid var(--d-line);
+  flex:1;
+  min-height:0;
+  max-height:none;
+  background:transparent;
 }
 .design-inspector {
   border-left: 1px solid var(--d-line);
   padding: 20px 16px;
+  max-height:none;
 }
 .design-tabs {
   display: flex;
@@ -305,6 +334,7 @@
 .design-panel-heading strong {
   font-size: 16px;
   font-weight: 550;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
 .design-secondary,
 .design-effects-actions button {
@@ -385,10 +415,11 @@
 }
 .design-canvas-shell {
   position: relative;
-  min-height: 400px;
+  min-height: 160px;
   min-width: 0;
   overflow: hidden;
-  background: #20251f;
+  background: #eceee9;
+  flex:1;
 }
 .design-canvas-shell > canvas {
   display: block;
@@ -439,7 +470,11 @@
   left: 0;
   right: 0;
   pointer-events: none;
+  color:#8a9482;
+  display:flex;flex-direction:column;gap:12px;
 }
+.design-canvas-empty strong{font-size:24px;font-weight:450;color:#596b50;}
+.design-canvas-empty span{font-size:12px;}
 .design-selection-box {
   position: absolute;
   border: 1px solid #b9d698;
@@ -458,8 +493,9 @@
 }
 @media (max-width: 1000px) {
   .design-editor-grid {
-    grid-template-columns: 190px minmax(200px, 1fr) 230px;
+    grid-template-columns: 300px minmax(200px, 1fr) 230px;
   }
+  .design-editor-grid.inspector-collapsed{grid-template-columns:300px minmax(200px,1fr);}
   .design-topbar {
     padding: 0 12px;
   }
@@ -468,12 +504,23 @@
   }
 }
 @media (max-width: 760px) {
+  .design-topbar{gap:6px;padding:0 10px;}
+  .design-topbar a{font-size:16px;gap:6px;}
+  .design-topbar b{display:none;}
+  .design-topbar>input{min-width:0;width:0;padding:8px;font-size:12px;}
+  .design-topbar>button{padding:6px;}
+  .design-export>button{font-size:0!important;gap:0!important;padding:10px!important;}
+  .design-toolbar{flex-wrap:nowrap;overflow-x:auto;flex:none;min-height:45px;}
+  .design-toolbar>button{flex:none;white-space:nowrap;}
+  .design-toolbar>button:disabled{display:none;}
+  .design-toolbar>select{flex:none;}
   .design-editor-grid {
-    grid-template-columns: 145px minmax(160px, 1fr);
+    display:flex;flex-direction:column;
   }
-  .design-inspector {
-    grid-column: 1/-1;
-    max-height: none;
+  .design-stage{order:0;flex:1;}
+  .design-sidebar{order:1;flex:none;height:36vh;min-height:220px;border-top:1px solid var(--d-line);}
+  .design-inspector-shell {
+    position:fixed;right:0;top:120px;bottom:0;width:250px;z-index:15;box-shadow:-10px 0 30px #172b2820;
   }
   .design-layer-panel {
     padding: 10px 5px;
@@ -490,8 +537,14 @@
     width: 90px;
   }
   .design-canvas-shell {
-    min-height: 65vh;
+    min-height: 140px;
   }
+  .design-artboard-strip{min-height:88px;max-height:88px;padding:8px 12px;}
+  .design-artboard-preview{height:40px;}
+  .design-artboard-strip>button{width:104px;}
+  .design-agent-panel>header,.design-agent-welcome{display:none;}
+  .design-agent-panel>form{margin:8px;}
+  .design-agent-panel textarea{min-height:44px;}
   .design-library {
     padding: 40px 6%;
   }

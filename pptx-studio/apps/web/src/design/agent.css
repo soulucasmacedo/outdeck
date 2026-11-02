@@ -14,17 +14,13 @@
   box-shadow: 0 6px 24px #0003;
 }
 .design-agent-panel {
-  position: fixed;
-  right: 297px;
-  top: 140px;
-  bottom: 24px;
-  width: 350px;
-  max-height: calc(100vh - 164px);
-  z-index: 10;
-  background: #fcfaf3;
-  border: 1px solid #d9d7c9;
-  border-radius: 18px;
-  box-shadow: 0 10px 45px #0003;
+  position: relative;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  background: #fdfcf8;
+  border: 0;
+  border-radius: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -34,8 +30,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 18px 16px;
-  border-bottom: 1px solid #e5e0d4;
+  padding: 20px 20px 10px;
   color: #596743;
 }
 .design-agent-panel > header strong {
@@ -53,7 +48,7 @@
   overflow: auto;
   flex: 1;
   min-height: 80px;
-  padding: 20px 18px;
+  padding: 12px 20px 20px;
 }
 .design-agent-welcome {
   padding: 28px 6px 36px;
@@ -64,7 +59,7 @@
   color: #8d947f;
 }
 .design-agent-welcome h2 {
-  font-size: 33px;
+  font-size: 30px;
   letter-spacing: -1px;
   line-height: 1.13;
   font-weight: 500;
@@ -82,6 +77,9 @@
   text-align: left;
   color: #596743;
   font-size: 11px;
+  display: block;
+  margin-top: 10px;
+  width: 100%;
 }
 .design-agent-message {
   padding: 14px 0;
@@ -141,9 +139,12 @@
   font-size: 9px;
 }
 .design-agent-panel > form {
-  padding: 13px;
-  background: #f5f2e9;
-  border-top: 1px solid #e5dfd0;
+  padding: 14px;
+  margin: 12px;
+  background: #fff;
+  border: 1px solid #d9dfd3;
+  border-radius: 16px;
+  box-shadow: 0 3px 18px #26312408;
 }
 .design-agent-panel > form > span {
   font-size: 9px;
@@ -159,7 +160,7 @@
   background: transparent;
   outline: none;
   resize: vertical;
-  min-height: 64px;
+  min-height: 80px;
   max-height: 150px;
   font: inherit;
   color: #38432e;
@@ -192,23 +193,8 @@
 .design-agent-panel:focus-within {
   border-color: #a9b98f;
 }
-@media (max-width: 1100px) {
-  .design-agent-panel {
-    right: 246px;
-    width: 300px;
-  }
-  .design-agent-launch {
-    right: 246px;
-  }
-}
-@media (max-width: 760px) {
-  .design-agent-panel {
-    right: 10px;
-    top: 150px;
-    bottom: 12px;
-    width: min(350px, calc(100vw - 20px));
-  }
-  .design-agent-launch {
-    right: 14px;
-  }
-}
+.design-agent-live {font-size:10px;color:#88917e;}
+.design-agent-working {display:flex;align-items:center;gap:9px;color:#62794f;padding:16px 0;font-size:12px;line-height:1.6;}
+.design-agent-working>span {width:7px;height:7px;border-radius:50%;background:#829b60;flex:none;animation:design-pulse 1.4s ease-in-out infinite;}
+@keyframes design-pulse {50%{opacity:.3;}}
+@media(prefers-reduced-motion:reduce){.design-agent-working>span{animation:none;}}

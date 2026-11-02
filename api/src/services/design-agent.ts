@@ -18,6 +18,7 @@ import {
   type DesignModelKind,
 } from "./design-agent-model.js";
 import type { ChatMessage } from "./llm.js";
+import {composeSlide,newCompositionBoard,requestedTextRoles,resolveTextNode,parseChartPairs,slideRecipeSchema,themeSchema,type SlideRecipe,type DesignTheme} from './design-composition.js';
 
 export interface AgentInput {
   message_id: string;
@@ -45,7 +46,11 @@ export interface AgentContext {
     width: number;
     height: number;
     title: string;
+    recipes?: SlideRecipe[];
+    theme?: DesignTheme;
+    deck_title?: string;
   };
+  last_failure?: {tool:string;code:string;message:string};
 }
 export interface AgentTask {
   id: string;
@@ -118,20 +123,14 @@ const frameSchema = z
   })
   .strict();
 const toolSchema = z.discriminatedUnion("name", [
+  z.object({name:z.literal('compose_deck'),title:z.string().trim().min(1).max(90),theme:themeSchema.default('citrus'),slides:z.array(slideRecipeSchema).min(1).max(12)}).strict(),
+  z.object({name:z.literal('compose_slide'),artboard_id:z.string().max(160).optional(),theme:themeSchema.optional(),slide:slideRecipeSchema}).strict(),
+  z.object({name:z.literal('edit_text'),role:z.enum(['title','subtitle','body','selected','document_title']),text:z.string().trim().min(1).max(8000),node_id:z.string().max(160).optional(),artboard_id:z.string().max(160).optional()}).strict(),
   z
     .object({
       name: z.literal("apply_operations"),
       summary: z.string().min(1).max(200),
       operations: z.array(z.record(z.unknown())).min(1).max(300),
-    })
-    .strict(),
-  z
-    .object({
-      name: z.literal("create_artboards"),
-      count: z.number().int().min(1).max(12),
-      width: z.number().positive().max(8192),
-      height: z.number().positive().max(8192),
-      title: z.string().max(200),
     })
     .strict(),
   z
@@ -171,8 +170,9 @@ const toolSchema = z.discriminatedUnion("name", [
 const responseSchema = z
   .object({
     reply: z.string().max(12000).default(""),
-    tools: z.array(toolSchema).max(8).default([]),
+    tools: z.array(z.record(z.unknown())).max(8).default([]),
     done: z.boolean().default(true),
+    call_ids:z.array(z.string().max(160)).max(8).optional(),
   })
   .strict();
 const knownOps = new Set([
@@ -210,7 +210,7 @@ export function resolveAgentTarget(
 ): string | undefined {
   const message = normalize(input.message);
   const ordinal =
-    /(?:slide|pagina|prancheta)\s*(\d{1,3})|(?:n[oa]\s+)?(\d{1,3})\s*[ºªo]?\s*(?:slide|pagina|prancheta)/.exec(
+    /(?:slide|pagina|prancheta)\s*(\d{1,3})(?!\d)|(?:n[oa]\s+)?(\d{1,3})\s*[ºªo]?\s*(?:slide|pagina|prancheta)(?![a-z])/.exec(
       message,
     );
   const word = /primeir[oa]/.test(message)
@@ -260,175 +260,24 @@ function descendants(document: DesignDocument, roots: string[]): string[] {
   }
   return [...ids];
 }
-function sceneBrief(document: DesignDocument, target?: string) {
+function sceneBrief(document: DesignDocument, target?: string, textRole?: import('./design-composition.js').TextRole) {
+  const textNode=textRole&&textRole!=='document_title'?resolveTextNode(document,target,textRole):undefined;
   return {
     id: document.id,
     title: document.title,
     version: document.version,
     artboards: document.artboards,
-    fonts: document.fonts,
-    assets: document.assets,
-    datasets: document.datasets,
-    nodes: Object.values(document.nodes)
+    fonts: textRole ? {} : document.fonts,
+    assets: textRole ? {} : document.assets,
+    datasets: textRole ? {} : document.datasets,
+    text_targets:target?{title:resolveTextNode(document,target,'title')?.id,subtitle:resolveTextNode(document,target,'subtitle')?.id,body:resolveTextNode(document,target,'body')?.id}:undefined,
+    nodes: textRole ? textNode?[textNode]:[] : Object.values(document.nodes)
       .filter((n) => !target || n.artboard_id === target)
       .slice(0, 700),
     notice:
       "Geometria estruturada; não é inspeção visual de pixels. Objetos fora deste resumo podem existir.",
   };
 }
-const solid = (color: [number, number, number, number]) => ({
-  type: "solid" as const,
-  color,
-});
-
-/** Useful editable primitives appear one artboard at a time, before any later model refinement. */
-export function initialArtboardOperations(
-  document: DesignDocument,
-  index: number,
-  count: number,
-  width: number,
-  height: number,
-  title: string,
-  reuseBoard?: Artboard,
-  generation?: { request_id: string; task_id: string },
-): Operation[] {
-  const id = reuseBoard?.id ?? `board:${randomUUID()}`,
-    font_id = Object.keys(document.fonts)[0];
-  if (!font_id)
-    throw new DesignError(
-      422,
-      "DESIGN_FONT_MISSING",
-      "Registre uma fonte antes de criar texto.",
-    );
-  const x =
-    reuseBoard?.frame.x ??
-    document.artboards.reduce(
-      (max, b) => Math.max(max, b.frame.x + b.frame.w),
-      -80,
-    ) + 80;
-  const board: Artboard = {
-    id,
-    name: `${index + 1}. ${title || "Nova ideia"}`,
-    frame: { x, y: 0, w: width, h: height },
-    background: solid([0.97, 0.95, 0.9, 1]),
-    clip_content: true,
-    metadata: {
-      ...reuseBoard?.metadata,
-      ...(generation
-        ? {
-            generation_request_id: generation.request_id,
-            generation_task_id: generation.task_id,
-            generation_index: index,
-          }
-        : {}),
-    },
-  };
-  const sx = width / 1440,
-    sy = height / 900;
-  const text = (
-    suffix: string,
-    value: string,
-    f: Frame,
-    size: number,
-    color: [number, number, number, number],
-  ): Node => ({
-    id: `${id}:${suffix}`,
-    artboard_id: id,
-    kind: "text",
-    z_index: 20,
-    frame: { x: f.x * sx, y: f.y * sy, w: f.w * sx, h: f.h * sy },
-    text: {
-      runs: [
-        {
-          text: value,
-          font_id,
-          font_size: size * Math.min(sx, sy),
-          fill: solid(color),
-        },
-      ],
-      line_height: 1.15,
-      wrap: true,
-      overflow: "clip",
-    },
-  });
-  const headings = [
-    title || "Uma ideia que merece acontecer.",
-    "O que queremos transformar.",
-    "Uma solução, muitas possibilidades.",
-    "Os números contam a história.",
-    "Como funciona, na prática.",
-    "Do primeiro passo ao resultado.",
-    "Feito para quem quer ir além.",
-    "Vamos criar algo incrível?",
-  ];
-  const accent: Node = {
-    id: `${id}:accent`,
-    z_index: 0,
-    kind: "ellipse",
-    artboard_id: id,
-    frame: {
-      x: width * 0.72,
-      y: height * 0.13,
-      w: width * 0.4,
-      h: width * 0.4,
-    },
-    style: { fills: [solid([0.93, 0.75, 0.3, 1])], opacity: 0.9 },
-  };
-  const card: Node = {
-    id: `${id}:card`,
-    z_index: 10,
-    kind: "rect",
-    artboard_id: id,
-    frame: {
-      x: width * 0.065,
-      y: height * 0.63,
-      w: width * 0.68,
-      h: height * 0.22,
-    },
-    style: {
-      fills: [solid([0.24, 0.24, 0.6, 1])],
-      corner_radii: { tl: 28, tr: 28, br: 28, bl: 28 },
-    },
-  };
-  return [
-    { op: reuseBoard ? "artboard.replace" : "artboard.add", artboard: board },
-    { op: "node.add", node: accent },
-    { op: "node.add", node: card },
-    {
-      op: "node.add",
-      node: text(
-        "eyebrow",
-        `${String(index + 1).padStart(2, "0")} / ${String(count).padStart(2, "0")}   ·   ${document.title}`,
-        { x: 96, y: 66, w: 1200, h: 44 },
-        20,
-        [0.31, 0.34, 0.25, 1],
-      ),
-    },
-    {
-      op: "node.add",
-      node: text(
-        "heading",
-        headings[index % headings.length],
-        { x: 96, y: 170, w: 1100, h: 320 },
-        84,
-        [0.14, 0.17, 0.14, 1],
-      ),
-    },
-    {
-      op: "node.add",
-      node: text(
-        "body",
-        index === 0
-          ? "Ideias ganham forma. Sua próxima história começa aqui."
-          : "Uma mensagem clara, um visual marcante e espaço para sua próxima grande ideia.",
-        { x: 134, y: 610, w: 850, h: 120 },
-        30,
-        [1, 1, 1, 1],
-      ),
-    },
-  ];
-}
-
 export async function runDesignAgentTurn(
   turn: DesignAgentTurn,
   dependencies: Partial<AgentDependencies> &
@@ -444,6 +293,7 @@ export async function runDesignAgentTurn(
     sequence = 0;
   const receipts: ApplyReceipt[] = [];
   const message = normalize(input.message);
+  const discussionOnly=/^(?:como|por que|o que|qual|quais|e se)\b/.test(message)&&!/\b(?:crie|gere|monte|faca|pode criar|pode alterar)\b/.test(message);
   const naturalCreationRequest =
     /\b(?:quero|preciso(?:\s+de)?|gostaria(?:\s+de)?)\s+(?:(?:criar|gerar|montar|fazer)\s+)?(?:(?:uma?|nov[oa]|outr[oa])\s+)?(?:deck|apresentacao|post|arte|carrossel|slides?)\b/.test(
       message,
@@ -453,12 +303,12 @@ export async function runDesignAgentTurn(
     /\b(?:nov[oa]|outr[oa]|mais\s+uma?)\s+(?:deck|apresentacao|post|arte|carrossel|slide)\b/.test(
       message,
     );
-  const createIntent =
+  const createIntent = !discussionOnly && (
     /\b(cri[ae]|criar|gere|gerar|monte|montar|faca|construa|create|generate)\b/.test(
       message,
     ) ||
-    (naturalCreationRequest && naturalCreationScope);
-  const expectedMutation =
+    (naturalCreationRequest && naturalCreationScope));
+  const expectedMutation = !discussionOnly && (
     createIntent ||
     /\b(altere|alterar|edite|editar|mude|mudar|coloque|colocar|insira|inserir|adicione|adicionar|arredond|borda|esmaec|grafico|remova|exclua|aumente|diminua|troque)/.test(
       message,
@@ -471,7 +321,7 @@ export async function runDesignAgentTurn(
         /^(?:continue|continuar|prossiga|pode\s+continuar)[.!\s]*$/.test(
           message,
         ),
-    );
+    ));
   const creation =
     createIntent &&
     (Object.keys(state.document.nodes).length === 0 ||
@@ -492,7 +342,12 @@ export async function runDesignAgentTurn(
       message,
     );
   const selected = descendants(state.document, input.selection_ids ?? []);
-  const all = /\b(tod[oa]s?|inteir[oa]s?)\b/.test(message);
+  const semanticTextRoles=requestedTextRoles(input.message),semanticTextRole=semanticTextRoles.length===1?semanticTextRoles[0]:undefined;
+  const cardsRequested=message.split(/\s+e\s+|;/).some(part=>/\b(?:cards?|cartoes|retangulos?)\b/.test(part)&&!/\b(?:sem|nao|nem)\b/.test(part));
+  const redesignPage=/\b(refaca|redesenhe|recrie|layout)\b/.test(message)&&/slide|pagina|prancheta|visual|design|tudo/.test(message);
+  const appliedDescriptions:string[]=[];
+  // "A foto no slide todo" refers to that page, never to every page in the deck.
+  const all = /\b(?:todos?(?:\s+os)?\s+slides|todas?(?:\s+as)?\s+(?:paginas|pranchetas)|(?:deck|documento|apresentacao)\s+inteir[oa])\b/.test(message);
   const createdBoards = new Set<string>(
     continuation
       ? (task.context.generation_artboard_ids ?? []).filter((id) =>
@@ -526,12 +381,16 @@ export async function runDesignAgentTurn(
     /\b(?:cor|cores|texto|titulo|tamanho|largura|altura|rotacao|gire|rotacione|remova|exclua|alinhe|posicao|mova|fonte|gradiente|sombra|desfoque|blend|grafico|imagem|foto)\b/.test(
       message,
     );
-  const scopedSelection = () =>
-    generation || all
-      ? []
-      : selected.filter(
+  const textEditOnly=!generation&&Boolean(semanticTextRole)&&clauses.length===1&&!/\b(?:cor|cores|fonte|tamanho|posicao|alinhe|borda|sombra|gradiente|imagem|foto|apague|remova|exclua|adicione)\b/.test(message);
+  const scopedSelection = () => {
+    if(generation||all||redesignPage||semanticTextRole==='document_title')return [];
+    const semantic=semanticTextRoles.flatMap(role=>{const node=resolveTextNode(state.document,target,role,selected);return node?[node.id]:[];});
+    if(cardsRequested)semantic.push(...Object.values(state.document.nodes).filter(n=>n.artboard_id===target&&n.kind==='rect'&&(n.metadata?.semantic_role==='card'||n.id.endsWith(':card')||/card/i.test(n.name||n.id))).map(n=>n.id));
+    if(semantic.length)return [...new Set(semantic)];
+    return selected.filter(
           (id) => !target || state.document.nodes[id]?.artboard_id === target,
         );
+  };
   const editable = () =>
     scopedSelection().length
       ? scopedSelection()
@@ -609,7 +468,26 @@ export async function runDesignAgentTurn(
     await setTask();
     emit("message", { text: reply });
     emit("task", task);
-    return { status, reply, receipts };
+    return { status, reply, receipts, ...(status==='waiting'&&task.context.last_failure?{error_code:task.context.last_failure.code}:{}) };
+  };
+  const failureReply=()=>{
+    const code=task.context.last_failure?.code;
+    if(code==='LOCKED')return 'Esse elemento está bloqueado. Desbloqueie-o para permitir a alteração.';
+    if(code==='DESIGN_TEXT_TARGET')return 'Não encontrei esse tipo de texto nesta página. Posso criar um novo texto com a mensagem que você quer destacar.';
+    if(code==='DESIGN_TOOL_ARGUMENTS')return 'Não consegui aplicar o ajuste porque a proposta veio incompleta. Seu pedido ficou salvo para eu reformular, sem substituir seu design por conteúdo genérico.';
+    return 'Não consegui aplicar esse ajuste. O pedido ficou salvo; preciso reformular a ação, sem mudar o seu design.';
+  };
+  const composePlannedSlides=async()=>{
+    const plan=task.context.generation_plan;if(!plan?.recipes)return;
+    if(plan.deck_title&&/^(?:novo|nova|sem titulo|untitled)/.test(normalize(state.document.title)))await commit([{op:'document.title',title:plan.deck_title}],'Dar nome à apresentação');
+    for(let i=0;i<plan.recipes.length;i++){
+      cancelled(signal);
+      if(state.document.artboards.some(b=>b.metadata?.generation_request_id===plan.request_id&&b.metadata?.generation_task_id===task.id&&b.metadata?.generation_index===i))continue;
+      const blank=i===0&&state.document.artboards.length===1&&!Object.keys(state.document.nodes).length&&!state.document.artboards[0].locked?state.document.artboards[0]:undefined;
+      const board=newCompositionBoard(state.document,i,plan,task.id,blank);
+      await commit(composeSlide(state.document,board,plan.recipes[i],plan.theme??'citrus',i,plan.count),`Criar slide ${i+1}: ${plan.recipes[i].title}`);
+    }
+    appliedDescriptions.push(`Criei ${plan.count} slides para “${plan.deck_title||'sua apresentação'}”, com conteúdo e layouts diferentes. Você pode me pedir ajustes em qualquer página.`);
   };
   try {
     cancelled(signal);
@@ -633,6 +511,17 @@ export async function runDesignAgentTurn(
       .filter(Boolean)
       .join("\n")
       .slice(-16000);
+    // Explicit quoted replacement text needs no inference or provider request.
+    const literalText=/^(?:mude|troque|altere)\s+(?:o|a)\s+(?:titulo|título|subtitulo|subtítulo)\s+para\s*["“]([^"”\n]{1,400})["”][.!?\s]*$/i.exec(input.message.trim());
+    if(literalText&&semanticTextRole&&['title','subtitle'].includes(semanticTextRole)){
+      if(!target)return finish('Em qual página você quer alterar o texto?','waiting');
+      const node=resolveTextNode(state.document,target,semanticTextRole);
+      if(!node||node.kind!=='text')return finish('Não encontrei esse tipo de texto na página atual. Posso criar um novo texto com essa mensagem.','waiting');
+      try{
+        const result=await commit([{op:'node.update',id:node.id,patch:{text:{runs:[{text:literalText[1]}]}}}],semanticTextRole==='title'?'Atualizar o título':'Atualizar o subtítulo');
+        return finish(result.changed?`${semanticTextRole==='title'?'O título':'O subtítulo'} agora é “${literalText[1]}”.`:'Esse texto já está assim.');
+      }catch(error){if(error instanceof DesignError&&error.code==='LOCKED')return finish('Esse elemento está bloqueado. Desbloqueie-o para permitir a alteração.','waiting');throw error;}
+    }
     // Only an exact JSON dataset supplied by the user can be labelled "provided".
     const jsonStart = input.message.indexOf("{"),
       jsonEnd = input.message.lastIndexOf("}");
@@ -644,13 +533,15 @@ export async function runDesignAgentTurn(
       } catch {
         /* ordinary prose */
       }
+    const conversationalData=(/grafico|\bchart\b/.test(message)||task.context.pending_chart)?parseChartPairs(input.message):undefined;
+    if(conversationalData)task.context.provided_dataset=conversationalData;
     const chartIntent =
       /grafico|\bchart\b/.test(message) ||
       Boolean(
         task.context.pending_chart &&
-          /\b(invente|inventa|fictici|simulad|exempl|valores|dados|slide|pagina|prancheta)\b/.test(
+          (task.context.provided_dataset || /\b(invente|inventa|fictici|simulad|exempl|valores|dados|slide|pagina|prancheta)\b/.test(
             message,
-          ),
+          )),
       );
     if (chartIntent && !generation) {
       task.context.pending_chart = {
@@ -678,7 +569,7 @@ export async function runDesignAgentTurn(
       !generation &&
       !roundRequested &&
       explicitOpacity === undefined &&
-      clauses.length === 1 &&
+      (clauses.length === 1 || Boolean(conversationalData)) &&
       !/\b(?:cor|cores|texto|titulo|mova|remova|imagem|foto)\b/.test(message)
     ) {
       const pendingChart = task.context.pending_chart!;
@@ -692,7 +583,7 @@ export async function runDesignAgentTurn(
         task.context.synthetic_consent?.artboard_id !== target
       )
         return finish(
-          'Envie os dados do gráfico como JSON {"categories":["A","B"],"series":[{"name":"Série","values":[10,20]}]}, ou diga “invente valores para exemplificar”. A prancheta escolhida foi preservada.',
+          'Quais dados você quer mostrar? Pode escrever, por exemplo, “Jan: 10; Fev: 20”, ou pedir valores fictícios só para visualizar a ideia.',
           "waiting",
         );
       const synthetic = !task.context.provided_dataset;
@@ -898,14 +789,14 @@ export async function runDesignAgentTurn(
     }
     if (generation) {
       if (creation) {
-        const countMatch = /(\d{1,2})\s*(?:slides?|paginas?|pranchetas?)/.exec(
-            message,
-          ),
+        const requestText=/^(?:pode\s+)?(?:criar|crie|gere|gerar|monte|montar|faca|fazer)[.!\s]*$/.test(message)?normalize(task.context.brief??message):message;
+        const requestedFormat=/\b(deck|apresentacao|presentation|slides?|post|arte|carrossel|instagram|story|stories|reels)\b/.exec(requestText)?.[1];
+        const countMatch = [...requestText.matchAll(/(\d{1,2})\s*(?:slides?|paginas?|pranchetas?)/g)].at(-1),
           count = countMatch
             ? Number(countMatch[1])
-            : /carrossel/.test(message)
+            : requestedFormat==='carrossel'
               ? 5
-              : 1;
+              : /^(?:apresentacao|presentation|deck|slides?)$/.test(requestedFormat??'')?6:1;
         if (count < 1 || count > 12)
           throw new DesignError(
             422,
@@ -914,7 +805,7 @@ export async function runDesignAgentTurn(
           );
         // The requested artifact sets the default, not a format mentioned later
         // in the content brief (e.g. a deck explaining Instagram posts).
-        const format = /\b(deck|apresentacao|slides?|post|arte|carrossel|instagram|story|stories|reels)\b/.exec(message)?.[1],
+        const format = requestedFormat,
           portrait = /^(?:story|stories|reels)$/.test(format ?? "") || /\b(?:formato|orientacao)\s+vertical\b/.test(message),
           square = /^(?:post|carrossel|instagram)$/.test(format ?? "") || /\b(?:formato\s+)?quadrad[oa]\b/.test(message);
         task.context.generation_pending = true;
@@ -922,11 +813,9 @@ export async function runDesignAgentTurn(
         task.context.generation_plan = {
           request_id: input.message_id,
           count,
-          width: square || portrait ? 1080 : 1440,
+          width: square || portrait ? 1080 : 1600,
           height: portrait ? 1920 : square ? 1080 : 900,
-          title: input.message
-            .replace(/^(?:crie|gere|monte|faca)\s*/i, "")
-            .slice(0, 100),
+          title: '',
         };
         // Persist the plan before the first page. A disconnected turn can resume missing indexes.
         await setTask();
@@ -939,33 +828,11 @@ export async function runDesignAgentTurn(
             board.metadata?.generation_task_id === task.id
           )
             createdBoards.add(board.id);
-        const blank =
-          state.document.artboards.length === 1 &&
-          !Object.keys(state.document.nodes).length &&
-          !state.document.artboards[0].locked
-            ? state.document.artboards[0]
-            : undefined;
-        for (let i = 0; i < plan.count; i++) {
-          if (
-            state.document.artboards.some(
-              (board) =>
-                board.metadata?.generation_request_id === plan.request_id &&
-                board.metadata?.generation_task_id === task.id &&
-                board.metadata?.generation_index === i,
-            )
-          )
-            continue;
-          const operations = initialArtboardOperations(
-            state.document,
-            i,
-            plan.count,
-            plan.width,
-            plan.height,
-            i === 0 ? plan.title : "",
-            i === 0 ? blank : undefined,
-            { request_id: plan.request_id, task_id: task.id },
-          );
-          await commit(operations, `Criar prancheta ${i + 1} de ${plan.count}`);
+        if(plan.recipes){
+          await composePlannedSlides();
+          task.context.generation_pending=false;
+          delete task.context.generation_plan;
+          return finish(appliedDescriptions.join('\n\n'));
         }
       }
       target = undefined; // Refinement includes every page created by this task, including resumed pages.
@@ -989,14 +856,7 @@ export async function runDesignAgentTurn(
             "Use as ferramentas de gráficos e imagens para registrar dados e recursos.",
           );
         if (op.op === "artboard.add") {
-          if (!creation || createdBoards.size)
-            throw new DesignError(
-              422,
-              "DESIGN_TOOL_SCOPE",
-              "As pranchetas solicitadas já foram criadas; refine os objetos existentes.",
-            );
-          const board = op.artboard as Artboard;
-          if (board?.id) boards.add(board.id);
+          throw new DesignError(422,'DESIGN_TOOL_SCOPE','Use compose_deck para criar páginas com conteúdo e layouts completos.');
         }
         const node = (op.node ??
           (typeof op.id === "string"
@@ -1073,7 +933,7 @@ export async function runDesignAgentTurn(
     const conversation: ChatMessage[] = [
       {
         role: "system",
-        content: `${SYSTEM_PROMPT}\nO limite configurado neste turno é ${maxModelCalls} resposta(s). Priorize uma operação completa dentro desse orçamento.`,
+        content: `${textEditOnly?TEXT_SYSTEM_PROMPT:SYSTEM_PROMPT}\nO limite configurado neste turno é ${maxModelCalls} resposta(s). Priorize uma operação completa dentro desse orçamento.`,
       },
       ...(turn.history ?? []).flatMap((item): ChatMessage[] => [
         { role: "user", content: item.message },
@@ -1089,12 +949,16 @@ export async function runDesignAgentTurn(
           allowed_artboard_ids: allowedBoards(),
           pending_chart: task.context.pending_chart,
           synthetic_consent: task.context.synthetic_consent,
-          document: sceneBrief(state.document, generation ? undefined : target),
+          document: sceneBrief(state.document, generation ? undefined : target,textEditOnly?semanticTextRole:undefined),
+          text_edit_only:textEditOnly,
           already_committed: receipts.map((r) => ({
             version: r.version,
             changed: r.changed,
           })),
-          creation_starter: generation,
+          creation_request:generation?task.context.generation_plan:undefined,
+          creation_starter:false,
+          explicit_text_role:semanticTextRole,
+          explicit_text_roles:semanticTextRoles,
         }),
       },
     ];
@@ -1105,8 +969,8 @@ export async function runDesignAgentTurn(
       emit("activity", {
         phase: "thinking",
         label: step
-          ? "Preparando a próxima etapa"
-          : "Preparando ferramentas para o pedido",
+          ? "Refinando o ajuste"
+          : "Entendendo sua ideia",
       });
       const raw = await deps.model(
         conversation,
@@ -1121,12 +985,48 @@ export async function runDesignAgentTurn(
           "A resposta não corresponde às ferramentas disponíveis. Nenhum comando incompleto foi aplicado.",
         );
       const answer = parsed.data;
-      conversation.push({ role: "assistant", content: JSON.stringify(answer) });
+      const callIds=answer.tools.map((_,i)=>{
+        const supplied=answer.call_ids?.[i];
+        return supplied&&!conversation.some(m=>m.tool_calls?.some(c=>c.id===supplied))?supplied:`call_${input.message_id.replace(/-/g,'')}_${step}_${i}`;
+      });
+      conversation.push({role:'assistant',content:answer.reply,...(answer.tools.length?{tool_calls:answer.tools.map((tool,i)=>{const {name,...args}=tool;return {id:callIds[i],type:'function' as const,function:{name:String(name??'invalid_tool'),arguments:JSON.stringify(args)}};})}:{})});
       const results: unknown[] = [];
-      for (const tool of answer.tools) {
+      for (const proposal of answer.tools) {
         cancelled(signal);
         try {
-          if (tool.name === "apply_operations")
+          const tool=toolSchema.parse(proposal);
+          if(discussionOnly&&!['inspect_scene','search_images'].includes(tool.name))throw new DesignError(422,'DESIGN_DISCUSSION_ONLY','O usuário pediu uma explicação ou sugestão. Converse sem alterar o documento.');
+          if(tool.name==='compose_deck'){
+            const plan=task.context.generation_plan;
+            if(!generation||!plan||createdBoards.size)throw new DesignError(422,'DESIGN_TOOL_SCOPE','A apresentação já existe. Use compose_slide ou edit_text.');
+            if(tool.slides.length!==plan.count)throw new DesignError(422,'DESIGN_PAGE_COUNT',`Prepare exatamente ${plan.count} slides, como solicitado no contexto.`);
+            if(tool.slides.length>3&&new Set(tool.slides.map(s=>s.layout)).size<3)throw new DesignError(422,'DESIGN_LAYOUT_VARIETY','Use pelo menos três layouts diferentes.');
+            if(normalize(tool.slides[0].title)===normalize(input.message)||normalize(tool.title)===normalize(input.message))throw new DesignError(422,'DESIGN_BRIEF_AS_TITLE','Escreva um título editorial curto. O briefing é contexto, não o título.');
+            plan.recipes=tool.slides;plan.theme=tool.theme;plan.deck_title=tool.title;await setTask();await composePlannedSlides();
+            results.push({tool:tool.name,changed:true,version:state.document.version,slides:tool.slides.length});
+          }else if(tool.name==='edit_text'){
+            if(tool.artboard_id&&tool.artboard_id!==target)throw new DesignError(422,'DESIGN_TOOL_SCOPE','Use a página ativa ou a indicada pelo usuário.');
+            if(tool.role==='document_title'){
+              if(!semanticTextRoles.includes('document_title'))throw new DesignError(422,'DESIGN_TOOL_SCOPE','O pedido é sobre o título do slide. Use role=title.');
+              const r=await commit([{op:'document.title',title:tool.text.slice(0,200)}],'Renomear o projeto');
+              if(r.changed)appliedDescriptions.push(`O projeto agora se chama “${tool.text.slice(0,200)}”.`);
+              results.push({tool:tool.name,...r});
+            }else{
+              const node=resolveTextNode(state.document,target,tool.role,scopedSelection());
+              if(!node||node.kind!=='text')throw new DesignError(422,'DESIGN_TEXT_TARGET','Não encontrei esse texto. Use text_targets; não invente IDs.');
+              if(tool.node_id&&tool.node_id!==node.id)throw new DesignError(422,'DESIGN_TEXT_TARGET','Omita node_id para localizar o título automaticamente.');
+              const r=await commit(validateToolOperations([{op:'node.update',id:node.id,patch:{text:{runs:[{text:tool.text}]}}}]),tool.role==='title'?'Atualizar o título':'Atualizar o texto');
+              if(r.changed)appliedDescriptions.push(`${tool.role==='title'?'O título agora é':tool.role==='subtitle'?'O subtítulo agora é':'Atualizei o texto para'} “${tool.text.length>160?tool.text.slice(0,157)+'…':tool.text}”.`);
+              results.push({tool:tool.name,...r});
+            }
+          }else if(tool.name==='compose_slide'){
+            const board=state.document.artboards.find(b=>b.id===(tool.artboard_id??target));
+            if(!board||!allowedBoards().includes(board.id)||scopedSelection().length)throw new DesignError(422,'DESIGN_TOOL_SCOPE','Redesenhe somente a página autorizada; para texto selecionado use edit_text.');
+            const theme=tool.theme??themeSchema.catch('citrus').parse(board.metadata?.design_theme);
+            const r=await commit(composeSlide(state.document,board,tool.slide,theme,state.document.artboards.indexOf(board),state.document.artboards.length),'Redesenhar a página');
+            if(r.changed)appliedDescriptions.push(`Refiz a página “${tool.slide.title}” com uma nova composição.`);
+            results.push({tool:tool.name,...r});
+          }else if (tool.name === "apply_operations")
             results.push({
               tool: tool.name,
               ...(await commit(
@@ -1139,30 +1039,7 @@ export async function runDesignAgentTurn(
               tool: tool.name,
               document: sceneBrief(state.document, target),
             });
-          else if (tool.name === "create_artboards") {
-            if (!creation || createdBoards.size)
-              throw new DesignError(
-                422,
-                "DESIGN_TOOL_SCOPE",
-                "As pranchetas solicitadas já foram criadas; refine-as sem duplicar páginas.",
-              );
-            for (let i = 0; i < tool.count; i++)
-              await commit(
-                initialArtboardOperations(
-                  state.document,
-                  i,
-                  tool.count,
-                  tool.width,
-                  tool.height,
-                  tool.title,
-                ),
-                `Criar prancheta ${i + 1} de ${tool.count}`,
-              );
-            results.push({
-              tool: tool.name,
-              document: sceneBrief(state.document),
-            });
-          } else if (tool.name === "compose_chart") {
+          else if (tool.name === "compose_chart") {
             if (!allowedBoards().includes(tool.artboard_id))
               throw new DesignError(
                 422,
@@ -1335,33 +1212,27 @@ export async function runDesignAgentTurn(
           )
             throw error;
           const result = {
-            tool: tool.name,
+            tool: String(proposal.name??'invalid_tool'),
             ok: false,
             code:
-              error instanceof DesignError ? error.code : "DESIGN_TOOL_INVALID",
+              error instanceof DesignError ? error.code : error instanceof z.ZodError ? 'DESIGN_TOOL_ARGUMENTS' : "DESIGN_TOOL_INVALID",
             message:
-              error instanceof Error ? error.message : "Ferramenta inválida",
+              error instanceof z.ZodError ? error.issues.slice(0,4).map(i=>`${i.path.join('.')}: ${i.message}`).join('; ').slice(0,600) : error instanceof Error ? error.message : "Ferramenta inválida",
           };
           results.push(result);
+          task.context.last_failure={tool:String(proposal.name??'invalid_tool'),code:result.code,message:String(result.message).slice(0,400)};
           emit("activity", {
             phase: "rejected",
-            label: "Uma operação foi recusada e não foi aplicada.",
+            label: result.code==='LOCKED'?'Esse elemento está bloqueado.':result.code==='DESIGN_TOOL_SCOPE'?'Ajustando o alvo para respeitar o seu pedido.':'Ajustando uma ação antes de aplicar.',
             code: result.code,
           });
         }
       }
-      conversation.push({
-        role: "user",
-        content: JSON.stringify({
-          tool_results: results,
-          current_version: state.document.version,
-          notice:
-            "Só confirme ações com changed:true. Corrija ferramentas recusadas ou explique a limitação. Não repita operações já confirmadas.",
-        }),
-      });
+      results.forEach((result,i)=>conversation.push({role:'tool',tool_call_id:callIds[i],content:JSON.stringify({result,current_version:state.document.version})}));
       const failures = results.some((r: any) => r.ok === false);
       const changed = receipts.some((r) => r.changed);
-      if (answer.done && !failures && (!expectedMutation || changed)) {
+      const generationComplete=!generation||Boolean(task.context.generation_plan?.recipes&&createdBoards.size===task.context.generation_plan.count);
+      if (answer.done && !failures && (!expectedMutation || changed) && generationComplete) {
         if (generation) {
           task.context.generation_pending = false;
           delete task.context.generation_artboard_ids;
@@ -1373,10 +1244,11 @@ export async function runDesignAgentTurn(
             normalize(answer.reply),
           );
         const summary = changed
-          ? `Alterações confirmadas em ${new Set(receipts.flatMap((r) => r.changed_artboards)).size || new Set(receipts.flatMap((r) => r.changed_nodes)).size} alvo(s), versão ${state.document.version}.`
+          ? appliedDescriptions.join('\n\n') || 'Atualizei os elementos do design. As mudanças já estão na página.'
           : completionClaim
             ? `${noChange} Nenhuma ferramenta confirmou a execução desse pedido.`
-            : `${noChange}${answer.reply ? `\n\n${answer.reply}` : ""}`;
+            : answer.reply || 'O que você quer explorar nesta página?';
+        delete task.context.last_failure;
         // The completion claim comes from receipts, not the model's unverified prose.
         return finish(summary);
       }
@@ -1395,14 +1267,14 @@ export async function runDesignAgentTurn(
       }
       if (answer.done && !changed && repair)
         return finish(
-          "Nenhuma alteração foi aplicada. O modelo não produziu uma operação válida para este pedido. Selecione o objeto e descreva a propriedade que deseja alterar.",
+          failureReply(),
           "waiting",
         );
     }
     return finish(
       receipts.some((r) => r.changed)
         ? `As etapas confirmadas foram salvas na versão ${state.document.version}. O pedido atingiu o limite de etapas deste turno; envie “continue” para concluir o restante.`
-        : "Nenhuma alteração foi aplicada. O pedido ficou preservado para continuarmos.",
+        : failureReply(),
       "waiting",
     );
   } catch (error) {
@@ -1425,12 +1297,19 @@ export async function runDesignAgentTurn(
   }
 }
 
+const TEXT_SYSTEM_PROMPT=`Você é o designer conversacional do OutDeck. O usuário pediu uma alteração de texto. Use edit_text para executar, mantendo o restante do design. O papel explícito (title/subtitle/body) prevalece sobre uma seleção acidental de imagem ou forma. Use role=title para o título principal; document_title só para renomear o arquivo quando explicitamente pedido. Não invente IDs; o servidor localiza o texto por papel. Respeite bloqueios.
+Escreva no idioma do usuário, em português do Brasil por padrão. Se disser “mude o título, não faz sentido”, proponha e aplique um título que comunique a ideia central e um benefício concreto do briefing; não faça apenas uma tradução ou troca de adjetivo. Não exija seleção manual. Para OutDeck, benefícios reais são criar/editar em conversa, objetos editáveis, formatos para apresentações/posts e exportação. Não prometa coedição ou aprovação. Exemplo de direção concreta: da ideia à apresentação, em uma conversa.
+Nunca afirme execução antes da ferramenta confirmar changed:true. Se receber erro, corrija a causa indicada. Converse naturalmente sem expor JSON ou raciocínio interno.`;
 const SYSTEM_PROMPT = `Você é o agente executor do OutDeck Design Studio. Use chamadas nativas de função (tool_calls) para agir. Para conversar, responda texto natural. Não escreva chamadas de ferramenta em prosa ou dentro de um envelope JSON.
 Você pode conversar e executar no mesmo fluxo. Pedido para criar/editar exige ferramenta real. Não peça objetivo, público ou estilo quando o usuário quer apenas testar: use padrões e execute. Nunca diga "salvo", "alterado" ou "criado" antes de receber changed:true. Não exponha raciocínio interno.
 Fatos do produto: o documento nativo reúne pranchetas e objetos editáveis para apresentações e peças gráficas; há exportação PDF, PNG, JPEG e PPTX híbrido. Não há coedição simultânea entre pessoas nem fluxo de aprovação implementado. Não anuncie esses recursos como existentes. Em dúvidas sobre outras capacidades, use apenas o contrato e as ferramentas disponíveis.
+Para apresentações sobre o próprio OutDeck, use benefícios concretos: conversar para criar/editar, manter textos e formas editáveis, trabalhar com apresentações/posts/stories, ajustar cores/gradientes/cantos/mesclagem/Blend If, buscar fotos do Pexels e exportar PNG/JPEG/WebP/SVG/PDF/PPTX/projeto nativo. Não o chame de plataforma colaborativa. Não prometa publicação em redes sociais, aprovação ou métricas sem dados. “Moderno” exige hierarquia, contraste e conteúdo específico, não só adjetivos de propaganda.
+Escreva no idioma do usuário, em português do Brasil por padrão. Cada slide exige subtítulo útil. Nos layouts split/cards/steps escreva 2–4 pontos com explicações; o servidor não inventa texto para preencher campos ausentes. Se o usuário disser que um título não faz sentido, reescreva a mensagem central com um benefício concreto, em vez de apenas trocar um adjetivo ou traduzir.
 Ferramentas (nomes e propriedades exatas):
 - apply_operations {summary,operations:[Operation]}: lote atômico de até 300 operações do contrato outdeck.design/1. Operações: document.title {title}, artboard.add/replace {artboard}, node.add/replace {node}, node.update {id,patch}, node.remove {id,cascade?}. O servidor escolhe ator, versão, escopo e permissões. Não defina locked/user_edited. Não apague conteúdo fora do pedido. Nenhum asset.put/font.put/dataset.put por esta ferramenta.
-- create_artboards {count:1..12,width,height,title}: cria páginas editáveis, uma por etapa. Se creation_starter=true, as pranchetas já existem: refine-as sem criar duplicatas.
+- compose_deck {title,theme:citrus|ink|coral,slides:[{layout:cover|split|cards|statement|steps|closing,title,subtitle?,kicker?,items?:[{title,body?}]}]}: principal ferramenta de criação. Use exatamente creation_request.count slides. Sem quantidade explícita, uma apresentação tem seis slides. Escreva uma narrativa específica: capa, problema, proposta, recursos/benefícios, como funciona e fechamento. Varie pelo menos três layouts. Títulos curtos; nunca copie o briefing no título. citrus é claro e vibrante; ink é sóbrio e escuro; coral é acolhedor e criativo. O servidor monta os slides um a um com objetos editáveis.
+- edit_text {role:title|subtitle|body|selected|document_title,text,node_id?,artboard_id?}: principal ferramenta de texto. “Mude o título, não faz sentido” pede um título melhor inferido do contexto: use role=title, não exija seleção. Não invente IDs. Um pedido de título prevalece sobre uma seleção acidental de imagem ou forma. document_title só muda o nome do arquivo quando explicitamente pedido.
+- compose_slide {slide:{layout,title,subtitle?,kicker?,items?},theme?,artboard_id?}: redesenha uma página autorizada. Para uma troca de título use edit_text, sem reconstruir o slide.
 - compose_chart {artboard_id,chart_type:bar|line|pie,title,frame?:{x,y,w,h},dataset_id? OU data:{categories,series:[{name,values}]},synthetic:false,group_id?}. Dados inventados exigem consentimento explícito neste alvo. Fictícios recebem rótulo visível. Dados fornecidos precisam coincidir com o JSON do usuário. Use dataset_id para dados já registrados.
 - search_images {query,orientation:landscape|portrait|square}: retorna fotos do Pexels.
 - place_pexels_image {photo_id,artboard_id,frame:{x,y,w,h},opacity:0..1,behind:boolean}: apenas IDs retornados pela busca do turno. Não invente URL.
@@ -1439,4 +1318,5 @@ Contrato geométrico: unidades px lógicos a 96dpi. Frame de node é local ao gr
 kind rect/ellipse: style.fills=[{type:solid,color:[r,g,b,a]}],corner_radii={tl,tr,br,bl}; cores 0..1. Gradiente {type:linear_gradient,from:[x,y],to:[x,y],stops:[{offset,color}]}. style.opacity 0..1; blend_mode normal|multiply|screen|overlay|darken|lighten|difference|exclusion; stroke {paint,width,align:inside|center|outside,dash,cap,join}; effects [{type:blur,radius}|{type:shadow,color,blur,offset_x,offset_y}|{type:blend_if,channel:luminance|r|g|b,source:[0,0,1,1],backdrop:[0,0,1,1]}].
 kind text: text {runs:[{text,font_id,font_size,fill?:Paint,letter_spacing?}],align:left|center|right,vertical_align:top|middle|bottom,line_height:1.2,wrap:true,overflow:clip|visible}. Use fonte existente. kind group: clip_content:boolean. kind image: image {asset_id,fit:cover|contain|stretch,crop?:{x,y,w,h},treatment:original|grayscale}. O crop usa frações normalizadas da imagem original, não px: {x:0,y:0,w:1,h:1} representa a imagem inteira; mantenha x,y>=0, w,h>0 e x+w,y+h<=1. kind path: path {commands:[{op:move,x,y},{op:line,x,y},{op:cubic,x1,y1,x2,y2,x,y},{op:quadratic,x1,y1,x,y},{op:close}],fill_rule:nonzero|evenodd}.
 Ao trocar só o conteúdo de um texto existente, node.update com patch.text.runs=[{text:"novo conteúdo"}] preserva sua tipografia. Novos objetos de texto exigem font_id e font_size completos.
-Use lotes completos por prancheta para que o usuário veja o progresso real. Espere o resultado de buscas e inspeções antes de depender dele. Pranchetas já criadas no contexto são reais: refine seus objetos em vez de criá-las novamente. Respeite o orçamento de respostas configurado neste turno, seleção e prancheta-alvo. Conteúdo bloqueado é intocável; conteúdo editado manualmente só muda com alvo explícito. Não simule funcionalidades que o contrato não suporta.`;
+Converse como um designer: interprete a ideia, sugira soluções concretas e execute quando o usuário pede mudança. Não transforme cada mensagem numa entrevista. Só pergunte quando uma ambiguidade impedir uma ação segura. Não invente métricas ou capacidades do produto. Evite frases genéricas quando o tema já está definido.
+Os resultados das funções vêm em mensagens tool. Se uma ação falhar, corrija a causa indicada; não repita o mesmo comando inválido. Espere buscas e inspeções antes de depender delas. Respeite orçamento e escopo. Conteúdo bloqueado é intocável; edição manual exige alvo explícito. Não simule funcionalidades inexistentes.`;

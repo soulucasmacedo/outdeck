@@ -32,6 +32,9 @@ const fn = (
   },
 });
 export const designFunctions = [
+  fn('compose_deck','Create a complete presentation from an art direction. The server creates native objects slide by slide. Write an editorial title, never copy the briefing.',{title:{type:'string',minLength:1,maxLength:90},theme:{type:'string',enum:['citrus','ink','coral']},slides:{type:'array',minItems:1,maxItems:12,items:{type:'object'}}},['title','slides']),
+  fn('compose_slide','Redesign the active slide with native objects. Use edit_text for wording changes.',{artboard_id:string,theme:{type:'string',enum:['citrus','ink','coral']},slide:{type:'object'}},['slide']),
+  fn('edit_text','Change a heading, subtitle or body by role. For mude o título infer a better heading from the brief and use role=title; manual selection is unnecessary.',{role:{type:'string',enum:['title','subtitle','body','selected','document_title']},text:{type:'string',minLength:1,maxLength:8000},node_id:string,artboard_id:string},['role','text']),
   fn(
     "apply_operations",
     "Execute an atomic native document edit. Use the exact outdeck.design/1 operation contract in the system instructions.",
@@ -60,16 +63,6 @@ export const designFunctions = [
           additionalProperties: true,
         },
       },
-    },
-  ),
-  fn(
-    "create_artboards",
-    "Create additional pages only when the user requests them. Never duplicate the already committed starter pages.",
-    {
-      count: { type: "integer", minimum: 1, maximum: 12 },
-      width: number,
-      height: number,
-      title: string,
     },
   ),
   fn(
@@ -114,3 +107,5 @@ export const designFunctions = [
     {},
   ),
 ];
+const slide={type:'object',additionalProperties:false,properties:{layout:{type:'string',enum:['cover','split','cards','statement','steps','closing']},title:{type:'string',minLength:3,maxLength:110},subtitle:{type:'string',minLength:20,maxLength:200,description:'A specific supporting message based on the brief, in the user language.'},kicker:{type:'string',maxLength:45},items:{type:'array',maxItems:4,description:'For split, cards and steps supply 2-4 concrete points with explanations. Cover, statement and closing may use []. Never rely on server-generated text.',items:{type:'object',additionalProperties:false,properties:{title:{type:'string',minLength:3,maxLength:65},body:{type:'string',minLength:8,maxLength:150}},required:['title','body']}}},required:['layout','title','subtitle','items']};
+for(const tool of designFunctions){const properties=tool.function.parameters.properties as Record<string,any>;if(properties.slides)properties.slides.items=slide;if(properties.slide)properties.slide=slide;}
