@@ -8,12 +8,17 @@ const nativeExamples = examples.map(example => ({ ...example, scene: scenePlanSc
 const key = z.string().min(1).max(160), hex = z.string().regex(/^#[a-f\d]{6}$/i);
 const rgba = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)]);
 const paint = z.object({ type: z.literal('solid'), color: rgba }).strict();
-const nativeShape = z.object({ type: z.enum(['rect', 'ellipse', 'path']), fill: paint.optional(), commands: sceneNodeSchema.shape.commands,
-    style: z.object({ fill: paint.optional(), fills: z.array(paint).max(8).optional(), opacity: z.number().min(0).max(1).optional(), stroke: z.object({ paint, width: z.number().min(0).max(100000) }).strict().optional() }).strict().optional(),
-}).strict().refine(value => !!(value.fill || value.style?.fill || value.style?.fills?.length || value.style?.stroke), 'A forma precisa de preenchimento ou contorno.');
+const nativeShape = z.preprocess(raw => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+    const {kind,...shape}=raw as Record<string,unknown>;
+    if(kind!==undefined&&(shape.type===undefined||shape.type===kind))return {...shape,type:kind};
+    return raw;
+},z.object({ type: z.enum(['rect', 'ellipse', 'path']), fill: paint.optional(), commands: sceneNodeSchema.shape.commands,
+    style: z.object({ fill: paint.optional(), fills: z.array(paint).max(8).optional(), opacity: z.number().min(0).max(1).optional(), stroke: z.object({ paint, width: z.number().min(0).max(100000),cap:z.enum(['butt','round','square']).optional(),join:z.enum(['miter','round','bevel']).optional() }).strict().optional() }).strict().optional(),
+}).strict().refine(value => !!(value.fill || value.style?.fill || value.style?.fills?.length || value.style?.stroke), 'A forma precisa de preenchimento ou contorno.'));
 const box = z.tuple([z.number().min(-1).max(2), z.number().min(-1).max(2), z.number().positive().max(3), z.number().positive().max(3)]);
 export const referenceCompositionSchema = z.object({
-    name: z.literal('compose_reference_scene'), title: z.string().min(1).max(120), direction: directionSchema,
+    name: z.literal('compose_reference_scene'), title: z.string().min(1).max(120), direction: directionSchema.extend({font_id:directionSchema.shape.font_id.nullish().transform(value=>value??undefined)}),
     resources: scenePlanSchema.shape.resources,
     artboards: z.array(z.object({ name: z.string().min(1).max(120), width: z.number().positive().max(100000), height: z.number().positive().max(100000), background: hex, reference_id: key, study: key,
         bindings: z.array(z.object({ region_id: key, text: z.string().min(1).max(4000).optional(), font_id: key.optional(), color: hex.optional(), fill: hex.optional(), asset_ref: key.optional(),
@@ -66,7 +71,7 @@ export function compileReferenceComposition(raw: unknown, sources: Source[]): Sc
         const studies = Array.isArray(source.studies) ? source.studies : source.anatomy ? [{ ...(source.anatomy as any), name: source.name ?? source.title ?? source.id, purpose: 'Referência visual do briefing.' }] : [];
         const candidate = studies.find((study: any) => study.name === target.study) as any;
         if (!candidate)
-            throw new DesignError(422, 'DESIGN_REFERENCE_STUDY', 'Use o nome exato de um estudo fornecido na referência.');
+            throw new DesignError(422, 'DESIGN_REFERENCE_STUDY', `Estudo indisponível: ${target.study}. Estudos disponíveis: ${studies.map((study:any)=>study.name).join(', ')}.`);
         const study = studySchema.parse(Object.fromEntries(Object.keys(studySchema.shape).filter(key => candidate[key] !== undefined).map(key => [key, candidate[key]])));
         const nodes: ScenePlan['artboards'][number]['nodes'] = [], regionIds = new Map<string, string>(), used = new Set<string>();
         for (const [index, binding] of target.bindings.entries()) {
@@ -75,7 +80,7 @@ export function compileReferenceComposition(raw: unknown, sources: Source[]): Sc
             used.add(binding.region_id);
             const matching = study.regions.filter(region => (region.id ?? region.role) === binding.region_id);
             if (matching.length !== 1)
-                throw new DesignError(422, 'DESIGN_REFERENCE_REGION', 'Use o ID exato de uma região única do estudo.');
+                throw new DesignError(422, 'DESIGN_REFERENCE_REGION', `Região indisponível: ${binding.region_id}. No estudo ${target.study}, use: ${study.regions.map(region=>region.id??region.role).join(', ')}.`);
             const region = matching[0], b = binding.box ?? [region.frame.x, region.frame.y, region.frame.w, region.frame.h], frame: [
                 number,
                 number,
@@ -108,7 +113,7 @@ export function compileReferenceComposition(raw: unknown, sources: Source[]): Sc
                         if (node.parent && descendants.has(node.parent))
                             descendants.add(node.id);
                 const unit = Math.min(frame[2] / master.box[2], frame[3] / master.box[3]);
-                nodes.push({ id, kind: 'group', box: [frame[0] + (frame[2] - master.box[2] * unit) / 2, frame[1] + (frame[3] - master.box[3] * unit) / 2, master.box[2] * unit, master.box[3] * unit], rotation: binding.rotation ?? 0, z_index: region.layer_order, role: 'illustration' });
+                nodes.push({ id, kind: 'group', box: [frame[0] + (frame[2] - master.box[2] * unit) / 2, frame[1] + (frame[3] - master.box[3] * unit) / 2, master.box[2] * unit, master.box[3] * unit], rotation: binding.rotation ?? master.rotation ?? 0, z_index: region.layer_order, role: 'illustration' });
                 for (const node of example.scene.artboards[0].nodes.filter(node => descendants.has(node.id) && (node.id !== master.id || master.kind !== 'group'))) {
                     const copy: any = scaled(node, unit);
                     if (node.id === master.id && master.kind === 'path' && binding.color) {

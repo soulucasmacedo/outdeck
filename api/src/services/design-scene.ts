@@ -11,16 +11,17 @@ export const sceneNodeSchema=z.object({
  parent:id.optional(),name:z.string().max(160).optional(),rotation:number.optional(),z_index:z.number().int().optional(),
  text:z.string().max(8000).optional(),size:number.positive().max(2000).optional(),font_id:z.string().max(160).optional(),
  text_fit:z.enum(['fill','shrink']).optional(),
+ text_rendering:z.object({mode:z.enum(['outlines','raster']),fill:z.union([color,z.literal('none')]).optional(),stroke:z.object({color,width:number.min(0).max(100)}).strict().optional(),scale:number.min(.25).max(4).default(1)}).strict().optional(),
  color:color.optional(),fill:color.optional(),radius:number.min(0).optional(),
  style:z.record(z.unknown()).optional(),text_style:z.record(z.unknown()).optional(),
  commands:z.array(z.record(z.unknown())).max(2000).optional(),fill_rule:z.enum(['nonzero','evenodd']).optional(),
  asset_id:z.string().max(160).optional(),fit:z.enum(['cover','contain','stretch']).optional(),
  asset_ref:z.string().regex(/^(?:svg:)?[a-zA-Z0-9_-]{1,80}$/).transform(value=>value.startsWith('svg:')?value.slice(4):value).optional(),
- image_style:z.record(z.unknown()).optional(),clip:z.boolean().optional(),role:z.string().max(80).optional(),
+ image_style:z.record(z.unknown()).optional(),clip:z.boolean().optional(),mask:z.object({node_id:id,mode:z.enum(['alpha','luminance']).default('alpha'),invert:z.boolean().default(false)}).strict().optional(),role:z.string().max(80).optional(),
 }).strict();
 export const scenePlanSchema=z.object({
  title:z.string().trim().min(1).max(120),direction:directionSchema,
- resources:z.object({fonts:z.array(z.string().regex(/^gf-[a-z0-9-]{1,100}$/)).max(8).default([]),svgs:z.array(z.object({id,svg:z.string().min(1).max(65536)}).strict()).max(4).default([]),images:z.array(z.object({id,source:z.enum(['reference','pexels','texture','existing']),source_id:z.string().min(1).max(160)}).strict()).max(4).default([])}).strict().optional(),
+ resources:z.object({fonts:z.array(z.string().regex(/^gf-[a-z0-9-]{1,100}$/)).max(8).default([]),svgs:z.array(z.object({id,svg:z.string().min(1).max(65536)}).strict()).max(8).default([]),images:z.array(z.object({id,source:z.enum(['reference','pexels','texture','existing']),source_id:z.string().min(1).max(160),remove_background:z.boolean().default(false),edge_feather:z.number().min(0).max(3).default(0),edge_erode:z.number().int().min(0).max(2).default(0)}).strict()).max(24).default([])}).strict().optional(),
  artboards:z.array(z.object({name:z.string().min(1).max(120),width:number.positive().max(100000),height:number.positive().max(100000),background:color,intent:compositionIntentSchema.optional(),nodes:z.array(sceneNodeSchema).min(1).max(250)}).strict()).min(1).max(12),
 }).strict();
 export type ScenePlan=z.infer<typeof scenePlanSchema>;
@@ -47,6 +48,8 @@ export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:str
   const compiled=new Map<string,Node>();
   const layers=compositionLayers(spec.nodes,spec.intent);
   for(const item of spec.nodes){
+   if(item.mask&&item.kind!=='group')throw new DesignError(422,'DESIGN_SCENE_MASK','A máscara deve ser declarada no grupo que contém o conteúdo.');
+   if(item.text_rendering&&item.kind!=='text')throw new DesignError(422,'DESIGN_SCENE_TEXT','A conversão de tipografia precisa de um objeto de texto.');
    if(item.parent&&!ids.has(item.parent))throw new DesignError(422,'DESIGN_SCENE_PARENT','O grupo pai não existe nesta prancheta.');
    const style:NodeStyle={...(item.fill?{fills:[scenePaint(item.fill)]}:{}),...(item.radius!==undefined?{corner_radii:{tl:item.radius,tr:item.radius,br:item.radius,bl:item.radius}}:{}),...item.style};
    const base={id:`${boardId}:${item.id}`,artboard_id:boardId,parent_id:item.parent?`${boardId}:${item.parent}`:undefined,name:item.name??item.id,frame:{x:item.box[0],y:item.box[1],w:item.box[2],h:item.box[3]},rotation:item.rotation??0,z_index:layers.get(item.id),style,metadata:{generation_request_id:requestId,generation_task_id:taskId,scene_node_id:item.id,semantic_role:item.role??(item.kind==='text'&&spec.nodes.filter(n=>n.kind==='text')[0]===item?'title':'decoration'),...(item.text_fit?{text_fit:item.text_fit}:{}),...(spec.intent?.bleed_nodes.includes(item.id)?{allow_bleed:true}:{})}};
@@ -64,7 +67,7 @@ export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:str
     node={...base,kind:'image',image:{asset_id:item.asset_id,fit:item.fit??'cover',...item.image_style}};
     const asset=document.assets[item.asset_id],datasetId=String(asset.metadata?.dataset_id??'');
     if(asset.metadata?.source==='chartjs'&&asset.metadata.chartjs_spec&&document.datasets[datasetId])node.metadata={...node.metadata,semantic_role:'chart',chartjs_spec:asset.metadata.chartjs_spec,chartjs_dataset_id:datasetId,chartjs_provenance:document.datasets[datasetId].provenance};
-   }else if(item.kind==='group')node={...base,kind:'group',clip_content:item.clip??false};
+   }else if(item.kind==='group')node={...base,kind:'group',clip_content:item.clip??false,...(item.mask?{mask:{...item.mask,node_id:`${boardId}:${item.mask.node_id}`}}:{})};
    else node={...base,kind:item.kind};
    compiled.set(item.id,node);
   }

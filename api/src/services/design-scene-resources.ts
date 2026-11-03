@@ -3,11 +3,12 @@ import {registerDesignFont,googleFontFamilies} from './design-fonts.js';
 import {registerSvg} from './design-svg.js';
 import {scenePlanSchema,type ScenePlan} from './design-scene.js';
 import {DesignError} from './design-core.js';
+import {removeDesignBackground} from './design-cutout.js';
 
 /** Resolve a declarative scene in one proposal. Does not mutate the document or
  * run a model. SVG files use validated, content-addressed storage; resource
  * operations are only committed with the approved scene. */
-export async function prepareSceneResources(document:DesignDocument,raw:ScenePlan,resolveImage?:(input:{source:'reference'|'pexels'|'texture';id:string})=>Promise<Asset>){
+export async function prepareSceneResources(document:DesignDocument,raw:ScenePlan,resolveImage?:(input:{source:'reference'|'pexels'|'texture';id:string})=>Promise<Asset>,cutout=removeDesignBackground,signal?:AbortSignal){
   const scene=scenePlanSchema.parse(raw),operations:Operation[]=[],aliases=new Map<string,string>();
   const prepared={...document,assets:{...document.assets},fonts:{...document.fonts}};
   const addAsset=(asset:Asset)=>{
@@ -55,7 +56,9 @@ export async function prepareSceneResources(document:DesignDocument,raw:ScenePla
       asset=await resolveImage({source:item.source,id:item.source_id});
     }
     if(!asset||asset.kind!=='image')throw new DesignError(422,'DESIGN_SCENE_RESOURCE_ID','A imagem declarada não existe ou não pertence ao documento.');
-    addAsset(asset);aliases.set(item.id,asset.id);
+    addAsset(asset);
+    if(item.remove_background){asset=await cutout(prepared,asset,{feather:item.edge_feather,erode:item.edge_erode},signal);addAsset(asset);}
+    aliases.set(item.id,asset.id);
   }
   for(const board of scene.artboards)for(const node of board.nodes){
     if(node.image_style?.opacity!==undefined){

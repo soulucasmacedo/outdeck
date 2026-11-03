@@ -33,6 +33,8 @@ import {CREATIVE_SYSTEM_PROMPT} from './design-creative-prompt.js';
 import {prepareSceneResources} from './design-scene-resources.js';
 import {resolveDesignImage} from './design-images.js';
 import {fitSceneTypography} from './design-scene-typography.js';
+import {convertDesignText} from './design-text-conversion.js';
+import {scenePaint} from './design-scene.js';
 import {compileReferenceComposition,referenceGuidanceRequested} from './design-reference-composition.js';
 import {createDesignDelivery,designDeliveryIntent,deliveryFromMessage,type DesignArtifact,type DeliveryInput,type DesignRender} from './design-delivery.js';
 
@@ -76,6 +78,7 @@ export interface AgentContext {
     direction?: ArtDirection;
     scene?:ScenePlan;
     resource_operations?:Operation[];
+    compiled_boards?:ReturnType<typeof compileScene>;
     formats?:DesignFormat[];
   };
   last_failure?: {tool:string;code:string;message:string};
@@ -552,7 +555,7 @@ export async function runDesignAgentTurn(
       const resources=plan.resource_operations?{operations:plan.resource_operations,scene:plan.scene}:await prepareSceneResources(state.document,plan.scene);
       if(resources.operations.length)await commit(resources.operations,'Registrar os recursos da direção aprovada');
       if(plan.deck_title&&/^(?:novo|nova|sem titulo|untitled)/.test(normalize(state.document.title)))await commit([{op:'document.title',title:plan.deck_title}],'Dar nome ao projeto');
-      const compiled=compileScene(state.document,resources.scene,plan.request_id,task.id);
+      const compiled=plan.compiled_boards??compileScene(state.document,resources.scene,plan.request_id,task.id);
       for(const [index,part]of compiled.entries()){
         cancelled(signal);
         const existing=state.document.artboards.find(b=>b.id===part.board.id);
@@ -563,7 +566,10 @@ export async function runDesignAgentTurn(
           await commit([part.operations[0]],`Preparar prancheta ${index+1}`);
         }
         const missing=part.operations.slice(1).filter(op=>{if(op.op!=='node.add')return false;const node=state.document.nodes[op.node.id];if(node&&(node.metadata?.generation_request_id!==plan.request_id||node.metadata?.generation_task_id!==task.id))throw new DesignError(409,'DESIGN_SCENE_CONFLICT','Um objeto existente usa um identificador desta cena.');return !node;});
-        for(let at=0;at<missing.length;at+=10)await commit(missing.slice(at,at+10),`Construir objetos ${at+1}–${Math.min(at+10,missing.length)} da arte ${index+1}`);
+        // A mask and its direct child must arrive in the same transaction.
+        const hasMask=part.operations.some(op=>op.op==='node.add'&&op.node.kind==='group'&&op.node.mask);
+        if(hasMask){if(missing.length)await commit(missing,`Construir os ${missing.length} objetos da arte ${index+1}`);}
+        else for(let at=0;at<missing.length;at+=10)await commit(missing.slice(at,at+10),`Construir objetos ${at+1}–${Math.min(at+10,missing.length)} da arte ${index+1}`);
         const current=state.document.artboards.find(b=>b.id===part.board.id)!;await commit([{op:'artboard.replace',artboard:{...current,metadata:{...current.metadata,generation_complete:true}}}],`Concluir arte ${index+1}: ${part.board.name}`);
       }
       emit('activity',{phase:'review',label:'Conferindo recursos, geometria e legibilidade dos textos'});
@@ -618,7 +624,7 @@ export async function runDesignAgentTurn(
       if(/^(?:aguarde|espere|ainda nao|nao (?:crie|gere|execute|pode criar))[.!\s]*$/.test(message))return finish('Proposta preservada. Aguardo sua aprovação ou os ajustes que você quiser pedir.','waiting');
       if(!deliveryIntent&&!hasVisual&&(/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message)||input.proposal_action?.action==='revise'))return finish('O que você quer ajustar na direção? Você também pode aprovar a proposta atual para começar a construção.','waiting');
       // A revised proposal is a new plan. Approval of the previous revision cannot execute it.
-      if(reviseProposal){proposal.status='discarded';const plan=task.context.generation_plan;if(plan){delete plan.recipes;delete plan.scene;delete plan.direction;delete plan.resource_operations;plan.request_id=input.message_id;}}
+      if(reviseProposal){proposal.status='discarded';const plan=task.context.generation_plan;if(plan){delete plan.recipes;delete plan.scene;delete plan.direction;delete plan.resource_operations;delete plan.compiled_boards;plan.request_id=input.message_id;}}
     }
     if(input.scope==='selection'&&!selected.length)throw new DesignError(422,'DESIGN_SELECTION_MISSING','Selecione um objeto ou escolha o alcance Página/Apresentação.');
     task.context.edit_scope=all||generation?'document':input.scope??'page';
@@ -1179,7 +1185,7 @@ export async function runDesignAgentTurn(
             const {name,...raw}=tool;const resources=await prepareSceneResources(state.document,scenePlanSchema.parse(raw),async image=>{
               const key=image.source+':'+image.id;if(preparedImages.has(key))return preparedImages.get(key)!;
               const asset=await resolveDesignImage(image,{document:()=>state.document,principal:turn.principal,message:input.message,media:deps.media,canImportPhoto:id=>searched.has(id)});preparedImages.set(key,asset);return asset;
-            });let scene=resources.scene;
+            },undefined,signal);let scene=resources.scene;
             const sourceIds=new Set([...referenceIdeas,...visualReferences].map(source=>source.id));
             if(scene.artboards.some(board=>board.intent?.reference_adaptations.some(link=>!sourceIds.has(link.reference_id))))throw new DesignError(422,'DESIGN_COMPOSITION_SOURCE','A adaptação deve citar uma referência realmente fornecida neste contexto. Não invente IDs ou atribuições.');
             const title=scene.artboards[0].nodes.find(node=>node.kind==='text'&&node.role==='title')??scene.artboards[0].nodes.find(node=>node.kind==='text');
@@ -1205,7 +1211,27 @@ export async function runDesignAgentTurn(
               if(overflow.length)throw new DesignError(422,'DESIGN_SCENE_TYPOGRAPHY',`A prévia detectou texto cortado: ${overflow.slice(0,6).map(issue=>`${preview.document!.nodes[issue.node_id!]?.metadata?.scene_node_id}: ${issue.message}`).join(' ')} Ajuste quebras, tamanho ou quadros sem remover a mensagem.`);
             }
             if(compositionReview.issues.length)emit('activity',{phase:'composition_review',label:`Prévia preparada com ${compositionReview.issues.length} observação(ões) de composição`,review:compositionReview});
-            plan.scene=scene;plan.resource_operations=resources.operations;delete plan.recipes;plan.deck_title=scene.title;plan.direction=scene.direction;
+            let converted=0;
+            for(const [index,board]of scene.artboards.entries())for(const node of board.nodes){
+              if(!node.text_rendering)continue;
+              const spec=node.text_rendering;
+              if(spec.fill==='none'&&(!spec.stroke||!spec.stroke.width))throw new DesignError(422,'DESIGN_TEXT_CONVERSION','Letras sem preenchimento precisam de um contorno visível.');
+              emit('activity',{phase:'text_rendering',label:spec.mode==='outlines'?'Convertendo glifos reais em curvas editáveis':'Rasterizando a tipografia em PNG transparente'});
+              const result=await convertDesignText(preview.document,`${compiled[index].board.id}:${node.id}`,{mode:spec.mode==='outlines'?'paths':'png',fill:spec.fill==='none'?'none':spec.fill?scenePaint(spec.fill):undefined,stroke:spec.stroke?{paint:scenePaint(spec.stroke.color),width:spec.stroke.width}:undefined,scale:spec.scale},signal);
+              preview=await deps.core({action:'apply',document:preview.document,base_version:preview.document.version,transaction_id:randomUUID(),actor:'agent',operations:result.operations},signal);
+              if(!preview.document)throw new DesignError(502,'DESIGN_SCENE_PREVIEW','O núcleo não confirmou a conversão da tipografia.');
+              resources.operations.push(...result.operations.filter(op=>op.op==='asset.put'||op.op==='font.put'));converted++;
+            }
+            if(converted){
+              const finalDocument=preview.document;
+              compiled=compiled.map(part=>{
+                const nodes=Object.values(finalDocument.nodes).filter(node=>node.artboard_id===part.board.id);
+                const depth=(node:typeof nodes[number])=>{let d=0,parent=node.parent_id;while(parent){d++;parent=finalDocument.nodes[parent]?.parent_id;}return d;};
+                nodes.sort((a,b)=>depth(a)-depth(b)||(a.z_index??0)-(b.z_index??0));
+                return {...part,operations:[part.operations[0],...nodes.map(node=>({op:'node.add' as const,node}))]};
+              });
+            }
+            plan.scene=scene;plan.resource_operations=resources.operations;plan.compiled_boards=compiled;delete plan.recipes;plan.deck_title=scene.title;plan.direction=scene.direction;
             if(process.env.DESIGN_ART_DIRECTION_APPROVAL==='1'){
               task.context.proposal=makeProposal(plan,state.document.version,(task.context.proposal?.revision??0)+1,referenceIdeas.map(({id,revision,title})=>({id,revision,title})));
               return finish(`${task.context.proposal.summary}\n\nPreparei ${scene.artboards.length} composição(ões) livre(s). Aprove a direção para construir.`,'waiting');

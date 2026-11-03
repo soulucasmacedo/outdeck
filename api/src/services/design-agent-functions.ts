@@ -143,3 +143,18 @@ Object.assign(referenceProperties.artboards.items.properties.bindings.items.prop
 const referenceBindingProperties=referenceProperties.artboards.items.properties.bindings.items.properties;
 const referencePaint={type:'object',additionalProperties:false,required:['type','color'],properties:{type:{enum:['solid']},color:{type:'array',minItems:4,maxItems:4,items:{type:'number',minimum:0,maximum:1}}}};
 referenceBindingProperties.shape={anyOf:[{enum:['rect','ellipse']},{type:'object',additionalProperties:false,required:['type'],properties:{type:{enum:['rect','ellipse','path']},fill:referencePaint,commands:sceneProperties.artboards.items.properties.nodes.items.properties.commands,style:{type:'object',additionalProperties:false,properties:{fill:referencePaint,fills:{type:'array',maxItems:8,items:referencePaint},opacity:{type:'number',minimum:0,maximum:1},stroke:{type:'object',additionalProperties:false,required:['paint','width'],properties:{paint:referencePaint,width:{type:'number',minimum:0,maximum:100000}}}}}}}],description:'Primitive for a hex fill binding, or a complete native shape with paints/path commands as its own content. Exactly one content source per region.'};
+const nativeReferenceShape=referenceBindingProperties.shape.anyOf[1];
+delete nativeReferenceShape.required;
+nativeReferenceShape.anyOf=[{required:['kind']},{required:['type']}];
+nativeReferenceShape.properties.kind={...nativeReferenceShape.properties.type,description:'Native shape kind. type is accepted as an equivalent alias; conflicting aliases are rejected.'};
+Object.assign(nativeReferenceShape.properties.style.properties.stroke.properties,{cap:{enum:['butt','round','square']},join:{enum:['miter','round','bevel']}});
+referenceProperties.direction={...sceneProperties.direction,properties:{...sceneProperties.direction.properties,font_id:{anyOf:[sceneProperties.direction.properties.font_id,{type:'null'}],description:'Optional fallback font; null leaves the choice to each text binding.'}}};
+sceneProperties.resources.properties.images.maxItems=24;
+sceneProperties.resources.properties.svgs.maxItems=8;
+Object.assign(sceneProperties.resources.properties.images.items.properties,{
+ remove_background:{type:'boolean',description:'Run the configured local BiRefNet segmentation on this real authorized photograph before approval. Preserves the source and resolves the alias to an actual transparent PNG.'},
+ edge_feather:{type:'number',minimum:0,maximum:3},edge_erode:{type:'integer',minimum:0,maximum:2},
+});
+const nativeSceneNodeProperties=sceneProperties.artboards.items.properties.nodes.items.properties;
+nativeSceneNodeProperties.mask={type:'object',additionalProperties:false,required:['node_id'],properties:{node_id:localNodeId,mode:{enum:['alpha','luminance']},invert:{type:'boolean'}},description:'Group only. node_id is an actual direct child of this group; other children become its content. The mask child is not painted normally. Live text can mask photographs inside its glyphs.'};
+nativeSceneNodeProperties.text_rendering={type:'object',additionalProperties:false,required:['mode'],properties:{mode:{enum:['outlines','raster']},fill:{type:'string',pattern:'^(none|#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?)$'},stroke:{type:'object',additionalProperties:false,required:['color','width'],properties:{color:{type:'string',pattern:'^#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?$'},width:{type:'number',minimum:0,maximum:100}}},scale:{type:'number',minimum:.25,maximum:4}},description:'Text only. After real-font fitting, convert its glyphs to native paths or transparent PNG before approval. fill:none plus a visible stroke creates true outlined lettering; the original text is preserved for restoration. Cached approval executes these exact objects.'};

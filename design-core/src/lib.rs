@@ -198,6 +198,19 @@ pub fn validate_document(d: &DesignDocument) -> Result<(), DesignError> {
             current = d.nodes.get(parent).and_then(|p| p.parent_id.as_deref());
         }
         match &n.payload {
+            NodeKind::Group {
+                mask: Some(mask), ..
+            } => {
+                let child = d
+                    .nodes
+                    .get(&mask.node_id)
+                    .ok_or_else(|| err("INVALID_MASK", format!("missing mask {}", mask.node_id)))?;
+                ensure(
+                    child.parent_id.as_deref() == Some(n.id.as_str())
+                        && child.artboard_id == n.artboard_id,
+                    "a group mask must reference one of its direct children",
+                )?;
+            }
             NodeKind::Text { text } => {
                 ensure(
                     !text.runs.is_empty()
@@ -319,6 +332,16 @@ pub fn capabilities() -> Vec<Capability> {
         ("node.image", "node", "Asset-linked raster images"),
         ("node.group", "node", "Nested groups and clipping"),
         (
+            "mask.alpha",
+            "compositing",
+            "Editable alpha masks from child text, paths or images",
+        ),
+        (
+            "mask.luminance",
+            "compositing",
+            "Editable luminance masks with optional inversion",
+        ),
+        (
             "node.legacy",
             "node",
             "Lossless legacy storage; requires an explicit legacy renderer",
@@ -389,6 +412,18 @@ pub fn required_capabilities(d: &DesignDocument) -> BTreeSet<String> {
         }
     }
     for n in d.nodes.values() {
+        if let NodeKind::Group {
+            mask: Some(mask), ..
+        } = &n.payload
+        {
+            out.insert(
+                match mask.mode {
+                    MaskMode::Alpha => "mask.alpha",
+                    MaskMode::Luminance => "mask.luminance",
+                }
+                .into(),
+            );
+        }
         out.insert(format!(
             "node.{}",
             match n.payload {

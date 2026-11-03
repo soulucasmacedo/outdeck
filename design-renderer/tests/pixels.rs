@@ -17,6 +17,92 @@ fn pixel(image: &design_renderer::RenderedArtboard, x: usize, y: usize) -> [u8; 
         .try_into()
         .unwrap()
 }
+
+#[test]
+fn accented_capitals_keep_the_same_ink_at_the_top_of_an_artboard() {
+    let mut d = document(json!({
+        "t":{"id":"t","artboard_id":"a","kind":"text","frame":{"x":4,"y":0,"w":180,"h":80},"text":{"runs":[{"text":"ÁÉ","font_id":"font:manrope","font_size":60,"fill":{"type":"solid","color":[0,0,1,1]}}],"wrap":false,"line_height":1}}
+    }));
+    d.artboards[0].frame.w = 200.;
+    d.artboards[0].frame.h = 120.;
+    let count = |doc: &design_core::DesignDocument| {
+        let scene = resolve_document(doc).unwrap();
+        let pixels = render_scene_cpu(&scene, &Default::default(), &AssetStore::default()).unwrap();
+        pixels
+            .rgba
+            .chunks_exact(4)
+            .filter(|p| p[0] < 200 && p[2] > 240)
+            .count()
+    };
+    let at_top = count(&d);
+    d.nodes.get_mut("t").unwrap().frame.y = 20.;
+    assert!(at_top > 500);
+    assert_eq!(
+        at_top,
+        count(&d),
+        "moving text away from the edge must not reveal clipped accents"
+    );
+}
+
+#[test]
+fn alpha_and_luminance_masks_apply_to_content_without_painting_the_mask() {
+    let group = json!({"id":"g","artboard_id":"a","kind":"group","frame":{"x":0,"y":0,"w":64,"h":64},"mask":{"node_id":"m","mode":"alpha"}});
+    let content = json!({"id":"c","artboard_id":"a","parent_id":"g","kind":"rect","frame":{"x":0,"y":0,"w":64,"h":64},"style":{"fills":[{"type":"solid","color":[1,0,0,1]}]}});
+    let mask = json!({"id":"m","artboard_id":"a","parent_id":"g","kind":"ellipse","frame":{"x":16,"y":16,"w":32,"h":32},"style":{"fills":[{"type":"solid","color":[0,0,0,1]}]}});
+    for (mode, invert, inside, outside) in [
+        ("alpha", false, [255, 0, 0, 255], [255, 255, 255, 255]),
+        (
+            "luminance",
+            false,
+            [255, 255, 255, 255],
+            [255, 255, 255, 255],
+        ),
+        ("alpha", true, [255, 255, 255, 255], [255, 0, 0, 255]),
+    ] {
+        let mut g = group.clone();
+        g["mask"]["mode"] = json!(mode);
+        g["mask"]["invert"] = json!(invert);
+        let scene = resolve_document(&document(json!({"g":g,"c":content,"m":mask}))).unwrap();
+        let rendered =
+            render_scene_cpu(&scene, &Default::default(), &AssetStore::default()).unwrap();
+        assert_eq!(pixel(&rendered, 32, 32), inside);
+        assert_eq!(pixel(&rendered, 8, 8), outside);
+        if !invert {
+            let svg =
+                design_renderer::scene_artboard_svg(&scene, "a", &AssetStore::default()).unwrap();
+            let tree = resvg::usvg::Tree::from_str(&svg, &Default::default()).unwrap();
+            let mut p = resvg::tiny_skia::Pixmap::new(64, 64).unwrap();
+            resvg::render(
+                &tree,
+                resvg::tiny_skia::Transform::identity(),
+                &mut p.as_mut(),
+            );
+            assert_eq!(p.pixel(32, 32).unwrap().red(), inside[0]);
+            assert_eq!(p.pixel(32, 32).unwrap().green(), inside[1]);
+        }
+    }
+}
+
+#[test]
+fn text_is_an_editable_alpha_mask_and_group_opacity_follows_masking() {
+    let d = document(json!({
+        "g":{"id":"g","artboard_id":"a","kind":"group","frame":{"x":0,"y":0,"w":64,"h":64},"style":{"opacity":0.5},"mask":{"node_id":"m"}},
+        "c":{"id":"c","artboard_id":"a","parent_id":"g","kind":"rect","frame":{"x":0,"y":0,"w":64,"h":64},"style":{"fills":[{"type":"solid","color":[1,0,0,1]}]}},
+        "m":{"id":"m","artboard_id":"a","parent_id":"g","kind":"text","frame":{"x":4,"y":4,"w":56,"h":56},"text":{"runs":[{"text":"O","font_id":"font:manrope","font_size":54,"fill":{"type":"solid","color":[0,0,0,1]}}],"wrap":false}}
+    }));
+    let scene = resolve_document(&d).unwrap();
+    let image = render_scene_cpu(&scene, &Default::default(), &AssetStore::default()).unwrap();
+    assert!(image.rgba.chunks_exact(4).all(|p| p[0] == 255));
+    assert!(
+        image
+            .rgba
+            .chunks_exact(4)
+            .filter(|p| p[1] >= 127 && p[1] <= 129)
+            .count()
+            > 100
+    );
+    assert!(image.rgba.chunks_exact(4).filter(|p| p[1] == 255).count() > 100);
+}
 #[test]
 fn rounded_geometry_is_visible_in_pixels() {
     let mut n = node("r", [1., 0., 0., 1.]);
@@ -72,9 +158,19 @@ fn font_resolution_uses_embedded_family_when_catalog_label_differs() {
     n["kind"] = json!("text");
     n["text"] = json!({"runs":[{"text":"REAL FONT","font_id":"font:manrope","font_size":14}]});
     let mut doc = document(json!({"t":n}));
-    let reference = render_scene_cpu(&resolve_document(&doc).unwrap(), &Default::default(), &AssetStore::default()).unwrap();
+    let reference = render_scene_cpu(
+        &resolve_document(&doc).unwrap(),
+        &Default::default(),
+        &AssetStore::default(),
+    )
+    .unwrap();
     doc.fonts.get_mut("font:manrope").unwrap().family = "A catalog label that is not a font".into();
-    let actual = render_scene_cpu(&resolve_document(&doc).unwrap(), &Default::default(), &AssetStore::default()).unwrap();
+    let actual = render_scene_cpu(
+        &resolve_document(&doc).unwrap(),
+        &Default::default(),
+        &AssetStore::default(),
+    )
+    .unwrap();
     assert_eq!(reference.rgba, actual.rgba);
     assert!(actual.rgba.chunks_exact(4).any(|p| p[0] < 100));
 }
@@ -86,7 +182,10 @@ fn optical_font_family_is_visible_and_matches_embedded_svg_css() {
     let mut doc = document(json!({"t":n}));
     doc.fonts.get_mut("font:manrope").unwrap().family = "DM Sans".into();
     let mut assets = AssetStore::default();
-    assets.insert("asset:manrope", include_bytes!("../../api/assets/design-fonts/gf-dmsans-400-normal.ttf").to_vec());
+    assets.insert(
+        "asset:manrope",
+        include_bytes!("../../api/assets/design-fonts/gf-dmsans-400-normal.ttf").to_vec(),
+    );
     let scene = resolve_document(&doc).unwrap();
     let svg = design_renderer::scene_artboard_svg(&scene, "a", &assets).unwrap();
     assert!(svg.contains("font-family:'DM Sans 9pt'"));

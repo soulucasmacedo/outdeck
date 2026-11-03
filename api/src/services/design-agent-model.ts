@@ -53,9 +53,10 @@ export async function designAgentModel(
   if(kind==='generation'&&context?.free_composition_required&&context?.creation_request&&!context?.discussion_only){
     // Scene creation needs resources and composition, not tools for modifying
     // objects that do not exist yet. Editing keeps the full original toolbox.
-    const creationTools=new Set(['compose_scene','compose_reference_scene','search_images','search_svgs','search_fonts','search_palettes','search_textures','list_reference_images','create_chartjs']);
+    const creationTools=new Set(['compose_scene','compose_reference_scene','search_images','use_image','remove_background','search_svgs','search_fonts','search_palettes','search_textures','list_reference_images','create_chartjs']);
     availableFunctions=availableFunctions.filter(tool=>creationTools.has(tool.function.name));
-    if(context.reference_guided_creation)availableFunctions=availableFunctions.filter(tool=>tool.function.name!=='compose_scene');
+    // Reference graphs are optional aids. Complex masks, photo layers and
+    // original editorial systems keep the unrestricted native scene route.
   }
   if(context?.approval_required)availableFunctions=availableFunctions.map(tool=>tool.function.name==='compose_deck'?{...tool,function:{...tool.function,parameters:{...tool.function.parameters,required:[...new Set([...tool.function.parameters.required,'direction'])]}}}:tool);
   await reserveAcceptanceCall(kind,model);
@@ -72,7 +73,7 @@ export async function designAgentModel(
         messages,
         temperature: kind === 'generation' ? 0.55 : 0.25,
         max_tokens: kind === 'generation' ? 8000 : 4000,
-        ...(model.includes('gpt-oss') ? {reasoning_effort:process.env.WORKERS_AI_REASONING_EFFORT || 'low'} : {}),
+        ...(model.includes('gpt-oss') ? {reasoning_effort:process.env.WORKERS_AI_REASONING_EFFORT || (kind==='generation'?'medium':'low')} : {}),
         stream: false,
         tools: availableFunctions,
         tool_choice: "auto",

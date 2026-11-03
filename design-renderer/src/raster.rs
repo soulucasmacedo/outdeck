@@ -320,9 +320,36 @@ pub(crate) fn render_node(
         format!("<g transform=\"{camera}\">{body}</g>"),
     );
     let mut rgba = raster_svg(&svg, w, h, assets)?;
+    let mask_id = string(&node["mask"], "node_id", "");
     for child in array(&resolved["children"]) {
+        if !mask_id.is_empty() && string(&child["node"], "id", "") == mask_id {
+            continue;
+        }
         if let Some(layer) = render_node(child, scene, assets, camera, w, h)? {
             composite(&mut rgba, &layer);
+        }
+    }
+    if group && !mask_id.is_empty() {
+        let source = array(&resolved["children"])
+            .iter()
+            .find(|child| string(&child["node"], "id", "") == mask_id)
+            .ok_or_else(|| RenderError::InvalidScene("Missing direct mask child".into()))?;
+        let mut matte = vec![0; rgba.len()];
+        if let Some(layer) = render_node(source, scene, assets, camera, w, h)? {
+            composite(&mut matte, &layer);
+        }
+        let luminance = string(&node["mask"], "mode", "alpha") == "luminance";
+        let invert = node["mask"]["invert"].as_bool().unwrap_or(false);
+        for (p, m) in rgba.chunks_exact_mut(4).zip(matte.chunks_exact(4)) {
+            let mut amount = m[3] as f32 / 255.;
+            if luminance {
+                amount *=
+                    (m[0] as f32 * 0.2126 + m[1] as f32 * 0.7152 + m[2] as f32 * 0.0722) / 255.;
+            }
+            if invert {
+                amount = 1. - amount;
+            }
+            p[3] = (p[3] as f32 * amount).round() as u8;
         }
     }
     if group

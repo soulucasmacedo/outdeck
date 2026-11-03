@@ -92,6 +92,17 @@ export default function Inspector({
   const solid = node?.style?.fills?.find((paint) => paint.type === "solid");
   const text =
     node?.kind === "text" ? node.text.runs.map((run) => run.text).join("") : "";
+  const maskObjects =
+    node?.kind === "group"
+      ? Object.values(document.nodes)
+          .filter(
+            (child) =>
+              child.parent_id === node.id &&
+              child.artboard_id === node.artboard_id &&
+              child.kind !== "legacy",
+          )
+          .sort((a, b) => (b.z_index ?? 0) - (a.z_index ?? 0))
+      : [];
   const updatePath = (index: number, key: string, value: string) => {
     if (node?.kind !== "path" || !Number.isFinite(Number(value))) return;
     const commands = node.path.commands.map((command, i) =>
@@ -567,16 +578,88 @@ export default function Inspector({
             </>
           )}
           {node.kind === "group" && (
-            <label className="design-field">
-              <span>Recortar conteúdo</span>
-              <input
-                type="checkbox"
-                checked={node.clip_content ?? false}
-                onChange={(e) =>
-                  update({ clip_content: e.target.checked }, "Recortar grupo")
-                }
-              />
-            </label>
+            <>
+              <label className="design-field">
+                <span>Recortar conteúdo</span>
+                <input
+                  type="checkbox"
+                  checked={node.clip_content ?? false}
+                  onChange={(e) =>
+                    update({ clip_content: e.target.checked }, "Recortar grupo")
+                  }
+                />
+              </label>
+              <h3>Máscara</h3>
+              <label className="design-field">
+                <span>Objeto de máscara</span>
+                <select
+                  value={node.mask?.node_id ?? ""}
+                  disabled={maskObjects.length === 0}
+                  onChange={(e) =>
+                    update(
+                      {
+                        mask: e.target.value
+                          ? {
+                              node_id: e.target.value,
+                              mode: node.mask?.mode ?? "alpha",
+                              invert: node.mask?.invert ?? false,
+                            }
+                          : null,
+                      },
+                      e.target.value ? "Definir máscara" : "Remover máscara",
+                    )
+                  }
+                >
+                  <option value="">Sem máscara</option>
+                  {maskObjects.map((child) => (
+                    <option key={child.id} value={child.id}>
+                      {child.name || child.kind}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {maskObjects.length === 0 && (
+                <p>Adicione um objeto ao grupo para usá-lo como máscara.</p>
+              )}
+              {node.mask && (
+                <>
+                  <label className="design-field">
+                    <span>Modo da máscara</span>
+                    <select
+                      value={node.mask.mode ?? "alpha"}
+                      onChange={(e) =>
+                        update(
+                          { mask: { ...node.mask, mode: e.target.value } },
+                          "Alterar modo da máscara",
+                        )
+                      }
+                    >
+                      <option value="alpha">Alfa · transparência</option>
+                      <option value="luminance">Luminância · tons de cinza</option>
+                    </select>
+                  </label>
+                  <label className="design-field">
+                    <span>Inverter máscara</span>
+                    <input
+                      type="checkbox"
+                      checked={node.mask.invert ?? false}
+                      onChange={(e) =>
+                        update(
+                          { mask: { ...node.mask, invert: e.target.checked } },
+                          "Inverter máscara",
+                        )
+                      }
+                    />
+                  </label>
+                  <button
+                    className="design-secondary"
+                    onClick={() => update({ mask: null }, "Remover máscara")}
+                  >
+                    Remover máscara
+                  </button>
+                </>
+              )}
+            </>
           )}
           <h3>Efeitos</h3>
           {node.kind === "text" && (

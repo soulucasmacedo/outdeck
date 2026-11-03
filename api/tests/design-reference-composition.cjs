@@ -51,3 +51,13 @@ test('recorded provider response compiles two exact formats and approval reuses 
 test('an explicit request to ignore references keeps free composition available',()=>{
  const {referenceGuidanceRequested}=require('../dist/services/design-reference-composition.js');assert.equal(referenceGuidanceRequested('Siga as referências anexas.'),true);assert.equal(referenceGuidanceRequested('Faça inspirado no cartaz.'),true);assert.equal(referenceGuidanceRequested('Não use as referências anteriores.'),false);assert.equal(referenceGuidanceRequested('Crie sem referências.'),false);
 });
+
+test('the material illustration proposal accepts equivalent native shape fields and preserves the authored pencil',async()=>{
+ const answer=require('./fixtures/design-material-model.json'),reference=require('./fixtures/design-reference-model.json').reference,{referenceSchema,referenceBrief}=require('../dist/services/reference-contract.js');
+ const source=referenceBrief('manual-quality-target',1,referenceSchema.parse(reference),{text:'cartaz capa editorial',width:1080,height:1350}),scene=compileReferenceComposition(answer.tools[0],[source]);
+ assert.equal(scene.direction.font_id,undefined);const hero=scene.artboards[1].nodes.find(n=>n.role==='illustration');assert.ok(hero);assert.equal(hero.rotation,10);assert.ok(scene.artboards[1].nodes.filter(n=>n.parent===hero.id).length>10);assert.ok(scene.artboards[1].nodes.some(n=>n.kind==='path'&&n.style?.stroke?.cap==='round'));
+ const base=(await designCore({action:'create',id:randomUUID()})).document,prepared=await prepareSceneResources(base,scene),parts=compileScene(prepared.document,prepared.scene,randomUUID(),randomUUID()),preview=(await designCore({action:'apply',document:base,base_version:0,transaction_id:randomUUID(),actor:'user',operations:[...prepared.operations,...parts.flatMap(p=>p.operations)]})).document;
+ const fitted=await fitSceneTypography(prepared.scene,preview,parts.map(p=>p.board.id));assert.ok(fitted.scene.artboards[1].nodes[0].size>80);
+ const conflict=request();conflict.artboards[0].bindings[1]={region_id:'object',shape:{kind:'ellipse',type:'rect',fill:{type:'solid',color:[0,0,0,1]}}};assert.throws(()=>compileReferenceComposition(conflict,sources()));
+ const unknown=request();unknown.artboards[0].bindings[0].region_id='invented';assert.throws(()=>compileReferenceComposition(unknown,sources()),e=>e.code==='DESIGN_REFERENCE_REGION'&&e.message.includes('headline')&&e.message.includes('invented'));
+});
