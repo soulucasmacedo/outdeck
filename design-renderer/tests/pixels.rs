@@ -79,6 +79,22 @@ fn font_resolution_uses_embedded_family_when_catalog_label_differs() {
     assert!(actual.rgba.chunks_exact(4).any(|p| p[0] < 100));
 }
 #[test]
+fn optical_font_family_is_visible_and_matches_embedded_svg_css() {
+    let mut n = node("t", [0., 0., 0., 1.]);
+    n["kind"] = json!("text");
+    n["text"] = json!({"runs":[{"text":"REAL TYPE","font_id":"font:manrope","font_size":12}]});
+    let mut doc = document(json!({"t":n}));
+    doc.fonts.get_mut("font:manrope").unwrap().family = "DM Sans".into();
+    let mut assets = AssetStore::default();
+    assets.insert("asset:manrope", include_bytes!("../../api/assets/design-fonts/gf-dmsans-400-normal.ttf").to_vec());
+    let scene = resolve_document(&doc).unwrap();
+    let svg = design_renderer::scene_artboard_svg(&scene, "a", &assets).unwrap();
+    assert!(svg.contains("font-family:'DM Sans 9pt'"));
+    assert!(svg.contains("font-family=\"DM Sans 9pt\""));
+    let image = render_scene_cpu(&scene, &Default::default(), &assets).unwrap();
+    assert!(image.rgba.chunks_exact(4).any(|pixel| pixel[0] < 100));
+}
+#[test]
 fn bad_dimensions_are_rejected_before_allocating() {
     let scene = resolve_document(&document(json!({}))).unwrap();
     assert!(

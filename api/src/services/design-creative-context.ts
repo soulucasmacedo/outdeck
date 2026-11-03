@@ -1,0 +1,49 @@
+import type {DesignDocument} from '@outdeck/design-model';
+import {googleFontFamilies} from './design-fonts.js';
+import {visualRelevance} from './design-visual-anatomy.js';
+
+// Art-direction vocabulary, authored from the user's quality targets. These are
+// relationships and decisions, never coordinate templates or copied artwork.
+const principles=[
+  {id:'type-as-image',tags:'cartaz poster tipografia expressiva brutalista urbano ousado festival condensada',
+    thesis:'A mensagem é a imagem: componha palavras em grande escala, com quebras editoriais próprias do conceito.',
+    relationships:['Uma massa tipográfica dominante e apoio realmente menor; hierarquia não é uma lista de três títulos iguais.','Alinhe blocos por eixos claros e varie largura/escala com intenção. Um recorte ou rotação deve intensificar a leitura, não obstruí-la.','Use uma intervenção gráfica relacionada à mensagem; evite círculos, ondas e cartões sem função.'],
+    font_families:['Anton','Bebas Neue','Barlow Condensed','IBM Plex Mono'],
+    adaptation:'Ao mudar a proporção, refaça as quebras e a relação entre massas; não apenas reduza todo o pôster.'},
+  {id:'photographic-editorial',tags:'fotografia foto moda editorial revista retrato imagem campanha premium',
+    thesis:'Imagem e tipografia contam juntas: escolha um sujeito/foco, um crop deliberado e uma relação clara com o título.',
+    relationships:['Escolha a fotografia antes de comprometer a geometria. Registre o asset real e use seu formato para decidir o recorte.','O título pode se aproximar da fotografia, mas deve preservar o rosto/produto e a leitura. Sobreposição requer intenção declarada.','Um fundo fotográfico retangular não é um sujeito recortado. Só prometa recorte de silhueta se o asset já tiver transparência.'],
+    font_families:['Bebas Neue','DM Sans','DM Serif Display','IBM Plex Mono'],
+    adaptation:'Preserve o ponto focal da fotografia; reposicione o texto no espaço de menor ruído e reveja o contraste.'},
+  {id:'conceptual-collage',tags:'colagem recorte textura vintage retro experimental cultura humano movimento',
+    thesis:'Uma metáfora visual une imagem, fragmento tipográfico e uma intervenção vetorial própria do assunto.',
+    relationships:['Construa planos deliberados: fundo/textura, imagem, gesto e mensagem; diferencie cada profundidade.','Textura é secundária à mensagem; não substitua uma fotografia por um amontoado de formas genéricas.','Papéis rasgados, retratos e lettering exigem recursos reais. SVG/paths servem para intervenção gráfica, não para fingir uma fotografia.'],
+    font_families:['Oswald','Archivo','Space Mono','Caveat'],
+    adaptation:'Mantenha a metáfora e as relações frente/fundo, recompondo densidade e crop no novo formato.'},
+  {id:'quiet-editorial',tags:'classico clássico calmo luxo sofisticado serifas elegante arquitetura minimalista',
+    thesis:'Poucos elementos com presença: contraste entre serifada de caráter, apoio discreto e um objeto ou imagem relevante.',
+    relationships:['O espaço vazio agrupa e dá importância. Evite distribuir pequenos elementos isolados por toda a página.','Contraste de família, itálico e escala tem papel semântico; não misture fontes apenas para decorar.','Escolha um eixo e uma área de pausa. Cor de acento aparece onde existe significado.'],
+    font_families:['Cormorant Garamond','DM Serif Display','Lora','DM Sans'],
+    adaptation:'Preserve respiro e proximidade entre elementos relacionados; ajuste o tamanho do texto ao suporte e à distância de leitura.'},
+  {id:'editorial-system',tags:'marca identidade apresentacao apresentação portfolio sistema social grid negocio tecnologia',
+    thesis:'Uma identidade cria unidade por regras, mas cada página cumpre um papel narrativo e tem uma massa visual própria.',
+    relationships:['Defina constantes de família tipográfica, margens e acentos; varie foco, escala, densidade e proporção de imagem.','Alterne uma abertura de impacto com páginas de explicação e evidência. Não repita título + três cartões em todas as peças.','Microtipografia organiza índice, legenda e fonte; não deve competir com a mensagem central.'],
+    font_families:['Space Grotesk','Archivo Narrow','Lora','IBM Plex Mono'],
+    adaptation:'Adapte a gramática ao conteúdo: dados pedem comparação, processo pede sequência, uma ideia pode pedir só uma frase forte.'},
+];
+
+export function buildCreativeContext(brief:string,document:DesignDocument,formats:Array<{width:number;height:number}>=[],references:Array<{id:string;revision?:number;title?:string;summary?:string;typography?:unknown;composition?:unknown;layout?:string}>=[]){
+  const referenceLanguage=references.map(source=>[source.title,source.summary,JSON.stringify(source.typography),JSON.stringify(source.composition),source.layout].filter(Boolean).join(' ')).join(' ');
+  const selected=principles.map((item,index)=>({item,index,score:visualRelevance(item.tags,{text:brief})*3+visualRelevance(item.tags,{text:referenceLanguage})})).sort((a,b)=>b.score-a.score||a.index-b.index).slice(0,2).map(({item})=>item);
+  const families=[...new Set(selected.flatMap(item=>item.font_families))];
+  const fonts=families.map(name=>googleFontFamilies.find(family=>family.family===name)).filter((family):family is typeof googleFontFamilies[number]=>!!family).map(family=>({family:family.family,category:family.category,variants:family.variants.slice(0,3).map(variant=>({variant_id:variant.id,font_id:`font:${variant.id}`,registered:Boolean(document.fonts[`font:${variant.id}`])}))}));
+  return {
+    version:1,mode:'art_directed_free_scene',formats,
+    reference_sources:references.map(({id,revision,title})=>({id,revision,title})),
+    principles:selected.map(({tags,font_families,...item})=>item),
+    font_options:fonts,
+    resource_policy:{fonts:'Declare exact variant_ids in compose_scene.resources.fonts and use font:variant_id on text; the server validates and loads them with the scene. Existing font_id and register_font remain available. These are suggestions, not restrictions.',vectors:'Declare original self-contained SVGs in resources.svgs [{id,svg}] and use asset_ref:id on image nodes. Simple native paths are also available. The server sanitizes, hashes and resolves the assets before approval.',images:'Search Pexels, then use_image to register its returned ID; inspect the result before referencing asset_id. Existing assets are also available. Inspiration images are not automatically artwork.',effects:'Paths, grouping, crop, gradients, stroke, rotation and blend modes are available. Arbitrary masks, automatic background removal and image generation are not tools in this editor.'},
+    planning:['Choose one visual thesis tied to the purpose, not an unrelated decoration.','Choose the dominant medium: typography, photography, illustration or data. For photos, search_images first; then declare resources.images:[{id,source:"pexels",source_id:"actual returned photo ID"}] and use asset_ref:id in the scene. The server imports once and caches the asset for approval.','Design hierarchy, reading order, scale relationships, negative space and intentional overlaps for each format.','In each artboard.intent, identify focal_nodes and reading_order by actual local node IDs; declare overlaps and bleed only where deliberate.','Use reference_adaptations to connect an actual reference ID, its principle and the objects that implement it. Interpret and combine; do not reproduce source text or force an unsuitable style.','Preview checks find technical problems, not artistic approval. Fix clipping, missing resources and accidental text collisions before claiming completion.'],
+    quality_target:'A composed piece with a clear focal point, expressive but legible type, meaningful imagery, intentional depth and an editorial rhythm specific to the brief. Simple/classic is valid when intentional. No obligatory grid, palette, layout or minimum object count.',
+  };
+}

@@ -2,6 +2,19 @@ use crate::{AssetStore, RenderError, RenderResult, ResolvedScene};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 
+// Use the same embedded name for text selection and standalone @font-face.
+// Catalog labels may differ (for example, DM Sans is internally DM Sans 9pt).
+fn embedded_font_family(font: &Value, bytes: &[u8]) -> RenderResult<String> {
+    let face = ttf_parser::Face::parse(bytes, 0)
+        .map_err(|e| RenderError::Raster(format!("Invalid font: {e:?}")))?;
+    Ok([ttf_parser::name_id::TYPOGRAPHIC_FAMILY, ttf_parser::name_id::FAMILY]
+        .into_iter()
+        .find_map(|id| face.names().into_iter().find_map(|name| {
+            if name.name_id == id { name.to_string() } else { None }
+        }))
+        .unwrap_or_else(|| string(font, "family", "Manrope").to_owned()))
+}
+
 pub(crate) fn num(v: &Value, key: &str, default: f64) -> f64 {
     v.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
@@ -257,14 +270,7 @@ impl<'a> SvgContext<'a> {
                 let (font, bytes) = self.font(string(run, "font_id", "font:manrope"))?;
                 // Static Google instances may keep a different internal family name.
                 // Match fontdb using the actual bytes, preserving the catalog's display name.
-                let face = ttf_parser::Face::parse(bytes, 0)
-                    .map_err(|e| RenderError::Raster(format!("Invalid font: {e:?}")))?;
-                let embedded_family = [ttf_parser::name_id::TYPOGRAPHIC_FAMILY, ttf_parser::name_id::FAMILY]
-                    .into_iter()
-                    .find_map(|id| face.names().into_iter().find_map(|name| {
-                        if name.name_id == id { name.to_string() } else { None }
-                    }));
-                let family = xml(embedded_family.as_deref().unwrap_or(string(font, "family", "Manrope")));
+                let family = xml(&embedded_font_family(font, bytes)?);
                 let weight = num(font, "weight", 400.0);
                 let style = xml(string(font, "style", "normal"));
                 let fallback = serde_json::json!({"type":"solid","color":[0,0,0,1]});
@@ -542,7 +548,7 @@ pub fn scene_artboard_svg(
     {
         let id = string(font, "asset_id", "");
         if let Some(bytes) = assets.bytes.get(id) {
-            let family = string(font, "family", "Manrope")
+            let family = embedded_font_family(font, bytes)?
                 .chars()
                 .map(|c| {
                     if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' {

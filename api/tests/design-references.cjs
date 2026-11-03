@@ -23,7 +23,7 @@ test('canonical hashes survive PostgreSQL JSONB key order and reference excerpts
  const v=example(),reorder=value=>Array.isArray(value)?value.map(reorder):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).reverse().map(k=>[k,reorder(value[k])])):value;
  assert.equal(referenceHash(v),referenceHash(reorder(v)));assert.equal(planHash(v),planHash(reorder(v)));
  v.art_direction.concept='x'.repeat(2000);v.layout_studies[0].regions=Array.from({length:40},()=>structuredClone(v.layout_studies[0].regions[0]));
- const brief=referenceBrief(randomUUID(),1,v);assert.ok(brief.concept.length<=800);assert.ok(brief.studies[0].regions.length<=8);assert.ok(JSON.stringify(brief).length<15000);
+ const brief=referenceBrief(randomUUID(),1,v);assert.ok(brief.concept.length<=800);assert.ok(brief.studies[0].regions.length<=12);assert.ok(JSON.stringify(brief).length<=14000);assert.equal(brief.studies[0].selection.omitted_regions,40-brief.studies[0].regions.length);
 });
 test('approval parser accepts only an exact current-user approval and gives revision/negation priority',()=>{
  for(const s of ['aprovo','Aprovado!','pode criar','Aprovar e criar','crie','cria','gere','monte'])assert.equal(proposalReply(s),'approve');

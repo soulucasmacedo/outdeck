@@ -20,13 +20,18 @@ import {
 import type { ChatMessage } from "./llm.js";
 import {composeSlide,newCompositionBoard,requestedTextRoles,resolveTextNode,parseChartPairs,slideRecipeSchema,themeSchema,type SlideRecipe,type DesignTheme} from './design-composition.js';
 import {directionSchema,makeProposal,planHash,proposalReply,type ArtDirection,type DesignProposal,type ProposalAction} from './design-proposals.js';
-import type {ChatVisualReference} from './design-briefing-model.js';
+import {selectChatVisualReferences,type ChatVisualReference} from './design-briefing-model.js';
 import {scenePlanSchema,compileScene,type ScenePlan} from './design-scene.js';
 import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './design-formats.js';
 import {isDesignExtension,executeDesignExtension} from './design-tool-extensions.js';
 import {historyDesignIntent} from './design-styles.js';
 import {reviewDesign} from './design-review.js';
 import {designGlyphIssues} from './design-font-glyphs.js';
+import {buildCreativeContext} from './design-creative-context.js';
+import {reviewComposition} from './design-composition-intent.js';
+import {CREATIVE_SYSTEM_PROMPT} from './design-creative-prompt.js';
+import {prepareSceneResources} from './design-scene-resources.js';
+import {resolveDesignImage} from './design-images.js';
 import {createDesignDelivery,designDeliveryIntent,deliveryFromMessage,type DesignArtifact,type DeliveryInput,type DesignRender} from './design-delivery.js';
 
 export interface AgentInput {
@@ -45,6 +50,7 @@ export interface AgentContext {
   visual_references?:ChatVisualReference[];
   pending_visual_reference?:string;
   quality_review?:Awaited<ReturnType<typeof reviewDesign>>;
+  composition_review?:ReturnType<typeof reviewComposition>;
   target_artboard_id?: string;
   target_authorized?: boolean;
   pending_chart?: {
@@ -67,6 +73,7 @@ export interface AgentContext {
     deck_title?: string;
     direction?: ArtDirection;
     scene?:ScenePlan;
+    resource_operations?:Operation[];
     formats?:DesignFormat[];
   };
   last_failure?: {tool:string;code:string;message:string};
@@ -514,6 +521,8 @@ export async function runDesignAgentTurn(
     if(code==='LOCKED')return 'Esse elemento está bloqueado. Desbloqueie-o para permitir a alteração.';
     if(code==='DESIGN_TEXT_TARGET')return 'Não encontrei esse tipo de texto nesta página. Posso criar um novo texto com a mensagem que você quer destacar.';
     if(code==='DESIGN_TOOL_ARGUMENTS')return 'Não consegui aplicar o ajuste porque a proposta veio incompleta. Seu pedido ficou salvo para eu reformular, sem substituir seu design por conteúdo genérico.';
+    if(code==='DESIGN_SCENE_TYPOGRAPHY')return 'A prévia detectou texto que não cabe nos quadros. Preservei o briefing para corrigir a composição antes da aprovação.';
+    if(code?.startsWith('DESIGN_COMPOSITION_'))return 'A direção proposta e os objetos da cena ainda não estão coerentes. Preservei o briefing para corrigir essa relação antes da aprovação.';
     return 'Não consegui aplicar esse ajuste. O pedido ficou salvo; preciso reformular a ação, sem mudar o seu design.';
   };
   const performHistory=async(action:'undo'|'redo')=>{
@@ -530,7 +539,7 @@ export async function runDesignAgentTurn(
       if(!deps.visualReference)throw new DesignError(503,'DESIGN_REFERENCE_DISABLED','A leitura visual não está disponível. Sua mensagem foi preservada.');
       emit('activity',{phase:'vision',label:'Lendo sua referência visual para orientar o briefing'});
       const visual=await deps.visualReference(imageId,signal);
-      task.context.visual_references=[...(task.context.visual_references??[]).filter(item=>item.id!==visual.id),visual].slice(-3);
+      task.context.visual_references=[...(task.context.visual_references??[]).filter(item=>item.id!==visual.id),visual].slice(-6);
       delete task.context.pending_visual_reference;await setTask();
       emit('activity',{phase:'vision_ready',label:'Referência visual interpretada e adicionada ao briefing'});
     }
@@ -538,8 +547,10 @@ export async function runDesignAgentTurn(
   const composePlannedSlides=async()=>{
     const plan=task.context.generation_plan;if(!plan?.recipes&&!plan?.scene)return;
     if(plan.scene){
+      const resources=plan.resource_operations?{operations:plan.resource_operations,scene:plan.scene}:await prepareSceneResources(state.document,plan.scene);
+      if(resources.operations.length)await commit(resources.operations,'Registrar os recursos da direção aprovada');
       if(plan.deck_title&&/^(?:novo|nova|sem titulo|untitled)/.test(normalize(state.document.title)))await commit([{op:'document.title',title:plan.deck_title}],'Dar nome ao projeto');
-      const compiled=compileScene(state.document,plan.scene,plan.request_id,task.id);
+      const compiled=compileScene(state.document,resources.scene,plan.request_id,task.id);
       for(const [index,part]of compiled.entries()){
         cancelled(signal);
         const existing=state.document.artboards.find(b=>b.id===part.board.id);
@@ -554,8 +565,10 @@ export async function runDesignAgentTurn(
         const current=state.document.artboards.find(b=>b.id===part.board.id)!;await commit([{op:'artboard.replace',artboard:{...current,metadata:{...current.metadata,generation_complete:true}}}],`Concluir arte ${index+1}: ${part.board.name}`);
       }
       emit('activity',{phase:'review',label:'Conferindo recursos, geometria e legibilidade dos textos'});
-      task.context.quality_review=await reviewDesign(state.document,compiled.map(part=>part.board.id));await setTask();
-      appliedDescriptions.push(`Criei ${plan.scene.artboards.length} arte(s) com composição livre e objetos editáveis.${task.context.quality_review.errors||task.context.quality_review.warnings?` A revisão estrutural apontou ${task.context.quality_review.errors} erro(s) e ${task.context.quality_review.warnings} aviso(s) para conferir.`:''}`);return;
+      task.context.quality_review=await reviewDesign(state.document,compiled.map(part=>part.board.id));
+      task.context.composition_review=reviewComposition(state.document,compiled.map(part=>part.board.id));await setTask();
+      const warnings=task.context.quality_review.warnings+task.context.composition_review.issues.length;
+      appliedDescriptions.push(`Criei ${plan.scene.artboards.length} arte(s) com composição livre e objetos editáveis.${task.context.quality_review.errors||warnings?` A revisão apontou ${task.context.quality_review.errors} erro(s) e ${warnings} aviso(s) para conferir.`:''}`);return;
     }
     if(!plan.recipes)return;
     if(plan.deck_title&&/^(?:novo|nova|sem titulo|untitled)/.test(normalize(state.document.title)))await commit([{op:'document.title',title:plan.deck_title}],'Dar nome à apresentação');
@@ -603,7 +616,7 @@ export async function runDesignAgentTurn(
       if(/^(?:aguarde|espere|ainda nao|nao (?:crie|gere|execute|pode criar))[.!\s]*$/.test(message))return finish('Proposta preservada. Aguardo sua aprovação ou os ajustes que você quiser pedir.','waiting');
       if(!deliveryIntent&&!hasVisual&&(/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message)||input.proposal_action?.action==='revise'))return finish('O que você quer ajustar na direção? Você também pode aprovar a proposta atual para começar a construção.','waiting');
       // A revised proposal is a new plan. Approval of the previous revision cannot execute it.
-      if(reviseProposal){proposal.status='discarded';const plan=task.context.generation_plan;if(plan){delete plan.recipes;delete plan.scene;delete plan.direction;plan.request_id=input.message_id;}}
+      if(reviseProposal){proposal.status='discarded';const plan=task.context.generation_plan;if(plan){delete plan.recipes;delete plan.scene;delete plan.direction;delete plan.resource_operations;plan.request_id=input.message_id;}}
     }
     if(input.scope==='selection'&&!selected.length)throw new DesignError(422,'DESIGN_SELECTION_MISSING','Selecione um objeto ou escolha o alcance Página/Apresentação.');
     task.context.edit_scope=all||generation?'document':input.scope??'page';
@@ -1067,10 +1080,11 @@ export async function runDesignAgentTurn(
       try{referenceIdeas=await deps.references(task.context.brief??input.message);emit('activity',{phase:'references',label:referenceIdeas.length?`${referenceIdeas.length} referência(s) aprovada(s) como inspiração`:'Direção baseada no seu briefing; sem referências correspondentes no acervo'});}
       catch{emit('activity',{phase:'references_unavailable',label:'O acervo não respondeu; vou preservar seu briefing e preparar a direção sem referências externas.'});}
     }
+    const visualReferences=selectChatVisualReferences(task.context.visual_references??[],{text:task.context.brief??input.message,width:task.context.generation_plan?.width,height:task.context.generation_plan?.height});
     const conversation: ChatMessage[] = [
       {
         role: "system",
-        content: `${textEditOnly?TEXT_SYSTEM_PROMPT:SYSTEM_PROMPT}\nO limite configurado neste turno é ${maxModelCalls} resposta(s). Priorize uma operação completa dentro desse orçamento.`,
+        content: `${textEditOnly?TEXT_SYSTEM_PROMPT:process.env.DESIGN_FREE_COMPOSITION==='1'?CREATIVE_SYSTEM_PROMPT+SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('Contrato geométrico:')):SYSTEM_PROMPT}\nO limite configurado neste turno é ${maxModelCalls} resposta(s). Priorize uma operação completa dentro desse orçamento.`,
       },
       ...(turn.history ?? []).flatMap((item): ChatMessage[] => [
         { role: "user", content: item.message },
@@ -1089,7 +1103,8 @@ export async function runDesignAgentTurn(
           document: sceneBrief(state.document, generation || all ? undefined : target,textEditOnly?semanticTextRole:undefined),
           edit_scope:all?'document':input.scope??'page',
           reference_ideas:referenceIdeas,
-          visual_references:task.context.visual_references??[],
+          visual_references:visualReferences,
+          creative_context:generation&&process.env.DESIGN_FREE_COMPOSITION==='1'?buildCreativeContext(task.context.brief??input.message,state.document,task.context.generation_plan?.formats??(task.context.generation_plan?[{width:task.context.generation_plan.width,height:task.context.generation_plan.height}]:[]),[...referenceIdeas,...visualReferences]):undefined,
           pending_visual_reference:task.context.pending_visual_reference,
           approval_required:process.env.DESIGN_ART_DIRECTION_APPROVAL==='1',
           free_composition_required:process.env.DESIGN_FREE_COMPOSITION==='1',
@@ -1109,7 +1124,10 @@ export async function runDesignAgentTurn(
     ];
     let searched = new Set<number>(),
       repair = false;
+    const failedCreativeProposals=new Set<string>();
+    const preparedImages=new Map<string,NonNullable<DesignDocument['assets'][string]>>();
     for (let step = 0; step < maxModelCalls; step++) {
+      let repeatedCreativeFailure=false;
       cancelled(signal);
       emit("activity", {
         phase: "thinking",
@@ -1154,15 +1172,29 @@ export async function runDesignAgentTurn(
             const plan=task.context.generation_plan;
             if(!generation||!plan)throw new DesignError(422,'DESIGN_SCENE_REQUEST','Peça a criação de uma arte ou apresentação para preparar uma cena livre.');
             if(tool.artboards.length!==plan.count)throw new DesignError(422,'DESIGN_PAGE_COUNT',`Prepare exatamente ${plan.count} pranchetas.`);
-            const {name,...raw}=tool;const scene=scenePlanSchema.parse(raw);
+            const {name,...raw}=tool;const resources=await prepareSceneResources(state.document,scenePlanSchema.parse(raw),async image=>{
+              const key=image.source+':'+image.id;if(preparedImages.has(key))return preparedImages.get(key)!;
+              const asset=await resolveDesignImage(image,{document:()=>state.document,principal:turn.principal,message:input.message,media:deps.media,canImportPhoto:id=>searched.has(id)});preparedImages.set(key,asset);return asset;
+            }),scene=resources.scene;
+            const sourceIds=new Set([...referenceIdeas,...visualReferences].map(source=>source.id));
+            if(scene.artboards.some(board=>board.intent?.reference_adaptations.some(link=>!sourceIds.has(link.reference_id))))throw new DesignError(422,'DESIGN_COMPOSITION_SOURCE','A adaptação deve citar uma referência realmente fornecida neste contexto. Não invente IDs ou atribuições.');
             const title=scene.artboards[0].nodes.find(node=>node.kind==='text'&&node.role==='title')??scene.artboards[0].nodes.find(node=>node.kind==='text');
             if(normalize(scene.title)===normalize(input.message)||title?.text&&normalize(title.text)===normalize(input.message))throw new DesignError(422,'DESIGN_BRIEF_AS_TITLE','Escreva um título editorial curto; o briefing é contexto, não o título da arte.');
             assertSceneFormats(scene.artboards,plan.formats);
-            const compiled=compileScene(state.document,scene,plan.request_id,task.id);
-            const preview=await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:compiled.flatMap(part=>part.operations)},signal);
+            const compiled=compileScene(resources.document,scene,plan.request_id,task.id);
+            const preview=await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:[...resources.operations,...compiled.flatMap(part=>part.operations)]},signal);
             if(!preview.document)throw new DesignError(502,'DESIGN_SCENE_PREVIEW','O núcleo não confirmou a prévia da composição.');
             const boardIds=new Set(compiled.map(part=>part.board.id)),glyphs=await designGlyphIssues({...preview.document,nodes:Object.fromEntries(Object.entries(preview.document.nodes).filter(([,node])=>boardIds.has(node.artboard_id)))});if(glyphs.length)throw new DesignError(422,'DESIGN_SCENE_GLYPHS',`Há caracteres ausentes nas fontes: ${glyphs.slice(0,8).map(issue=>`${issue.node_id}: ${issue.characters.join(' ')}`).join('; ')}. Use SVG/paths para ícones ou uma fonte que contenha os caracteres, sem apagar conteúdo solicitado.`);
-            plan.scene=scene;delete plan.recipes;plan.deck_title=scene.title;plan.direction=scene.direction;
+            const compositionReview=reviewComposition(preview.document,[...boardIds]);
+            const brokenPromises=compositionReview.issues.filter(issue=>['COMPOSITION_IMAGE_PROMISE','COMPOSITION_DATA_PROMISE','COMPOSITION_LAYER_ORDER'].includes(issue.code));
+            if(brokenPromises.length)throw new DesignError(422,'DESIGN_COMPOSITION_MISMATCH',brokenPromises.slice(0,4).map(issue=>issue.message).join(' '));
+            if(scene.artboards.some(board=>board.intent)){
+              const measured=await reviewDesign(preview.document,[...boardIds],{assets:false});
+              const overflow=measured.issues.filter(issue=>issue.code==='TEXT_OVERFLOW'&&issue.node_id&&preview.document!.nodes[issue.node_id]?.metadata?.allow_bleed!==true);
+              if(overflow.length)throw new DesignError(422,'DESIGN_SCENE_TYPOGRAPHY',`A prévia detectou texto cortado: ${overflow.slice(0,6).map(issue=>`${preview.document!.nodes[issue.node_id!]?.metadata?.scene_node_id}: ${issue.message}`).join(' ')} Ajuste quebras, tamanho ou quadros sem remover a mensagem.`);
+            }
+            if(compositionReview.issues.length)emit('activity',{phase:'composition_review',label:`Prévia preparada com ${compositionReview.issues.length} observação(ões) de composição`,review:compositionReview});
+            plan.scene=scene;plan.resource_operations=resources.operations;delete plan.recipes;plan.deck_title=scene.title;plan.direction=scene.direction;
             if(process.env.DESIGN_ART_DIRECTION_APPROVAL==='1'){
               task.context.proposal=makeProposal(plan,state.document.version,(task.context.proposal?.revision??0)+1,referenceIdeas.map(({id,revision,title})=>({id,revision,title})));
               return finish(`${task.context.proposal.summary}\n\nPreparei ${scene.artboards.length} composição(ões) livre(s). Aprove a direção para construir.`,'waiting');
@@ -1322,9 +1354,7 @@ export async function runDesignAgentTurn(
               "GET",
               `/api/v1/media/pexels/search?q=${encodeURIComponent(tool.query)}&orientation=${tool.orientation}&per_page=8`,
             );
-            searched = new Set(
-              (result.photos ?? []).map((p: any) => Number(p.id)),
-            );
+            for(const photo of result.photos??[]){const id=Number(photo.id);if(Number.isSafeInteger(id)&&id>0)searched.add(id);}
             results.push({ tool: tool.name, ...result });
           } else if (tool.name === "place_pexels_image") {
             if (!deps.media || !searched.has(tool.photo_id))
@@ -1402,6 +1432,11 @@ export async function runDesignAgentTurn(
               error instanceof z.ZodError ? error.issues.slice(0,4).map(i=>`${i.path.join('.')}: ${i.message}`).join('; ').slice(0,600) : error instanceof Error ? error.message : "Ferramenta inválida",
           };
           results.push(result);
+          if(/^DESIGN_COMPOSITION_|^DESIGN_SCENE_TYPOGRAPHY$/.test(result.code)){
+            const fingerprint=planHash({proposal,code:result.code});
+            repeatedCreativeFailure=failedCreativeProposals.has(fingerprint);
+            failedCreativeProposals.add(fingerprint);
+          }
           task.context.last_failure={tool:String(proposal.name??'invalid_tool'),code:result.code,message:String(result.message).slice(0,400)};
           emit("activity", {
             phase: "rejected",
@@ -1413,6 +1448,11 @@ export async function runDesignAgentTurn(
       results.forEach((result,i)=>conversation.push({role:'tool',tool_call_id:callIds[i],content:JSON.stringify({result,current_version:state.document.version})}));
       const failures = results.some((r: any) => r.ok === false);
       const changed = receipts.some((r) => r.changed);
+      const creativeFailures=results.filter((r:any)=>r.ok===false&&/^DESIGN_COMPOSITION_|^DESIGN_SCENE_TYPOGRAPHY$/.test(r.code));
+      if(creativeFailures.length){
+        if(repeatedCreativeFailure||step===maxModelCalls-1)return finish(failureReply(),'waiting');
+        conversation.push({role:'user',content:'A prévia não foi aprovada: corrija as causas concretas retornadas pela ferramenta e reenvie a cena completa dentro do orçamento deste turno. Preserve o briefing; não repita a proposta recusada nem remova conteúdo para esconder um erro.'});continue;
+      }
       if(answer.done&&all&&semanticTextRoles.some(role=>role!=='document_title')&&!generation){
         const missing=state.document.artboards.flatMap(b=>semanticTextRoles.filter(role=>role!=='document_title'&&role!=='selected').flatMap(role=>{const n=resolveTextNode(state.document,b.id,role);return n&&!addressedTextIds.has(n.id)?[{artboard_id:b.id,node_id:n.id,role,locked:!!n.locked}]:[];}));
         if(missing.length){

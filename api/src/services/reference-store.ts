@@ -4,6 +4,7 @@ import {DesignError} from './design-core.js';
 import {referenceBrief,referenceHash,referenceSchema,type DesignReference} from './reference-contract.js';
 import {referenceDailyLimit,type ReferenceMode} from './reference-model.js';
 import {referenceDailyUsageSql} from './reference-budget.js';
+import {requestedDesignFormats} from './design-formats.js';
 export interface ReferenceRow {id:string;title:string;original:DesignReference;content:DesignReference;revision:number;status:'draft'|'needs_review'|'published'|'archived';thumbnail_asset_id:string|null;source_hash:string;created_at:string;updated_at:string}
 export async function readReference(id:string){const r=await query<ReferenceRow>('SELECT * FROM design_references WHERE id=$1',[id]);if(!r.rowCount)throw new DesignError(404,'REFERENCE_MISSING','Referência não encontrada.');return r.rows[0];}
 export async function listReferences(search='',status=''){
@@ -62,5 +63,6 @@ export async function findDesignReferences(brief:string){
   const words=brief.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z0-9]{3,}/g)?.slice(-40)??[];
   if(!words.length)return [];
   const r=await query<ReferenceRow>(`SELECT * FROM design_references WHERE status='published' AND to_tsvector('simple',title || ' ' || content::text) @@ to_tsquery('simple',$1) ORDER BY ts_rank_cd(to_tsvector('simple',title || ' ' || content::text),to_tsquery('simple',$1)) DESC,updated_at DESC LIMIT 3`,[[...new Set(words)].join(' | ')]);
-  return r.rows.map(row=>referenceBrief(row.id,row.revision,row.content));
+  const format=requestedDesignFormats(brief)[0];
+  return r.rows.map(row=>referenceBrief(row.id,row.revision,row.content,{text:brief,...format}));
 }
