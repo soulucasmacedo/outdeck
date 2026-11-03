@@ -19,7 +19,7 @@ import {
 } from "./design-agent-model.js";
 import type { ChatMessage } from "./llm.js";
 import {composeSlide,newCompositionBoard,requestedTextRoles,resolveTextNode,parseChartPairs,slideRecipeSchema,themeSchema,type SlideRecipe,type DesignTheme} from './design-composition.js';
-import {directionSchema,makeProposal,planHash,proposalReply,type ArtDirection,type DesignProposal,type ProposalAction} from './design-proposals.js';
+import {directionSchema,makeProposal,planHash,proposalReply,type ArtDirection,type DesignProposal,type DesignProposalPreview,type ProposalAction} from './design-proposals.js';
 import {selectChatVisualReferences,type ChatVisualReference} from './design-briefing-model.js';
 import {scenePlanSchema,compileScene,type ScenePlan} from './design-scene.js';
 import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './design-formats.js';
@@ -85,6 +85,7 @@ export interface AgentContext {
   };
   last_failure?: {tool:string;code:string;message:string};
   proposal?: DesignProposal;
+  creative_draft?:{title:string;previews:DesignProposalPreview[];issues:Array<{code:string;message:string}>};
   edit_scope?: 'selection'|'page'|'document';
 }
 export interface AgentTask {
@@ -109,6 +110,7 @@ export type DesignAgentEvent =
 type Success = Extract<CoreResponse, { ok: true }>;
 export interface AgentDependencies {
   exportDesign?:DesignRender;
+  previewProposal?:(document:DesignDocument,boardIds:string[],signal?:AbortSignal)=>Promise<DesignProposalPreview[]>;
   core: (
     input: Record<string, unknown>,
     signal?: AbortSignal,
@@ -604,6 +606,10 @@ export async function runDesignAgentTurn(
   };
   try {
     cancelled(signal);
+    if(task.context.creative_draft&&proposalReply(input.message)==='discard'){
+      delete task.context.creative_draft;delete task.context.generation_plan;delete task.context.last_failure;task.context.generation_pending=false;
+      return finish('Rascunho descartado. Podemos explorar outra direção.');
+    }
     if(historyIntent){const result=await performHistory(historyIntent);return finish(result.message);}
     if(deliveryIntent&&pendingProposal&&!Object.keys(state.document.nodes).length)return finish('A proposta ainda não foi construída. Aprove a direção para criar os objetos antes de exportar.','waiting');
     if(continueWithoutVisual)delete task.context.pending_visual_reference;
@@ -959,6 +965,7 @@ export async function runDesignAgentTurn(
           portrait = /^(?:story|stories|reels)$/.test(format ?? "") || /\b(?:formato|orientacao)\s+vertical\b/.test(message),
           square = /^(?:post|carrossel|instagram)$/.test(format ?? "") || /\b(?:formato\s+)?quadrad[oa]\b/.test(message);
         task.context.generation_pending = true;
+        delete task.context.creative_draft;
         task.context.generation_artboard_ids = [];
         task.context.generation_plan = {
           request_id: input.message_id,
@@ -1206,7 +1213,8 @@ export async function runDesignAgentTurn(
             const visualRelations=await reviewVisualRelations(preview.document,[...boardIds],signal);
             compositionReview.issues.push(...visualRelations.issues);
             const brokenPromises=compositionReview.issues.filter(issue=>['COMPOSITION_IMAGE_PROMISE','COMPOSITION_DATA_PROMISE','COMPOSITION_LAYER_ORDER','COMPOSITION_VISIBLE_OVERLAP_MISSING'].includes(issue.code));
-            if(brokenPromises.length)throw new DesignError(422,'DESIGN_COMPOSITION_MISMATCH',brokenPromises.slice(0,4).map(issue=>issue.message).join(' '));
+            const visibleProblems=brokenPromises.filter(issue=>issue.code==='COMPOSITION_VISIBLE_OVERLAP_MISSING'),otherPromises=brokenPromises.filter(issue=>issue.code!=='COMPOSITION_VISIBLE_OVERLAP_MISSING');
+            if(otherPromises.length)throw new DesignError(422,'DESIGN_COMPOSITION_MISMATCH',otherPromises.slice(0,4).map(issue=>issue.message).join(' '));
             if(scene.artboards.some(board=>board.intent)){
               const measured=await reviewDesign(preview.document,[...boardIds],{assets:false});
               const overflow=measured.issues.filter(issue=>issue.code==='TEXT_OVERFLOW'&&issue.node_id&&preview.document!.nodes[issue.node_id]?.metadata?.allow_bleed!==true);
@@ -1233,10 +1241,22 @@ export async function runDesignAgentTurn(
                 return {...part,operations:[part.operations[0],...nodes.map(node=>({op:'node.add' as const,node}))]};
               });
             }
+            let previews:DesignProposalPreview[]|undefined;
+            if(process.env.DESIGN_ART_DIRECTION_APPROVAL==='1'&&deps.previewProposal){
+              emit('activity',{phase:'rendering_proposal',label:'Preparando as imagens para revisar a direção de arte'});
+              previews=await deps.previewProposal(preview.document,[...boardIds],signal);
+              if(previews.length!==boardIds.size||new Set(previews.map(item=>item.artboard_id)).size!==boardIds.size||previews.some(item=>!boardIds.has(item.artboard_id)))throw new DesignError(502,'DESIGN_PROPOSAL_PREVIEW','As imagens da proposta ficaram incompletas. O projeto foi preservado.');
+            }
+            if(visibleProblems.length){
+              if(previews)task.context.creative_draft={title:scene.title,previews,issues:visibleProblems.map(({code,message})=>({code,message}))};
+              throw new DesignError(422,'DESIGN_COMPOSITION_MISMATCH',visibleProblems.slice(0,4).map(issue=>issue.message).join(' '));
+            }
+            delete task.context.creative_draft;
             plan.scene=scene;plan.resource_operations=resources.operations;plan.compiled_boards=compiled;delete plan.recipes;plan.deck_title=scene.title;plan.direction=scene.direction;
             if(process.env.DESIGN_ART_DIRECTION_APPROVAL==='1'){
               task.context.proposal=makeProposal(plan,state.document.version,(task.context.proposal?.revision??0)+1,referenceIdeas.map(({id,revision,title})=>({id,revision,title})));
-              return finish(`${task.context.proposal.summary}\n\nPreparei ${scene.artboards.length} composição(ões) livre(s). Aprove a direção para construir.`,'waiting');
+              if(previews)task.context.proposal.previews=previews;
+              return finish(`${task.context.proposal.summary}\n\n${previews?'Preparei as imagens para você revisar a composição antes de aprovar.':`Preparei ${scene.artboards.length} composição(ões) livre(s). Aprove a direção para construir.`}`,'waiting');
             }
             await composePlannedSlides();results.push({tool:tool.name,ok:true,created:scene.artboards.length});
           }else if(tool.name==='compose_deck'){

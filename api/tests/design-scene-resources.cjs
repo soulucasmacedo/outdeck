@@ -38,6 +38,10 @@ test('reference language informs art direction while an explicit user style take
  const doc=base();const fromImage=buildCreativeContext('Crie uma arte seguindo a referência',doc,[],[{id:'ref',summary:'Editorial clássico elegante, luxo, serifas e minimalismo.'}]);assert.equal(fromImage.principles[0].id,'quiet-editorial');
  const explicit=buildCreativeContext('Quero um cartaz tipográfico urbano ousado festival condensada',doc,[],[{id:'old',summary:'Editorial clássico elegante, luxo, serifas e minimalismo.'}]);assert.equal(explicit.principles[0].id,'type-as-image');
 });
+
+test('photographic editorial direction does not receive unrelated stock native fragments as its creative repertoire',()=>{
+ const context=buildCreativeContext('Portfólio editorial, apresentação com fotografia e retrato humano.',base());assert.ok(context.principles.some(principle=>principle.id==='photographic-editorial'));assert.equal(context.native_fragments.length,0);assert.ok(context.creative_standard.review_questions.length>3);assert.match(context.quality_target,/context-specific/);
+});
 test('searched photographs resolve into an exact cached scene with provenance and no second import on replay',async()=>{
  const raw=plan(),doc=base();raw.resources.images=[{id:'hero',source:'pexels',source_id:'1042'}];raw.artboards[0].nodes.push({id:'photo',kind:'image',box:[0,520,1080,600],asset_ref:'hero',fit:'cover',image_style:{crop:{x:.1,y:0,w:.8,h:1}}});
  let imports=0;const context={document:()=>doc,principal:{kind:'user',id:'user'},message:'Crie um cartaz com uma fotografia editorial.',canImportPhoto:id=>id===1042,media:async(method,url,body)=>{imports++;assert.equal(method,'POST');assert.equal(url,'/api/v1/media/pexels/import');assert.equal(body.photoId,1042);return {asset_id:'762988d7-c809-40fc-9a9d-659b2bfb7981',storage_key:'pexels.jpg',photographer:'Example Photographer',source_url:'https://www.pexels.com/photo/1042/'};}};

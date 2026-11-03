@@ -8,6 +8,20 @@ import "./agent.css";
 type Attachment={id:string;name:string;mime:string;size:number;preview?:string};
 type PendingReference={name:string;data_url:string};
 type ExportArtifact={id:string;message_id:string;filename:string;format:string;source_version:number;bytes:number;expires_at:string;warnings:Array<{message?:string}|string>};
+type ProposalImage={artboard_id:string;title:string;width:number;height:number;artifact:ExportArtifact};
+function ProposalPreview({designId,preview}:{designId:string;preview:ProposalImage}){
+  const [source,setSource]=useState(''),[error,setError]=useState('');
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const controller=new AbortController();let url='';setSource('');setError('');
+    void downloadBlob(`${apiBase}/designs/${designId}/exports/${preview.artifact.id}`,controller.signal).then(blob=>{if(controller.signal.aborted)return;url=URL.createObjectURL(blob);setSource(url);}).catch(()=>{if(!controller.signal.aborted)setError('Não foi possível abrir esta prévia.');});
+    return()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
+  },[designId,preview.artifact.id]);
+  return <figure className="design-proposal-image">
+    <figcaption>{preview.title}</figcaption>
+    {source?<><button type="button" aria-label={`Ampliar prévia: ${preview.title}`} onClick={()=>dialog.current?.showModal()}><img src={source} alt={`Prévia da composição: ${preview.title}`}/><span>Ampliar</span></button><dialog ref={dialog} className="design-proof-dialog" aria-label={`Prévia: ${preview.title}`}><button type="button" onClick={()=>dialog.current?.close()}>Fechar</button><img src={source} alt={`Composição proposta: ${preview.title}`}/></dialog></>:<p role="status">{error||'Abrindo a composição…'}</p>}
+  </figure>;
+}
 function ArtifactDownload({designId,artifact}:{designId:string;artifact:ExportArtifact}){
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const expired=Date.parse(artifact.expires_at)<=Date.now();
@@ -40,7 +54,7 @@ type Message = {
 type Task = {
   id: string;
   status: string;
-  context?: { artifacts?:ExportArtifact[]; pending_chart?: unknown; generation_pending?: unknown;edit_scope?:string;proposal?:{id:string;revision:number;status:string;title:string;summary:string;slides:Array<{title:string;layout:string}>;references:Array<{id:string;title:string;revision:number}>} };
+  context?: { artifacts?:ExportArtifact[]; pending_chart?: unknown; generation_pending?: unknown;edit_scope?:string;creative_draft?:{title:string;previews:ProposalImage[];issues:Array<{code:string;message:string}>};proposal?:{id:string;revision:number;status:string;title:string;summary:string;slides:Array<{title:string;layout:string}>;references:Array<{id:string;title:string;revision:number}>;previews?:ProposalImage[]} };
 };
 type ProposalAction={action:'approve'|'revise'|'discard';proposal_id:string;revision:number};
 type Activity = {
@@ -332,6 +346,8 @@ export default function AgentPanel({
             {error}
           </p>
         )}
+        {task?.context?.proposal?.status==='proposed'&&!!task.context.proposal.previews?.length&&<section className="design-proposal-images" aria-label="Revisar composições propostas"><h3>Veja a direção ganhar forma</h3><p>Amplie as páginas e diga o que precisa mudar antes de aprovar.</p>{task.context.proposal.previews.map(preview=><ProposalPreview key={preview.artboard_id+preview.artifact.id} designId={designId} preview={preview}/>)}</section>}
+        {task?.context?.creative_draft&&task.context.proposal?.status!=='proposed'&&<section className="design-proposal-images" aria-label="Rascunho em revisão"><h3>{task.context.creative_draft.title}</h3><p>Rascunho em revisão. A composição ainda precisa de ajustes.</p><ul>{task.context.creative_draft.issues.map((issue,index)=><li key={index}>{issue.code==='COMPOSITION_VISIBLE_OVERLAP_MISSING'?'A imagem e o título ainda não se cruzam como a direção propõe.':issue.message}</li>)}</ul>{task.context.creative_draft.previews.map(preview=><ProposalPreview key={preview.artboard_id+preview.artifact.id} designId={designId} preview={preview}/>)}</section>}
         <div ref={bottom} />
       </div>
         {task?.context?.proposal?.status==='proposed'&&<section className="design-proposal" aria-label="Aprovar direção de arte"><span>DIREÇÃO DE ARTE · V{task.context.proposal.revision}</span><h3>{task.context.proposal.title}</h3><p>O plano está salvo. A construção começa quando você aprovar esta versão.</p><details><summary>Ver plano de {task.context.proposal.slides.length} páginas</summary><ol>{task.context.proposal.slides.map((slide,i)=><li key={i}>{slide.title}</li>)}</ol>{task.context.proposal.references.length>0&&<p>Referências: {task.context.proposal.references.map(r=>r.title).join(' · ')}</p>}</details><div><button type="button" className="proposal-approve" disabled={busy} onClick={()=>void send('Aprovar e criar',{action:'approve',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Aprovar e criar</button><button type="button" disabled={busy} onClick={()=>void send('Quero revisar a direção',{action:'revise',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Revisar direção</button><button type="button" disabled={busy} onClick={()=>void send('Descartar proposta',{action:'discard',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Descartar</button></div></section>}

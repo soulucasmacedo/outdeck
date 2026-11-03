@@ -15,6 +15,7 @@ import {
 import {findDesignReferences} from '../services/reference-store.js';
 import {uploadBriefingImage,readBriefingImage,analyzeBriefingImage} from '../services/design-briefing-store.js';
 import {readDesignArtifact} from '../services/design-delivery.js';
+import {createProposalPreviews} from '../services/design-proposal-preview.js';
 
 const idSchema = z.string().uuid();
 const inputSchema = z
@@ -154,6 +155,7 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
               checkpointDesignAgent(input.data.message_id, task, receipts),
             references:process.env.DESIGN_REFERENCES_ENABLED==='1'?findDesignReferences:undefined,
             visualReference:(imageId,signal)=>analyzeBriefingImage(id.data,principal,imageId,input.data.message_id,signal),
+            previewProposal:(document,boards,signal)=>createProposalPreviews(document,principal.id,input.data.message_id,boards,signal),
             exportDesign:async body=>{
               if(controller.signal.aborted)throw new DesignError(499,'DESIGN_CANCELLED','Exportação interrompida.');
               const response=await app.inject({method:'POST',url:`/api/v1/designs/${id.data}/export`,headers:{authorization:String(request.headers.authorization??''),'content-type':'application/json'},payload:JSON.stringify(body)});

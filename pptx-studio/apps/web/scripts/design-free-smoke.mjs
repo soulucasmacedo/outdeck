@@ -14,6 +14,7 @@ const {runDesignAgentTurn}=require(path.join(root,'api/dist/services/design-agen
 const {createDesignExportRoutes}=require(path.join(root,'api/dist/routes/design-exports.js'));
 const {designLibraryRoutes}=require(path.join(root,'api/dist/routes/design-library.js'));
 const {readDesignArtifact}=require(path.join(root,'api/dist/services/design-delivery.js'));
+const {createProposalPreviews}=require(path.join(root,'api/dist/services/design-proposal-preview.js'));
 const {searchDesignFonts}=require(path.join(root,'api/dist/services/design-fonts.js'));
 const {chromium}=await import(pathToFileURL(process.env.DESIGN_PLAYWRIGHT_MODULE??path.join(root,'tmp/free-design-browser/node_modules/playwright/index.mjs')).href);
 const output=path.join(root,'tmp/free-design-qa');await mkdir(output,{recursive:true});
@@ -66,6 +67,7 @@ api.post('/api/v1/designs/:id/agent/messages',async(request,reply)=>{
  const emit=(event,value)=>{events.push({event,value});reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`);};
  const result=await runDesignAgentTurn({input:request.body,principal,state:state(),task,history,emit},{
   checkpoint:async()=>{},
+  previewProposal:(preview,boards,signal)=>createProposalPreviews(preview,principal.id,request.body.message_id,boards,signal),
   mutate:async change=>{const applied=await designCore({action:'apply',document,base_version:change.base_version,transaction_id:change.operation_id,actor:'agent',operations:change.operations,editable_node_ids:change.editable_node_ids});document=applied.document;return {...state(),receipt:applied.receipt};},
   exportDesign:async body=>{const response=await api.inject({method:'POST',url:`/api/v1/designs/${id}/export`,payload:body});assert.equal(response.statusCode,200,response.body);return {data:response.rawPayload,receipt:response.headers['x-outdeck-export-receipt']};},
   model:async()=>{
@@ -93,7 +95,11 @@ try{
  const send=async text=>{await page.getByLabel('Mensagem para o agente',{exact:true}).fill(text);await page.getByRole('button',{name:'Enviar mensagem',exact:true}).click();};
  await send('Crie 2 artes sobre OutDeck: 900x1200 px e 1200x675 px. Invente valores fictícios apenas para exemplificar o gráfico.');
  await page.getByRole('button',{name:'Aprovar e criar',exact:true}).waitFor();assert.equal(Object.keys(document.nodes).length,0);assert.equal(modelCalls,2);
- await page.reload();await page.getByRole('button',{name:'Aprovar e criar',exact:true}).click();
+ await page.getByRole('region',{name:'Revisar composições propostas'}).waitFor();
+ const proposalImages=structuredClone(task.context.proposal.previews);
+ const proof=page.getByRole('button',{name:'Ampliar prévia: Dê forma à próxima ideia',exact:true});await proof.waitFor();await proof.click();await page.getByRole('dialog',{name:'Prévia: Dê forma à próxima ideia',exact:true}).waitFor();await page.screenshot({path:path.join(output,'proposal-proof.png'),fullPage:true});await page.getByRole('button',{name:'Fechar',exact:true}).click();
+ await page.reload();await page.getByRole('button',{name:'Ampliar prévia: Dê forma à próxima ideia',exact:true}).waitFor();assert.equal(modelCalls,2);
+ await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Ampliar prévia: Dê forma à próxima ideia',exact:true}).click();await page.getByRole('dialog',{name:'Prévia: Dê forma à próxima ideia',exact:true}).waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:path.join(output,'proposal-proof-mobile.png'),fullPage:true});await page.getByRole('button',{name:'Fechar',exact:true}).click();await page.setViewportSize({width:1600,height:1000});await page.getByRole('button',{name:'Aprovar e criar',exact:true}).click();
  await page.getByText(/Criei 2 arte/).waitFor();assert.equal(document.artboards.length,2);assert.ok(document.artboards.every(b=>b.metadata.generation_complete));assert.equal(modelCalls,2);
  await delay(500);assert.equal(await page.locator('.design-render-error').count(),0);assert.deepEqual(resourceFailures,[]);
  await page.screenshot({path:path.join(output,'free-poster.png'),fullPage:true});
@@ -109,6 +115,8 @@ try{
   const response=await api.inject({method:'POST',url:`/api/v1/designs/${id}/export`,payload:{format,source_version:document.version,...(format==='outdeck'?{}:{artboard_ids:['blank']})}});assert.equal(response.statusCode,200,`${format}: ${response.body.slice(0,200)}`);
   const receipt=JSON.parse(Buffer.from(response.headers['x-outdeck-export-receipt'],'base64url'));assert.equal(receipt.sha256,createHash('sha256').update(response.rawPayload).digest('hex'));await writeFile(path.join(output,'native.'+format),response.rawPayload);exports.push({format,bytes:response.rawPayload.length,fidelity:receipt.fidelity,warnings:receipt.warning_count});
  }
+ task.context.proposal.status='discarded';task.context.creative_draft={title:'Rascunho para explorar',previews:proposalImages,issues:[{code:'COMPOSITION_VISIBLE_OVERLAP_MISSING',message:'A relação visual ainda precisa de ajuste.'}]};
+ await page.reload();await page.getByRole('region',{name:'Rascunho em revisão'}).waitFor();assert.equal(await page.getByRole('button',{name:'Aprovar e criar',exact:true}).count(),0);await page.getByText('A imagem e o título ainda não se cruzam como a direção propõe.').waitFor();assert.equal(modelCalls,2);
  assert.deepEqual(errors,[]);assert.ok(events.some(e=>e.event==='activity'&&e.value.phase==='review'));
  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:path.join(output,'mobile.png'),fullPage:true});
  const report={status:'passed',provider_calls:0,mocked_model_responses:modelCalls,artboards:document.artboards.map(b=>({width:b.frame.w,height:b.frame.h})),objects:Object.keys(document.nodes).length,font:family.family,verified_exports:exports,chat_downloads:task.context.artifacts.length,output};await writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
