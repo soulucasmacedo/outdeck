@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import type { Artboard, DesignDocument, Node, Operation } from '@outdeck/design-model';
 import { DesignError } from './design-core.js';
 import type {ArtDirection} from './design-proposals.js';

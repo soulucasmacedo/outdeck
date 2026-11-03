@@ -2,6 +2,40 @@ use crate::{AssetStore, RenderError, RenderResult, ResolvedScene};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 
+// Use the same embedded name for text selection and standalone @font-face.
+// Catalog labels may differ (for example, DM Sans is internally DM Sans 9pt).
+fn embedded_font_family(font: &Value, bytes: &[u8]) -> RenderResult<String> {
+    let face = ttf_parser::Face::parse(bytes, 0)
+        .map_err(|e| RenderError::Raster(format!("Invalid font: {e:?}")))?;
+    Ok([
+        ttf_parser::name_id::TYPOGRAPHIC_FAMILY,
+        ttf_parser::name_id::FAMILY,
+    ]
+    .into_iter()
+    .find_map(|id| {
+        face.names().into_iter().find_map(|name| {
+            if name.name_id == id {
+                name.to_string()
+            } else {
+                None
+            }
+        })
+    })
+    .unwrap_or_else(|| string(font, "family", "Manrope").to_owned()))
+}
+fn css_font_family(family: &str) -> String {
+    family
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+                c.to_string()
+            } else {
+                format!("\\{:x} ", c as u32)
+            }
+        })
+        .collect()
+}
+
 pub(crate) fn num(v: &Value, key: &str, default: f64) -> f64 {
     v.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
@@ -204,6 +238,26 @@ impl<'a> SvgContext<'a> {
             .map(|r| num(r, "font_size", 16.0))
             .fold(1.0, f64::max);
         let line_h = max_font * num(text, "line_height", 1.2);
+        // Display faces and accented capitals can rise above the historical
+        // 0.82em baseline. Keep every real glyph inside the top of the text box,
+        // using one consistent baseline for the whole paragraph.
+        let mut ascent = max_font * 0.82;
+        for run in runs {
+            let (_, bytes) = self.font(string(run, "font_id", "font:manrope"))?;
+            let face = ttf_parser::Face::parse(bytes, 0)
+                .map_err(|e| RenderError::Raster(format!("Invalid font: {e:?}")))?;
+            for ch in string(run, "text", "").chars() {
+                if let Some(bounds) = face
+                    .glyph_index(ch)
+                    .and_then(|g| face.glyph_bounding_box(g))
+                {
+                    ascent = ascent.max(
+                        bounds.y_max as f64 / face.units_per_em() as f64
+                            * num(run, "font_size", 16.0),
+                    );
+                }
+            }
+        }
         let wrap = text.get("wrap").and_then(Value::as_bool).unwrap_or(true);
         let mut lines: Vec<Vec<(String, &Value, f64)>> = vec![vec![]];
         let mut line_width = 0.0;
@@ -252,19 +306,17 @@ impl<'a> SvgContext<'a> {
                 "right" => w - width,
                 _ => 0.0,
             };
-            let y = offset + max_font * 0.82 + index as f64 * line_h;
+            let y = offset + ascent + index as f64 * line_h;
             for (content, run, advance) in line {
                 let (font, bytes) = self.font(string(run, "font_id", "font:manrope"))?;
                 // Static Google instances may keep a different internal family name.
                 // Match fontdb using the actual bytes, preserving the catalog's display name.
-                let face = ttf_parser::Face::parse(bytes, 0)
-                    .map_err(|e| RenderError::Raster(format!("Invalid font: {e:?}")))?;
-                let embedded_family = [ttf_parser::name_id::TYPOGRAPHIC_FAMILY, ttf_parser::name_id::FAMILY]
-                    .into_iter()
-                    .find_map(|id| face.names().into_iter().find_map(|name| {
-                        if name.name_id == id { name.to_string() } else { None }
-                    }));
-                let family = xml(embedded_family.as_deref().unwrap_or(string(font, "family", "Manrope")));
+                // CSS font-family values containing numeric tokens ("DM Sans 9pt")
+                // must be quoted, including inside an SVG presentation attribute.
+                let family = xml(&format!(
+                    "'{}'",
+                    css_font_family(&embedded_font_family(font, bytes)?)
+                ));
                 let weight = num(font, "weight", 400.0);
                 let style = xml(string(font, "style", "normal"));
                 let fallback = serde_json::json!({"type":"solid","color":[0,0,0,1]});
@@ -484,8 +536,30 @@ impl<'a> SvgContext<'a> {
         }
         let mut content = format!("<g transform=\"matrix({transform})\">{local}</g>");
         if children {
+            let mask_id = string(&node["mask"], "node_id", "");
             for child in array(&resolved["children"]) {
+                if !mask_id.is_empty() && string(&child["node"], "id", "") == mask_id {
+                    continue;
+                }
                 content += &self.node(child, true, true)?;
+            }
+            if kind == "group" && !mask_id.is_empty() {
+                if node["mask"]["invert"].as_bool().unwrap_or(false) {
+                    return Err(RenderError::Unsupported(
+                        "inverted masks require the canonical compositor".into(),
+                    ));
+                }
+                let source = array(&resolved["children"])
+                    .iter()
+                    .find(|child| string(&child["node"], "id", "") == mask_id)
+                    .ok_or_else(|| RenderError::InvalidScene("Missing direct mask child".into()))?;
+                let mask = self.node(source, true, true)?;
+                let id = self.id("layermask");
+                let mode = xml(string(&node["mask"], "mode", "alpha"));
+                self.defs += &format!(
+                    "<mask id=\"{id}\" mask-type=\"{mode}\" style=\"mask-type:{mode}\">{mask}</mask>"
+                );
+                content = format!("<g mask=\"url(#{id})\">{content}</g>");
             }
         }
         if kind == "group"
@@ -542,16 +616,7 @@ pub fn scene_artboard_svg(
     {
         let id = string(font, "asset_id", "");
         if let Some(bytes) = assets.bytes.get(id) {
-            let family = string(font, "family", "Manrope")
-                .chars()
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' {
-                        c.to_string()
-                    } else {
-                        format!("\\{:x} ", c as u32)
-                    }
-                })
-                .collect::<String>();
+            let family = css_font_family(&embedded_font_family(font, bytes)?);
             ctx.defs += &format!(
                 "<style>@font-face{{font-family:'{}';font-style:{};font-weight:{};src:url(data:font/ttf;base64,{})}}</style>",
                 xml(&family),

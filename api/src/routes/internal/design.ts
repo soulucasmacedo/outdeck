@@ -1,5 +1,5 @@
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { searchSvgCatalog, SVG_VARIANTS } from '../../services/svg-catalog.js';
 
 const SvgSearchQuerySchema = z.object({

@@ -1,0 +1,563 @@
+{
+  "provenance": {
+    "kind": "recorded_public_tool_proposal",
+    "provider": "Cloudflare Workers AI",
+    "model": "@cf/openai/gpt-oss-120b",
+    "manual_scene_edits": 0,
+    "note": "Technical replay fixture; visual quality remains below the user target."
+  },
+  "answer": {
+    "reply": "",
+    "tools": [
+      {
+        "name": "compose_reference_scene",
+        "title": "Direção OutDeck – Cartaz tipográfico e capa editorial",
+        "direction": {
+          "concept": "Tipografia como forma e ilustração como materialização do pensamento",
+          "typography": "Contraste massivo, fontes condensadas e serifas clássicas",
+          "imagery": "Intervenção vetorial que traduz conversa em forma",
+          "rhythm": "Ritmo de pausa, áreas negativas e sobreposições intencionais",
+          "palette": {
+            "paper": "#F4F0E6",
+            "ink": "#181916",
+            "accent": "#E85B16",
+            "muted": "#697066",
+            "card": "#DDD7C9",
+            "alternate": "#E4AD37"
+          },
+          "font_id": "gf-barlowcondensed-700-normal"
+        },
+        "resources": {
+          "fonts": [
+            "gf-barlowcondensed-700-normal",
+            "gf-dmserifdisplay-400-normal"
+          ],
+          "svgs": [
+            {
+              "id": "thought-shape",
+              "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><path d='M50,150 C30,130 30,70 50,50 C70,30 130,30 150,50 C170,70 170,130 150,150 C130,170 70,170 50,150 Z' fill='none' stroke='#181916' stroke-width='8'/><path d='M100,70 L100,130' stroke='#181916' stroke-width='8' stroke-linecap='round'/><path d='M70,100 L130,100' stroke='#181916' stroke-width='8' stroke-linecap='round'/></svg>"
+            }
+          ],
+          "images": []
+        },
+        "artboards": [
+          {
+            "name": "Cartaz Tipográfico",
+            "width": 1080,
+            "height": 1350,
+            "background": "#F4F0E6",
+            "reference_id": "manual-quality-target",
+            "study": "Cartaz tipografico expressivo",
+            "bindings": [
+              {
+                "region_id": "line1",
+                "text": "IDEIAS",
+                "font_id": "gf-barlowcondensed-700-normal",
+                "color": "#181916"
+              },
+              {
+                "region_id": "line2",
+                "text": "EM CONVERSA",
+                "font_id": "gf-barlowcondensed-700-normal",
+                "color": "#181916"
+              },
+              {
+                "region_id": "line3",
+                "text": "GANHAM FORMA",
+                "font_id": "gf-barlowcondensed-700-normal",
+                "color": "#181916",
+                "rotation": -2
+              },
+              {
+                "region_id": "field",
+                "fill": "#E85B16"
+              },
+              {
+                "region_id": "intervention",
+                "native_fragment": {
+                  "example_id": "calibration-type-as-image",
+                  "node_id": "open-box"
+                },
+                "color": "#181916"
+              },
+              {
+                "region_id": "support",
+                "text": "OutDeck – Estúdio de design por conversa",
+                "font_id": "gf-barlowcondensed-400-normal",
+                "color": "#181916"
+              },
+              {
+                "region_id": "details",
+                "text": "© 2026 OutDeck",
+                "font_id": "gf-barlowcondensed-400-normal",
+                "color": "#697066"
+              }
+            ]
+          },
+          {
+            "name": "Capa Editorial",
+            "width": 1600,
+            "height": 900,
+            "background": "#F4F0E6",
+            "reference_id": "manual-quality-target",
+            "study": "Objeto editorial com presenca",
+            "bindings": [
+              {
+                "region_id": "headline",
+                "text": "DAR FORMA\nAO PENSAMENTO",
+                "font_id": "gf-dmserifdisplay-400-normal",
+                "color": "#181916"
+              },
+              {
+                "region_id": "object",
+                "asset_ref": "thought-shape"
+              },
+              {
+                "region_id": "accent",
+                "fill": "#E85B16"
+              },
+              {
+                "region_id": "gesture",
+                "shape": {
+                  "type": "path",
+                  "commands": [
+                    {
+                      "op": "move",
+                      "x": 0,
+                      "y": 0
+                    },
+                    {
+                      "op": "line",
+                      "x": 200,
+                      "y": 0
+                    },
+                    {
+                      "op": "line",
+                      "x": 200,
+                      "y": 20
+                    },
+                    {
+                      "op": "line",
+                      "x": 0,
+                      "y": 20
+                    },
+                    {
+                      "op": "close"
+                    }
+                  ],
+                  "style": {
+                    "fill": {
+                      "type": "solid",
+                      "color": [
+                        0.09,
+                        0.09,
+                        0.09,
+                        1
+                      ]
+                    },
+                    "stroke": {
+                      "paint": {
+                        "type": "solid",
+                        "color": [
+                          0,
+                          0,
+                          0,
+                          0
+                        ]
+                      },
+                      "width": 0
+                    }
+                  }
+                },
+                "color": "#181916"
+              },
+              {
+                "region_id": "support",
+                "text": "Conversas que moldam ideias",
+                "font_id": "gf-dmserifdisplay-400-normal",
+                "color": "#181916"
+              },
+              {
+                "region_id": "detail",
+                "shape": {
+                  "type": "rect",
+                  "fill": {
+                    "type": "solid",
+                    "color": [
+                      0.4,
+                      0.4,
+                      0.4,
+                      0.2
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "call_ids": [
+      "chatcmpl-tool-98a20a9d53955626"
+    ],
+    "done": true
+  },
+  "reference": {
+    "schema": "outdeck.reference/1",
+    "title": "Metas do usuario: tipografia expressiva e objeto editorial",
+    "source": {
+      "method": "manual",
+      "reference_url": null,
+      "author": null,
+      "usage_status": "inspiration_only"
+    },
+    "tags": [
+      "editorial",
+      "tipografia",
+      "contraste",
+      "cartaz",
+      "objeto",
+      "composicao",
+      "hierarquia"
+    ],
+    "suitable_for": [
+      "Cartaz de mensagem curta com presenca visual.",
+      "Capa editorial com um objeto dominante."
+    ],
+    "art_direction": {
+      "concept": "A ideia visual aparece na relacao entre tipografia dominante, objeto significativo e detalhes subordinados, com ritmo e respiro intencionais.",
+      "mood": [
+        "expressivo",
+        "editorial",
+        "autoral"
+      ],
+      "palette": [
+        {
+          "role": "papel",
+          "hex": "#F1EBDD",
+          "basis": "estimated"
+        },
+        {
+          "role": "tinta",
+          "hex": "#181916",
+          "basis": "estimated"
+        },
+        {
+          "role": "acento",
+          "hex": "#E85B16",
+          "basis": "estimated"
+        }
+      ],
+      "typography": [
+        "Titulos condensados muito grandes formam massas, nao uma pequena linha no topo.",
+        "Contraste entre titulo, apoio e microtipografia; adaptar a personalidade tipografica ao briefing, inclusive classica com serifas."
+      ],
+      "composition": [
+        "Usar margens como eixos; elementos se aproximam para formar uma composicao unica.",
+        "A ocupacao varia com intencao: massa tipografica, area de pausa e intervencao/objeto com funcao conceitual."
+      ],
+      "imagery": [
+        "Imagem recortada ou objeto vertical atravessa planos e se relaciona com a mensagem.",
+        "Sem fotografia nesta rodada: produzir uma ilustracao vetorial reconhecivel, com partes, luz e materialidade; nao uma forma generica que apenas simboliza um objeto."
+      ],
+      "effects": [
+        "Sobreposicoes com motivo, contraste de cor e profundidade quando sustentam a ideia."
+      ]
+    },
+    "layout_studies": [
+      {
+        "name": "Cartaz tipografico expressivo",
+        "purpose": "Tipografia em escala de cartaz, palavras em relacao de tamanho e alinhamento; inspiracao nas referencias 20 e 21.",
+        "aspect_ratio": {
+          "width": 4,
+          "height": 5
+        },
+        "focal_point": "Duas ou tres massas tipograficas ocupam grande parte da area, com contraste entre palavras.",
+        "negative_space": "Margens e uma pausa inferior separam o apoio sem espalhar elementos isolados.",
+        "reading_order": [
+          "line1",
+          "line2",
+          "line3",
+          "support"
+        ],
+        "regions": [
+          {
+            "id": "line1",
+            "role": "headline",
+            "kind": "typography",
+            "frame": {
+              "x": 0.06,
+              "y": 0.14,
+              "w": 0.87,
+              "h": 0.23
+            },
+            "description": "Primeira palavra em grande escala, condensada e pesada.",
+            "layer_order": 30,
+            "priority": 1,
+            "intentional_overlap": false,
+            "typography": "Condensada pesada; letras proximas, alta presenca na pagina."
+          },
+          {
+            "id": "line2",
+            "role": "headline-emphasis",
+            "kind": "typography",
+            "frame": {
+              "x": 0.34,
+              "y": 0.38,
+              "w": 0.6,
+              "h": 0.22
+            },
+            "description": "Segunda massa deslocada de eixo para variar o ritmo sem perder alinhamento.",
+            "layer_order": 30,
+            "priority": 1,
+            "intentional_overlap": false
+          },
+          {
+            "id": "line3",
+            "role": "headline-action",
+            "kind": "typography",
+            "frame": {
+              "x": 0.06,
+              "y": 0.61,
+              "w": 0.63,
+              "h": 0.21
+            },
+            "description": "Terceira massa retoma ou quebra o eixo com uma pequena rotacao intencional.",
+            "layer_order": 30,
+            "priority": 1,
+            "intentional_overlap": false
+          },
+          {
+            "id": "field",
+            "role": "color-field",
+            "kind": "shape",
+            "frame": {
+              "x": 0.05,
+              "y": 0.1,
+              "w": 0.69,
+              "h": 0.68
+            },
+            "description": "Campo de cor cruza as massas e organiza contraste; nao e um cartao de conteudo.",
+            "layer_order": 10,
+            "priority": 2,
+            "intentional_overlap": true
+          },
+          {
+            "id": "intervention",
+            "role": "conceptual-intervention",
+            "kind": "shape",
+            "frame": {
+              "x": 0.47,
+              "y": 0.63,
+              "w": 0.47,
+              "h": 0.2
+            },
+            "description": "Elemento significativo se relaciona a uma palavra e atravessa o campo; precisa ser desenhado de fato.",
+            "layer_order": 40,
+            "priority": 2,
+            "intentional_overlap": true
+          },
+          {
+            "id": "support",
+            "role": "support",
+            "kind": "typography",
+            "frame": {
+              "x": 0.06,
+              "y": 0.86,
+              "w": 0.87,
+              "h": 0.08
+            },
+            "description": "Texto curto e menor, proximo de um eixo comum.",
+            "layer_order": 30,
+            "priority": 3,
+            "intentional_overlap": false,
+            "typography": "Escala muito menor que as palavras principais."
+          },
+          {
+            "id": "details",
+            "role": "editorial-details",
+            "kind": "typography",
+            "frame": {
+              "x": 0.05,
+              "y": 0.03,
+              "w": 0.9,
+              "h": 0.05
+            },
+            "description": "Pequena marca, indice ou anotacao de funcao editorial, quando pertinente.",
+            "layer_order": 30,
+            "priority": 4,
+            "intentional_overlap": false
+          }
+        ],
+        "relationships": [
+          {
+            "from": "line1",
+            "to": "line2",
+            "relation": "contrast",
+            "purpose": "Escalas e eixos variam com intencao."
+          },
+          {
+            "from": "field",
+            "to": "line2",
+            "relation": "behind",
+            "purpose": "A cor conecta as palavras sem esconder a leitura."
+          },
+          {
+            "from": "intervention",
+            "to": "line3",
+            "relation": "overlap",
+            "purpose": "A intervencao torna visivel a ideia expressa pelo titulo."
+          }
+        ],
+        "adaptation_rules": [
+          "Criar uma mensagem editorial curta propria do OutDeck, em vez de apenas escrever o nome da marca.",
+          "No pedido sem fotografia, adaptar a intervencao para um desenho vetorial relacionado a conversa/forma, sem fingir uma pessoa fotografada.",
+          "Calcular quebras e escalas pelo formato; nao reduzir o estudo inteiro como uma imagem."
+        ]
+      },
+      {
+        "name": "Objeto editorial com presenca",
+        "purpose": "Capa editorial com objeto dominante e hierarquia forte; inspiracao na referencia 27, adaptavel a uma direcao classica.",
+        "aspect_ratio": {
+          "width": 2,
+          "height": 3
+        },
+        "focal_point": "Um objeto real e reconhecivel contrapoe a massa de texto, em escala comparavel.",
+        "negative_space": "Uma area limpa agrupa a mensagem; os detalhes se subordinam ao objeto e ao titulo.",
+        "reading_order": [
+          "headline",
+          "object",
+          "support"
+        ],
+        "regions": [
+          {
+            "id": "headline",
+            "role": "headline",
+            "kind": "typography",
+            "frame": {
+              "x": 0.1,
+              "y": 0.23,
+              "w": 0.51,
+              "h": 0.5
+            },
+            "description": "Coluna de mensagem curta, forte e com quebras pensadas.",
+            "layer_order": 30,
+            "priority": 1,
+            "intentional_overlap": false,
+            "typography": "A referencia usa condensada pesada; uma adaptacao classica pode usar serifas expressivas mantendo contraste de escala."
+          },
+          {
+            "id": "object",
+            "role": "hero-object",
+            "kind": "image",
+            "frame": {
+              "x": 0.66,
+              "y": 0.09,
+              "w": 0.17,
+              "h": 0.67
+            },
+            "description": "Objeto vertical completo, com corpo, ponta, luz e sombra; nao apenas um circulo ou linha.",
+            "layer_order": 40,
+            "priority": 1,
+            "intentional_overlap": true,
+            "image_treatment": "Na referencia ha materialidade fotografica. Na adaptacao vetorial construir partes, volumes e iluminacao de forma honesta."
+          },
+          {
+            "id": "accent",
+            "role": "accent",
+            "kind": "shape",
+            "frame": {
+              "x": 0.6,
+              "y": 0.2,
+              "w": 0.26,
+              "h": 0.18
+            },
+            "description": "Acento de cor atras do objeto enfatiza a area principal.",
+            "layer_order": 10,
+            "priority": 2,
+            "intentional_overlap": true
+          },
+          {
+            "id": "gesture",
+            "role": "vector-gesture",
+            "kind": "shape",
+            "frame": {
+              "x": 0.55,
+              "y": 0.75,
+              "w": 0.36,
+              "h": 0.08
+            },
+            "description": "Trajetoria de desenho conectada ao objeto, com poucos pontos e significado.",
+            "layer_order": 20,
+            "priority": 3,
+            "intentional_overlap": false
+          },
+          {
+            "id": "support",
+            "role": "support",
+            "kind": "typography",
+            "frame": {
+              "x": 0.1,
+              "y": 0.75,
+              "w": 0.48,
+              "h": 0.04
+            },
+            "description": "Apoio curto alinhado a coluna principal.",
+            "layer_order": 30,
+            "priority": 3,
+            "intentional_overlap": false
+          },
+          {
+            "id": "detail",
+            "role": "detail",
+            "kind": "shape",
+            "frame": {
+              "x": 0.11,
+              "y": 0.86,
+              "w": 0.65,
+              "h": 0.05
+            },
+            "description": "Detalhes funcionais e discretos que reforcam acabamento, sem virar uma grade de pequenos cards.",
+            "layer_order": 20,
+            "priority": 4,
+            "intentional_overlap": false
+          }
+        ],
+        "relationships": [
+          {
+            "from": "object",
+            "to": "headline",
+            "relation": "contrast",
+            "purpose": "Texto e objeto possuem massas visuais que se equilibram."
+          },
+          {
+            "from": "accent",
+            "to": "object",
+            "relation": "behind",
+            "purpose": "O acento cria foco no objeto."
+          },
+          {
+            "from": "gesture",
+            "to": "object",
+            "relation": "group",
+            "purpose": "A trajetoria parece sair do objeto e da ideia de desenhar."
+          }
+        ],
+        "adaptation_rules": [
+          "Para capa horizontal redistribuir coluna e objeto, recompondo os vazios em vez de esticar o cartaz.",
+          "Usar uma ilustracao vetorial original reconhecivel nesta rodada; nao prometer fotografia ou recorte nao disponivel.",
+          "Mudar a personalidade das fontes quando o briefing pede classico, preservando foco, escala, contraste e acabamento."
+        ]
+      }
+    ],
+    "reusable_principles": [
+      "Tipografia e imagem contam juntas; o grafismo precisa comunicar o conceito.",
+      "Variar estrutura entre pecas mantendo uma linguagem coerente.",
+      "Ler as coordenadas como anatomia da referencia, nao como template obrigatorio."
+    ],
+    "uncertainties": [
+      "Leitura manual das imagens 20, 21 e 27 fornecidas pelo usuario; medidas e cores sao estimadas.",
+      "Nenhuma imagem original foi importada e as fontes exatas das referencias nao foram identificadas."
+    ]
+  }
+}

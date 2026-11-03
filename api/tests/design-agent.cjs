@@ -23,6 +23,15 @@ test('an operator may cap a turn at one model call without provider retries',asy
   assert.equal(invalid.error_code,'DESIGN_AI_CONFIG');assert.equal(calls,1);
 });
 
+test('written page quantities reach the model and revise a pending direction without counting later articles',async t=>{
+ const keys=['DESIGN_FREE_COMPOSITION','DESIGN_ART_DIRECTION_APPROVAL'],old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));Object.assign(process.env,{DESIGN_FREE_COMPOSITION:'0',DESIGN_ART_DIRECTION_APPROVAL:'1'});
+ t.after(()=>{for(const[k,v]of Object.entries(old))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ const f=await fixture(0);let count=2,calls=0;const model=async messages=>{calls++;const context=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(context.creation_request.count,count);return composition(count);};
+ assert.equal((await f.run('Crie duas páginas de apresentação: uma capa e uma página de conteúdo',{model})).status,'waiting');assert.equal(f.task.context.generation_plan.count,2);assert.equal(f.state.document.artboards.length,0);
+ count=3;assert.equal((await f.run('Prefiro três páginas',{model})).status,'waiting');assert.equal(f.task.context.generation_plan.count,3);assert.equal(calls,2);
+ assert.equal((await f.run('aprovo',{model:async()=>{throw Error('Approval cannot generate');}})).status,'completed');assert.equal(f.state.document.artboards.length,3);
+});
+
 async function fixture(boards=1,withCard=false,withImage=false,withText=false){
   let document=(await designCore({action:'create',id:randomUUID(),title:'Design de teste'})).document;
   const operations=Array.from({length:boards},(_,i)=>({op:'artboard.add',artboard:{id:`board-${i+1}`,name:`Página ${i+1}`,frame:{x:i*1500,y:0,w:1440,h:900},background:{type:'solid',color:[1,1,1,1]}}}));
@@ -157,10 +166,10 @@ test('a contextual presentation defaults to six composed slides and never paints
 const visualObservation=id=>({id,name:'moodboard.png',summary:'Editorial com acento azul e bastante respiro.',palette:['#1144AA'],typography:'Títulos amplos.',layout:'Composição assimétrica.',imagery:'Recortes.',adaptation:'Variar escala e contraste.',uncertainties:[]});
 test('a free scene uses arbitrary dimensions, vectors, groups and effects and approves the exact cached plan',async(t)=>{
  const old={DESIGN_FREE_COMPOSITION:process.env.DESIGN_FREE_COMPOSITION,DESIGN_ART_DIRECTION_APPROVAL:process.env.DESIGN_ART_DIRECTION_APPROVAL};Object.assign(process.env,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1'});t.after(()=>{for(const[k,v]of Object.entries(old)){if(v===undefined)delete process.env[k];else process.env[k]=v;}});
- const f=await fixture(),direction=composition(1).tools[0].direction;let models=0;
+ const f=await fixture(),direction=composition(1).tools[0].direction;f.state.document.title='Novo design';let models=0;
  const result=await f.run('Crie um cartaz experimental sobre o OutDeck',{model:async()=>{models++;return {done:true,tools:[{name:'compose_scene',title:'Ideias em movimento',direction,artboards:[{name:'Cartaz',width:1470,height:2090,background:'#112233',nodes:[{id:'orbit',kind:'ellipse',box:[-200,90,800,800],fill:'#FFBB22',style:{blend_mode:'screen'}},{id:'title',kind:'text',box:[120,450,1000,500],text:'Ideias em movimento',size:150,color:'#FFFFFF',role:'title'},{id:'group',kind:'group',box:[90,1100,1100,600],clip:true},{id:'wave',parent:'group',kind:'path',box:[0,0,1000,500],fill:'#EEDDCC',commands:[{op:'move',x:0,y:300},{op:'cubic',x1:200,y1:0,x2:600,y2:500,x:1000,y:100},{op:'line',x:1000,y:500},{op:'close'}],style:{effects:[{type:'blur',radius:4}]}}]}]}]};}});
  assert.equal(result.status,'waiting');assert.equal(f.state.document.version,1);assert.equal(Object.keys(f.state.document.nodes).length,0);assert.equal(f.task.context.proposal.slides[0].layout,'free');
- const created=await f.run('aprovo');assert.equal(created.status,'completed');assert.equal(models,1);assert.equal(f.state.document.artboards[0].frame.w,1470);assert.equal(f.state.document.artboards[0].frame.h,2090);assert.equal(Object.keys(f.state.document.nodes).length,4);assert.ok(Object.values(f.state.document.nodes).some(n=>n.kind==='path'));assert.ok(Object.values(f.state.document.nodes).some(n=>n.parent_id));
+ const created=await f.run('aprovo');assert.equal(created.status,'completed');assert.equal(models,1);assert.equal(f.state.document.title,'Ideias em movimento');assert.equal(f.state.document.artboards[0].frame.w,1470);assert.equal(f.state.document.artboards[0].frame.h,2090);assert.equal(Object.keys(f.state.document.nodes).length,4);assert.ok(Object.values(f.state.document.nodes).some(n=>n.kind==='path'));assert.ok(Object.values(f.state.document.nodes).some(n=>n.parent_id));
 });
 test('a cancelled free scene resumes missing objects without duplicate boards or another model call',async(t)=>{
  const previous={DESIGN_FREE_COMPOSITION:process.env.DESIGN_FREE_COMPOSITION,DESIGN_ART_DIRECTION_APPROVAL:process.env.DESIGN_ART_DIRECTION_APPROVAL};Object.assign(process.env,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'0'});t.after(()=>{for(const[k,v]of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}});
@@ -204,6 +213,28 @@ test('a saved art direction waits for approval and then builds without another m
  assert.equal(replay.status,'completed');assert.equal(f.state.document.version,version);
 });
 
+test('questions about a proposed direction remain conversational and never invalidate its approval',async(t)=>{
+ const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+ const f=await fixture();await f.run('Crie uma apresentação de 2 slides sobre o OutDeck',{model:async()=>composition(2)});const proposal=structuredClone(f.task.context.proposal),version=f.state.document.version;let calls=0;
+ const answer=await f.run('Qual é a ideia desses títulos?',{model:async(messages,kind)=>{calls++;assert.equal(kind,'chat');const context=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(context.discussion_only,true);assert.equal(context.text_edit_only,false);assert.equal(context.pending_direction.id,proposal.id);return {reply:'A ideia é mostrar a passagem da conversa para objetos editáveis.',tools:[],done:true};}});
+ assert.equal(calls,1);assert.equal(answer.status,'waiting');assert.match(answer.reply,/passagem da conversa/);assert.deepEqual(f.task.context.proposal,proposal);assert.equal(f.state.document.version,version);
+ const approved=await f.run('aprovo');assert.equal(approved.status,'completed');assert.equal(f.state.document.artboards.length,2);
+});
+test('free composition rejects a briefing copied verbatim into the title before approval',async(t)=>{
+ const old={DESIGN_FREE_COMPOSITION:process.env.DESIGN_FREE_COMPOSITION,DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN:process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN};Object.assign(process.env,{DESIGN_FREE_COMPOSITION:'1',DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN:'1'});t.after(()=>{for(const[k,v]of Object.entries(old))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ const f=await fixture(),message='Crie um cartaz moderno para apresentar o OutDeck',before=structuredClone(f.state.document);
+ const result=await f.run(message,{model:async()=>({done:true,tools:[{name:'compose_scene',title:message,direction:composition(1).tools[0].direction,artboards:[{name:'Cartaz',width:900,height:1200,background:'#FFFFFF',nodes:[{id:'title',kind:'text',box:[40,40,800,300],text:message,size:50,role:'title'}]}]}]})});assert.deepEqual(f.state.document,before);assert.equal(result.status,'waiting');assert.equal(f.task.context.last_failure.code,'DESIGN_BRIEF_AS_TITLE');assert.equal(f.task.context.proposal,undefined);
+});
+test('a free proposal cannot promise unsupported emoji glyphs as rendered icons',async(t)=>{
+ const old={DESIGN_FREE_COMPOSITION:process.env.DESIGN_FREE_COMPOSITION,DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN:process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN};Object.assign(process.env,{DESIGN_FREE_COMPOSITION:'1',DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN:'1'});t.after(()=>{for(const[k,v]of Object.entries(old))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ const f=await fixture(),before=structuredClone(f.state.document);const result=await f.run('Crie um cartaz para o OutDeck',{model:async()=>({done:true,tools:[{name:'compose_scene',title:'Conversa vira design',direction:composition(1).tools[0].direction,artboards:[{name:'Cartaz',width:900,height:1200,background:'#FFFFFF',nodes:[{id:'title',kind:'text',box:[40,40,800,300],text:'💬 Crie conversando',size:60,role:'title'}]}]}]})});assert.deepEqual(f.state.document,before);assert.equal(result.status,'waiting');assert.equal(f.task.context.last_failure.code,'DESIGN_SCENE_GLYPHS');assert.equal(f.task.context.proposal,undefined);
+});
+test('a natural continuation of an unprepared generation uses the generation account and retained brief',async(t)=>{
+ const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+ const f=await fixture();await f.run('Crie uma apresentação de 2 slides sobre o OutDeck',{model:async()=>{throw new DesignError(502,'DESIGN_AI_RESPONSE','Invalid provider reply');}});assert.equal(f.task.context.generation_pending,true);assert.equal(f.task.context.generation_plan.count,2);
+ const result=await f.run('Continue a criação a partir do briefing preservado. Prepare a direção com objetos nativos.',{model:async(messages,kind)=>{assert.equal(kind,'generation');const c=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(c.creation_request.count,2);assert.match(c.brief,/2 slides/);return composition(2);}});assert.equal(result.status,'waiting');assert.equal(f.task.context.proposal.status,'proposed');assert.equal(Object.keys(f.state.document.nodes).length,0);
+ const ordinary=await fixture();await ordinary.run('Continue falando sobre as possibilidades de tipografia.',{model:async(_messages,kind)=>{assert.equal(kind,'chat');return{tools:[],reply:'Podemos explorar famílias tipográficas diferentes.',done:true};}});assert.equal(ordinary.calls.length,0);
+});
 test('proposal revisions invalidate old buttons and mixed approval never creates slides',async(t)=>{
  const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
  const f=await fixture();await f.run('Crie um deck de 2 slides',{model:async()=>composition(2)});const p=structuredClone(f.task.context.proposal);

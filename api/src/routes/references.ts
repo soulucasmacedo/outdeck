@@ -1,5 +1,5 @@
 import type {FastifyPluginAsync} from 'fastify';
-import {z} from 'zod';
+import {z} from 'zod/v3';
 import {constants} from 'node:fs';
 import {open,realpath} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';

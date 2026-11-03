@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
-import { z } from "zod";
+import { z } from "zod/v3";
 import { DesignError } from "../services/design-core.js";
 import { mutateDesign, readDesign } from "../services/design-documents.js";
 import {
@@ -14,6 +14,8 @@ import {
 } from "../services/design-agent-store.js";
 import {findDesignReferences} from '../services/reference-store.js';
 import {uploadBriefingImage,readBriefingImage,analyzeBriefingImage} from '../services/design-briefing-store.js';
+import {readDesignArtifact} from '../services/design-delivery.js';
+import {createProposalPreviews} from '../services/design-proposal-preview.js';
 
 const idSchema = z.string().uuid();
 const inputSchema = z
@@ -61,6 +63,12 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
         .code(400)
         .send({ error: "DESIGN_INPUT", message: "Documento inválido." });
     return listDesignAgentTasks(id.data, request.principal!);
+  });
+  app.get('/designs/:id/exports/:artifactId',async(request,reply)=>{
+    const params=z.object({id:idSchema,artifactId:idSchema}).safeParse(request.params);
+    if(!params.success)return reply.code(404).send({error:'DESIGN_DELIVERY_MISSING',message:'Arquivo não encontrado.'});
+    const result=await readDesignArtifact(params.data.id,request.principal!.id,params.data.artifactId);
+    return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').header('Content-Disposition',`attachment; filename="${result.item.filename}"`).type(result.item.mime).send(result.data);
   });
   app.post('/designs/:id/agent/attachments',{bodyLimit:3*1024*1024},async(request,reply)=>{
     const id=idSchema.safeParse((request.params as any).id),body=z.object({name:z.string().min(1).max(160),data_url:z.string().max(2800000)}).strict().safeParse(request.body);
@@ -147,6 +155,13 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
               checkpointDesignAgent(input.data.message_id, task, receipts),
             references:process.env.DESIGN_REFERENCES_ENABLED==='1'?findDesignReferences:undefined,
             visualReference:(imageId,signal)=>analyzeBriefingImage(id.data,principal,imageId,input.data.message_id,signal),
+            previewProposal:(document,boards,signal)=>createProposalPreviews(document,principal.id,input.data.message_id,boards,signal),
+            exportDesign:async body=>{
+              if(controller.signal.aborted)throw new DesignError(499,'DESIGN_CANCELLED','Exportação interrompida.');
+              const response=await app.inject({method:'POST',url:`/api/v1/designs/${id.data}/export`,headers:{authorization:String(request.headers.authorization??''),'content-type':'application/json'},payload:JSON.stringify(body)});
+              if(response.statusCode>=400){const error=response.json();throw new DesignError(response.statusCode,String(error.error??'DESIGN_EXPORT_FAILED'),String(error.message??'Não foi possível exportar.'));}
+              return {data:response.rawPayload,receipt:String(response.headers['x-outdeck-export-receipt']??'')};
+            },
             media: async (method, path, body) => {
               if (controller.signal.aborted)
                 throw new DesignError(

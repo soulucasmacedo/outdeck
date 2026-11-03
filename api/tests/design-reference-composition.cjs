@@ -1,0 +1,63 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
+const {compileReferenceComposition}=require('../dist/services/design-reference-composition.js');
+const {prepareSceneResources}=require('../dist/services/design-scene-resources.js');
+const {compileScene}=require('../dist/services/design-scene.js');
+const {fitSceneTypography}=require('../dist/services/design-scene-typography.js');
+const {designCore}=require('../dist/services/design-core.js');
+const {runDesignAgentTurn}=require('../dist/services/design-agent.js');
+const palette={paper:'#F4EFE4',ink:'#182D25',accent:'#DD4B19',muted:'#676F66',card:'#D4DECF',alternate:'#D8AA39'};
+const direction={concept:'Uma mensagem editorial em escala de cartaz.',typography:'Anton para a mensagem, Manrope no apoio.',imagery:'Objeto nativo reconhecível com materialidade.',rhythm:'Massa visual e pausa bem definidas.',palette,font_id:'font:gf-anton-400-normal'};
+const region=(id,priority,frame)=>({id,role:id,kind:'typography',frame:{x:frame[0],y:frame[1],w:frame[2],h:frame[3]},description:'Região observada de composição.',priority,layer_order:30,intentional_overlap:false});
+const sources=()=>[{id:'actual-reference',revision:2,title:'Estudo editorial',studies:[{name:'Grafo arbitrário',purpose:'Mensagem e objeto contrapostos.',aspect_ratio:{width:4,height:5},focal_point:'Uma massa tipográfica e um objeto com função.',negative_space:'Área de pausa abaixo da mensagem.',reading_order:['headline','object','support'],regions:[region('headline',1,[.08,.13,.5,.45]),{...region('object',1,[.7,.12,.15,.7]),kind:'image',layer_order:40},region('support',3,[.08,.75,.6,.08])],adaptation_rules:['Recompor para o novo formato.']}]}];
+const request=()=>({name:'compose_reference_scene',title:'Uma ideia ganha forma',direction,resources:{fonts:['gf-anton-400-normal'],svgs:[],images:[]},artboards:[{name:'Arbitrário',width:431,height:877,background:palette.paper,reference_id:'actual-reference',study:'Grafo arbitrário',bindings:[{region_id:'headline',text:'DÊ\nFORMA'},{region_id:'object',native_fragment:{example_id:'calibration-quiet-editorial',node_id:'pencil'}},{region_id:'support',text:'Uma conversa. Um novo começo.',font_id:'font:manrope'}]}]});
+test('reference graphs compile arbitrary formats, native material objects and fill-to-region display type',async()=>{
+ const raw=request(),before=JSON.stringify(raw),scene=compileReferenceComposition(raw,sources());assert.equal(JSON.stringify(raw),before);const board=scene.artboards[0];assert.equal(board.width,431);assert.equal(board.height,877);assert.equal(board.nodes[0].box[0],431*.08);assert.equal(board.nodes[0].text_fit,'fill');assert.ok(board.nodes.length>12);assert.ok(board.nodes.some(n=>n.kind==='path'));assert.ok(!board.nodes.some(n=>n.kind==='image'));
+ const base=(await designCore({action:'create',id:randomUUID()})).document,prepared=await prepareSceneResources(base,scene),parts=compileScene(prepared.document,prepared.scene,randomUUID(),randomUUID()),preview=(await designCore({action:'apply',document:base,base_version:0,transaction_id:randomUUID(),actor:'user',operations:[...prepared.operations,...parts.flatMap(p=>p.operations)]})).document;
+ const fitted=await fitSceneTypography(prepared.scene,preview,parts.map(p=>p.board.id));assert.ok(fitted.scene.artboards[0].nodes[0].size>48);assert.equal(fitted.scene.artboards[0].nodes[0].text,'DÊ\nFORMA');
+});
+test('reference compilation refuses missing sources, essential regions, ambiguous content and unavailable fragments',()=>{
+ assert.throws(()=>compileReferenceComposition(request(),[]),e=>e.code==='DESIGN_COMPOSITION_SOURCE');
+ const missing=request();missing.artboards[0].bindings=missing.artboards[0].bindings.filter(b=>b.region_id!=='object');assert.throws(()=>compileReferenceComposition(missing,sources()),e=>e.code==='DESIGN_REFERENCE_BINDING');
+ const ambiguous=request();ambiguous.artboards[0].bindings[0].fill='#FFFFFF';assert.throws(()=>compileReferenceComposition(ambiguous,sources()),e=>e.code==='DESIGN_REFERENCE_BINDING');
+ const bad=request();bad.artboards[0].bindings[1].native_fragment.node_id='body';assert.throws(()=>compileReferenceComposition(bad,sources()),e=>e.code==='DESIGN_REFERENCE_FRAGMENT');
+});
+test('a semantic reference proposal reaches the native agent and approval reuses exact fitted objects',async t=>{
+ const keys=['DESIGN_FREE_COMPOSITION','DESIGN_ART_DIRECTION_APPROVAL'],old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));Object.assign(process.env,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1'});t.after(()=>{for(const[k,v]of Object.entries(old))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ let state={document:(await designCore({action:'create',id:randomUUID()})).document,canUndo:false,canRedo:false};const task={id:randomUUID(),status:'running',context:{}},principal={kind:'user',role:'member',id:randomUUID()};let calls=0;
+ const run=message=>runDesignAgentTurn({input:{message_id:randomUUID(),message},state,task,principal,emit:()=>{}},{core:designCore,model:async()=>{calls++;return {tools:[request()],done:true};},references:async()=>sources(),checkpoint:async()=>{},mutate:async input=>{const r=await designCore({action:'apply',document:state.document,base_version:input.base_version,transaction_id:input.operation_id,actor:'agent',operations:input.operations,editable_node_ids:input.editable_node_ids});state={document:r.document,receipt:r.receipt,canUndo:true,canRedo:false};return state;}});
+ assert.equal((await run('Crie um cartaz de 431 x 877 px seguindo a referência')).status,'waiting');assert.ok(task.context.proposal);assert.equal(Object.keys(state.document.nodes).length,0);const fitted=task.context.generation_plan.scene.artboards[0].nodes[0].size;assert.ok(fitted>48);assert.equal((await run('aprovo')).status,'completed');assert.equal(calls,1);assert.ok(Object.values(state.document.nodes).filter(n=>n.kind==='path').length>1);
+});
+
+test('native shape paints retain transparency and paths instead of dropping model-supplied geometry',()=>{
+ const raw=request();raw.artboards[0].bindings[1]={region_id:'object',shape:{type:'path',commands:[{op:'move',x:0,y:0},{op:'line',x:100,y:100}],style:{fill:{type:'solid',color:[.4,.4,.4,.2]},stroke:{paint:{type:'solid',color:[0,0,0,1]},width:2}}}};
+ const scene=compileReferenceComposition(raw,sources()),node=scene.artboards[0].nodes[1];assert.equal(node.kind,'path');assert.equal(node.commands.length,2);assert.equal(node.style.fills[0].color[3],.2);assert.equal(node.style.fill,undefined);assert.equal(node.style.stroke.width,2);
+ raw.artboards[0].bindings[1].text='ambiguous';assert.throws(()=>compileReferenceComposition(raw,sources()),e=>e.code==='DESIGN_REFERENCE_BINDING');
+});
+test('short display copy receives metric-based word breaks while explicit breaks remain authoritative',async()=>{
+ const raw=request();raw.artboards[0].bindings[0].text='DUAS PALAVRAS';raw.artboards[0].bindings[0].box=[.08,.1,.38,.6];
+ const base=(await designCore({action:'create',id:randomUUID()})).document,scene=compileReferenceComposition(raw,sources()),prepared=await prepareSceneResources(base,scene),parts=compileScene(prepared.document,prepared.scene,randomUUID(),randomUUID()),preview=(await designCore({action:'apply',document:base,base_version:0,transaction_id:randomUUID(),actor:'user',operations:[...prepared.operations,...parts.flatMap(p=>p.operations)]})).document;
+ const fitted=await fitSceneTypography(prepared.scene,preview,parts.map(p=>p.board.id)),text=fitted.scene.artboards[0].nodes[0].text;assert.equal(text.replace(/\n/g,' '),'DUAS PALAVRAS');assert.ok(text.includes('\n'));assert.ok(fitted.changes.some(c=>c.kind==='rebreak'));
+});
+
+test('recorded provider response compiles two exact formats and approval reuses it with no extra model response',async t=>{
+ const fixture=require('./fixtures/design-reference-model.json'),{referenceSchema,referenceBrief}=require('../dist/services/reference-contract.js');
+ const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),root=await fs.mkdtemp(path.join(os.tmpdir(),'outdeck-recorded-reference-'));
+ const keys=['DESIGN_FREE_COMPOSITION','DESIGN_ART_DIRECTION_APPROVAL','OUTDECK_STORAGE_ROOT'],old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));Object.assign(process.env,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1',OUTDECK_STORAGE_ROOT:root});t.after(async()=>{for(const[k,v]of Object.entries(old))if(v===undefined)delete process.env[k];else process.env[k]=v;assert.equal(path.dirname(root),path.resolve(os.tmpdir()));await fs.rm(root,{recursive:true,force:true});});
+ let state={document:(await designCore({action:'create',id:randomUUID()})).document,canUndo:false,canRedo:false},calls=0;const task={id:randomUUID(),status:'running',context:{}},principal={kind:'user',role:'member',id:randomUUID()};
+ const run=message=>runDesignAgentTurn({input:{message_id:randomUUID(),message},state,task,principal,emit:()=>{}},{core:designCore,model:async()=>{calls++;return structuredClone(fixture.answer);},references:async brief=>[referenceBrief('manual-quality-target',1,referenceSchema.parse(fixture.reference),{text:brief,width:1080,height:1350})],checkpoint:async()=>{},mutate:async input=>{const r=await designCore({action:'apply',document:state.document,base_version:input.base_version,transaction_id:input.operation_id,actor:'agent',operations:input.operations,editable_node_ids:input.editable_node_ids});state={document:r.document,receipt:r.receipt,canUndo:true,canRedo:false};return state;}});
+ assert.equal((await run('Crie duas artes seguindo as referencias: cartaz 1080x1350 px e capa editorial classica 1600x900 px.')).status,'waiting');assert.ok(task.context.proposal,JSON.stringify(task.context.last_failure));assert.equal(task.context.proposal.status,'proposed');assert.equal(Object.keys(state.document.nodes).length,0);assert.equal((await run('aprovo')).status,'completed');assert.equal(calls,1);assert.equal(Object.keys(state.document.nodes).length,14);assert.deepEqual(state.document.artboards.map(b=>[b.frame.w,b.frame.h]),[[1080,1350],[1600,900]]);assert.ok(state.document.fonts['font:gf-barlowcondensed-400-normal']);assert.ok(Object.values(state.document.nodes).some(n=>n.kind==='text'&&n.text.runs[0].font_size>250));
+});
+
+test('an explicit request to ignore references keeps free composition available',()=>{
+ const {referenceGuidanceRequested}=require('../dist/services/design-reference-composition.js');assert.equal(referenceGuidanceRequested('Siga as referências anexas.'),true);assert.equal(referenceGuidanceRequested('Faça inspirado no cartaz.'),true);assert.equal(referenceGuidanceRequested('Não use as referências anteriores.'),false);assert.equal(referenceGuidanceRequested('Crie sem referências.'),false);
+});
+
+test('the material illustration proposal accepts equivalent native shape fields and preserves the authored pencil',async()=>{
+ const answer=require('./fixtures/design-material-model.json'),reference=require('./fixtures/design-reference-model.json').reference,{referenceSchema,referenceBrief}=require('../dist/services/reference-contract.js');
+ const source=referenceBrief('manual-quality-target',1,referenceSchema.parse(reference),{text:'cartaz capa editorial',width:1080,height:1350}),scene=compileReferenceComposition(answer.tools[0],[source]);
+ assert.equal(scene.direction.font_id,undefined);const hero=scene.artboards[1].nodes.find(n=>n.role==='illustration');assert.ok(hero);assert.equal(hero.rotation,10);assert.ok(scene.artboards[1].nodes.filter(n=>n.parent===hero.id).length>10);assert.ok(scene.artboards[1].nodes.some(n=>n.kind==='path'&&n.style?.stroke?.cap==='round'));
+ const base=(await designCore({action:'create',id:randomUUID()})).document,prepared=await prepareSceneResources(base,scene),parts=compileScene(prepared.document,prepared.scene,randomUUID(),randomUUID()),preview=(await designCore({action:'apply',document:base,base_version:0,transaction_id:randomUUID(),actor:'user',operations:[...prepared.operations,...parts.flatMap(p=>p.operations)]})).document;
+ const fitted=await fitSceneTypography(prepared.scene,preview,parts.map(p=>p.board.id));assert.ok(fitted.scene.artboards[1].nodes[0].size>80);
+ const conflict=request();conflict.artboards[0].bindings[1]={region_id:'object',shape:{kind:'ellipse',type:'rect',fill:{type:'solid',color:[0,0,0,1]}}};assert.throws(()=>compileReferenceComposition(conflict,sources()));
+ const unknown=request();unknown.artboards[0].bindings[0].region_id='invented';assert.throws(()=>compileReferenceComposition(unknown,sources()),e=>e.code==='DESIGN_REFERENCE_REGION'&&e.message.includes('headline')&&e.message.includes('invented'));
+});

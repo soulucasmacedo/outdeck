@@ -16,9 +16,10 @@ export type TextRun = { text:string; font_id:string; font_size:number; fill?:Pai
 export type TextData = { runs:TextRun[]; align?:'left'|'center'|'right'|'justify'; vertical_align?:'top'|'middle'|'bottom'; line_height?:number; wrap?:boolean; overflow?:'visible'|'clip' };
 /** crop uses source-image fractions: {x:0,y:0,w:1,h:1} is the complete image. */
 export type ImageData = { asset_id:string; fit?:'cover'|'contain'|'stretch'; crop?:Frame|null; treatment?:'original'|'grayscale' };
+export type GroupMask = {node_id:string;mode?:'alpha'|'luminance';invert?:boolean};
 export type LegacyData = { source_type:string; payload:Json; warning:string };
 export type NodeBase = { id:string; artboard_id:string; parent_id?:string|null; name?:string; frame:Frame; rotation?:number; z_index?:number; visible?:boolean; locked?:boolean; user_edited?:boolean; style?:NodeStyle; metadata?:Record<string,Json> };
-export type Node = NodeBase & ({kind:'rect'}|{kind:'ellipse'}|{kind:'path';path:PathData}|{kind:'text';text:TextData}|{kind:'image';image:ImageData}|{kind:'group';clip_content?:boolean}|{kind:'legacy';legacy:LegacyData});
+export type Node = NodeBase & ({kind:'rect'}|{kind:'ellipse'}|{kind:'path';path:PathData}|{kind:'text';text:TextData}|{kind:'image';image:ImageData}|{kind:'group';clip_content?:boolean;mask?:GroupMask|null}|{kind:'legacy';legacy:LegacyData});
 export type Artboard = { id:string; name:string; frame:Frame; background?:Paint|null; clip_content?:boolean; locked?:boolean; metadata?:Record<string,Json> };
 export type Asset = { id:string; kind:'image'|'font'|'binary'; uri:string; media_type:string; width?:number|null; height?:number|null; metadata?:Record<string,Json> };
 export type Font = { id:string; family:string; asset_id:string; weight?:number; style?:'normal'|'italic'; metadata?:Record<string,Json> };

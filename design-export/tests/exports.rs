@@ -498,3 +498,98 @@ fn blend_if_exports_use_real_compositor_and_report_vector_fallback() {
     assert_eq!(pptx.receipt.fidelity, "hybrid");
     assert!(zip_xml(&pptx.data, "ppt/slides/slide1.xml").contains("OutDeck"));
 }
+
+#[test]
+fn svg_image_uses_safe_pptx_rendering_and_keeps_later_text_editable() {
+    let mut r = request(Format::Pptx);
+    r.document.assets.insert(
+        "asset:svg".into(),
+        serde_json::from_value(json!({
+            "id":"asset:svg","kind":"image","uri":"managed.svg","media_type":"image/svg+xml"
+        }))
+        .unwrap(),
+    );
+    add_node(
+        &mut r.document,
+        json!({"id":"node:svg","artboard_id":"board:1","name":"Original illustration","kind":"image","frame":{"x":220,"y":20,"w":100,"h":100},"z_index":2,"image":{"asset_id":"asset:svg","fit":"contain"}}),
+    );
+    r.assets.insert("asset:svg".into(), STANDARD.encode(br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#e85b16" d="M0 0H100V100H0Z"/></svg>"##));
+    let result = export(&r).unwrap();
+    assert_eq!(result.receipt.fidelity, "hybrid");
+    assert!(result.receipt.warnings.iter().any(
+        |w| w.code == "PPTX_SAFE_PREFIX_RASTERIZED" && w.node_id.as_deref() == Some("node:svg")
+    ));
+    assert!(zip_xml(&result.data, "ppt/slides/slide1.xml").contains("OutDeck"));
+    let mut zip = zip::ZipArchive::new(Cursor::new(&result.data)).unwrap();
+    let mut bytes = Vec::new();
+    zip.by_name("ppt/media/image1.png")
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let image = image::load_from_memory(&bytes).unwrap().to_rgba8();
+    assert_eq!(image.get_pixel(250, 50).0, [232, 91, 22, 255]);
+}
+
+#[test]
+fn live_text_mask_exports_real_image_content_and_preserves_native_mask_data() {
+    let mut r = request(Format::Png);
+    let mut png = Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        40,
+        40,
+        image::Rgba([232, 91, 22, 255]),
+    ))
+    .write_to(&mut png, image::ImageFormat::Png)
+    .unwrap();
+    r.assets.insert(
+        "asset:masked-photo".into(),
+        STANDARD.encode(png.into_inner()),
+    );
+    r.document.assets.insert("asset:masked-photo".into(),serde_json::from_value(json!({"id":"asset:masked-photo","kind":"image","uri":"managed.png","media_type":"image/png"})).unwrap());
+    for value in [
+        json!({"id":"masked","artboard_id":"board:1","kind":"group","frame":{"x":190,"y":20,"w":200,"h":140},"z_index":2,"mask":{"node_id":"letter","mode":"alpha"}}),
+        json!({"id":"masked-photo","artboard_id":"board:1","parent_id":"masked","kind":"image","frame":{"x":0,"y":0,"w":200,"h":140},"image":{"asset_id":"asset:masked-photo","fit":"cover"}}),
+        json!({"id":"letter","artboard_id":"board:1","parent_id":"masked","kind":"text","frame":{"x":0,"y":0,"w":200,"h":140},"text":{"runs":[{"text":"ARTE","font_id":"font:manrope","font_size":58,"fill":{"type":"solid","color":[0,0,0,1]}}],"wrap":false}}),
+    ] {
+        add_node(&mut r.document, value);
+    }
+    let raster = export(&r).unwrap();
+    let pixels = image::load_from_memory(&raster.data).unwrap().to_rgba8();
+    let gold = pixels
+        .enumerate_pixels()
+        .filter(|(x, y, p)| {
+            *x >= 190 && *x < 390 && *y < 160 && p.0[0] == 232 && p.0[1] == 91 && p.0[2] == 22
+        })
+        .count();
+    assert!(gold > 200 && gold < 200 * 140);
+    r.format = Format::Svg;
+    let svg = export(&r).unwrap();
+    assert!(String::from_utf8(svg.data).unwrap().contains("<mask"));
+    r.format = Format::Pdf;
+    assert!(export(&r).unwrap().data.starts_with(b"%PDF"));
+    r.format = Format::Pptx;
+    let pptx = export(&r).unwrap();
+    assert_eq!(pptx.receipt.fidelity, "hybrid");
+    assert!(zip_xml(&pptx.data, "ppt/slides/slide1.xml").contains("OutDeck"));
+    r.format = Format::Outdeck;
+    r.artboard_ids.clear();
+    let project = export(&r).unwrap();
+    let native: Value = serde_json::from_slice(&project.data).unwrap();
+    assert_eq!(native["nodes"]["masked"]["mask"]["node_id"], "letter");
+    if let design_core::NodeKind::Group {
+        mask: Some(mask), ..
+    } = &mut r.document.nodes.get_mut("masked").unwrap().payload
+    {
+        mask.invert = true;
+    }
+    r.format = Format::Svg;
+    r.artboard_ids.push("board:1".into());
+    let inverted = export(&r).unwrap();
+    assert!(
+        inverted
+            .receipt
+            .warnings
+            .iter()
+            .any(|w| w.code == "SVG_ARTBOARD_RASTERIZED")
+    );
+}

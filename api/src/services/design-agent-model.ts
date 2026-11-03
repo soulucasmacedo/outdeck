@@ -4,9 +4,21 @@ import { designFunctions } from "./design-agent-functions.js";
 import {designReadOnlyExtensions} from './design-tool-extensions.js';
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import {publicDesignModelText} from './design-model-public-text.js';
 import { randomUUID } from "node:crypto";
 
 export type DesignModelKind = "chat" | "generation";
+/** Optional durable acceptance cap: reserve before HTTP, including failed provider attempts. */
+async function reserveAcceptanceCall(kind:DesignModelKind,model:string){
+  if(process.env.DESIGN_STUDIO_ACCEPTANCE!=='1'||process.env.DESIGN_AI_ACCEPTANCE_MAX_CALLS===undefined)return;
+  const limit=Number(process.env.DESIGN_AI_ACCEPTANCE_MAX_CALLS),storage=resolve(process.env.OUTDECK_STORAGE_ROOT??'/app/storage','private'),directory=resolve(process.env.DESIGN_AI_ACCEPTANCE_LEDGER??'');
+  if(!Number.isInteger(limit)||limit<1||limit>10||!directory.startsWith(storage+sep))throw new DesignError(503,'DESIGN_AI_BUDGET_CONFIG','O orçamento de homologação precisa de um limite de 1 a 10 e um diretório privado válido.');
+  await mkdir(directory,{recursive:true,mode:0o700});
+  for(let index=1;index<=limit;index++)try{
+    await writeFile(resolve(directory,`attempt-${index}.json`),JSON.stringify({kind,model,at:new Date().toISOString()}),{flag:'wx',mode:0o600});return;
+  }catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw new DesignError(503,'DESIGN_AI_BUDGET_STORE','Não foi possível reservar o orçamento privado da homologação.');}
+  throw new DesignError(503,'DESIGN_AI_BUDGET_EXHAUSTED','O limite de requisições desta homologação foi atingido. Nenhuma nova chamada foi enviada.');
+}
 /** One bounded request. Generation never borrows the conversational account. */
 export async function designAgentModel(
   messages: ChatMessage[],
@@ -37,8 +49,18 @@ export async function designAgentModel(
     try{const value=JSON.parse(message.content);return typeof value.text_edit_only==='boolean'?[value]:[];}catch{return[];}
   })[0];
   let availableFunctions=context?.text_edit_only?designFunctions.filter(tool=>tool.function.name==='edit_text'):designFunctions;
+  if(context?.discussion_only)availableFunctions=availableFunctions.filter(tool=>['inspect_scene','search_images',...designReadOnlyExtensions].includes(tool.function.name));
   if(context?.free_composition_required)availableFunctions=availableFunctions.filter(tool=>!['compose_deck','compose_slide'].includes(tool.function.name));
+  if(kind==='generation'&&context?.free_composition_required&&context?.creation_request&&!context?.discussion_only){
+    // Scene creation needs resources and composition, not tools for modifying
+    // objects that do not exist yet. Editing keeps the full original toolbox.
+    const creationTools=new Set(['compose_scene','compose_reference_scene','search_images','use_image','remove_background','search_svgs','search_fonts','search_palettes','search_textures','list_reference_images','create_chartjs']);
+    availableFunctions=availableFunctions.filter(tool=>creationTools.has(tool.function.name));
+    // Reference graphs are optional aids. Complex masks, photo layers and
+    // original editorial systems keep the unrestricted native scene route.
+  }
   if(context?.approval_required)availableFunctions=availableFunctions.map(tool=>tool.function.name==='compose_deck'?{...tool,function:{...tool.function,parameters:{...tool.function.parameters,required:[...new Set([...tool.function.parameters.required,'direction'])]}}}:tool);
+  await reserveAcceptanceCall(kind,model);
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/v1/chat/completions`,
     {
@@ -52,7 +74,7 @@ export async function designAgentModel(
         messages,
         temperature: kind === 'generation' ? 0.55 : 0.25,
         max_tokens: kind === 'generation' ? 8000 : 4000,
-        ...(model.includes('gpt-oss') ? {reasoning_effort:process.env.WORKERS_AI_REASONING_EFFORT || 'low'} : {}),
+        ...(model.includes('gpt-oss') ? {reasoning_effort:process.env.WORKERS_AI_REASONING_EFFORT || (kind==='generation'?'medium':'low')} : {}),
         stream: false,
         tools: availableFunctions,
         tool_choice: "auto",
@@ -95,6 +117,7 @@ export async function designAgentModel(
   const message = choice?.message ?? body.result ?? {};
   const content = message.content ?? message.response ?? "";
   const calls = message.tool_calls ?? [];
+  const publicContent=publicDesignModelText(content);
   // Acceptance captures only final output/tool proposals, never tokens or private reasoning.
   const capture = process.env.DESIGN_AI_CAPTURE_DIR;
   if (process.env.DESIGN_STUDIO_ACCEPTANCE === "1" && capture) {
@@ -108,7 +131,7 @@ export async function designAgentModel(
           JSON.stringify({
             model,
             kind,
-            content,
+            content:publicContent,
             tool_calls: calls,
             finish_reason: choice?.finish_reason,
             usage: body.usage ?? body.result?.usage,
@@ -130,9 +153,9 @@ export async function designAgentModel(
       "DESIGN_AI_RESPONSE",
       "O modelo não retornou uma proposta completa.",
     );
-  const reply = content
-    .replace(/<(think|analysis)>[\s\S]*?<\/\1>/gi, "")
-    .trim();
+  const reply = publicContent;
+  if(!reply&&!calls.length&&/<\|(?:channel|meta_sep|start|im_start|call|ghissue)\|>/.test(content))
+    throw new DesignError(502,'DESIGN_AI_PROTOCOL','O provedor retornou uma resposta de protocolo incompleta. Nenhum comando foi aplicado; o briefing foi preservado.');
   if (calls.length) {
     const tools = calls.map((call: any) => {
       const fn = call?.function ?? call;
@@ -169,7 +192,7 @@ export async function designAgentModel(
       return { name: fn.name, ...args };
     });
     return {
-      reply,
+      reply:reply.length<=12000?reply:'',
       tools,
       call_ids: calls.map((call:any,index:number)=>typeof call.id==='string'?call.id:`call_${index}`),
       done: !tools.some((tool) =>
@@ -187,9 +210,10 @@ export async function designAgentModel(
         ) &&
         (typeof parsed.reply === "string" || Array.isArray(parsed.tools))
       )
-        return parsed;
+        return {...parsed,...(typeof parsed.reply==='string'?{reply:publicDesignModelText(parsed.reply)}:{})};
     } catch {
       /* A conversational answer does not need to be JSON. */
     }
+  if(reply.length>12000)throw new DesignError(502,'DESIGN_AI_RESPONSE','O modelo retornou uma resposta inválida para este turno. Nenhum comando foi aplicado; o briefing foi preservado para continuar.');
   return { reply, tools: [], done: true };
 }

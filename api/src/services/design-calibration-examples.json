@@ -1,0 +1,887 @@
+[
+  {
+    "id": "calibration-type-as-image",
+    "principle": "type-as-image",
+    "authorship": "Manual native study, not a generated result or mandatory template",
+    "lesson": "Contraste de escala, tr?s massas tipogr?ficas e um gesto gr?fico conectado ao conceito.",
+    "scene": {
+      "title": "Uma ideia fora da caixa",
+      "direction": {
+        "concept": "Pensar fora da caixa vira uma composição tipográfica que alterna compressão e expansão.",
+        "typography": "Anton em escala de cartaz, contraste com microtipografia IBM Plex Mono.",
+        "imagery": "Uma caixa vetorial aberta e uma seta traduzem a ideia de ultrapassar o limite.",
+        "rhythm": "Três massas tipográficas próximas e um apoio separado por uma pausa.",
+        "palette": {
+          "paper": "#F4F0E6",
+          "ink": "#20231F",
+          "accent": "#DD4B19",
+          "muted": "#697066",
+          "card": "#DDD7C9",
+          "alternate": "#E4AD37"
+        }
+      },
+      "artboards": [
+        {
+          "name": "Tipografia em escala",
+          "width": 1080,
+          "height": 1350,
+          "background": "#F4F0E6",
+          "intent": {
+            "thesis": "A palavra FORA ganha largura e presença sobre um bloco de cor; a caixa aberta retoma o conceito no detalhe.",
+            "dominant_medium": "typography",
+            "focal_nodes": [
+              "headline",
+              "outside"
+            ],
+            "reading_order": [
+              "headline",
+              "outside",
+              "box-word",
+              "support"
+            ],
+            "negative_space": "A pausa inferior separa a mensagem principal da explicação.",
+            "overlaps": [],
+            "bleed_nodes": [],
+            "reference_adaptations": []
+          },
+          "nodes": [
+            {
+              "id": "brand",
+              "kind": "text",
+              "box": [
+                64,
+                52,
+                800,
+                32
+              ],
+              "text": "OUTDECK / ESTÚDIO DE IDEIAS",
+              "size": 17,
+              "color": "#20231F",
+              "font_id": "font:gf-ibmplexmono-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "top-rule",
+              "kind": "rect",
+              "box": [
+                64,
+                111,
+                952,
+                2
+              ],
+              "fill": "#20231F",
+              "z_index": 10
+            },
+            {
+              "id": "headline",
+              "kind": "text",
+              "box": [
+                60,
+                145,
+                960,
+                250
+              ],
+              "text": "PENSE",
+              "size": 237.98076923076923,
+              "color": "#20231F",
+              "font_id": "font:gf-anton-400-normal",
+              "role": "title",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "color-field",
+              "kind": "rect",
+              "box": [
+                64,
+                426,
+                952,
+                363
+              ],
+              "fill": "#DD4B19",
+              "z_index": 10
+            },
+            {
+              "id": "outside",
+              "kind": "text",
+              "box": [
+                60,
+                383,
+                952,
+                395
+              ],
+              "text": "FORA",
+              "size": 364,
+              "color": "#20231F",
+              "font_id": "font:gf-anton-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "box-word",
+              "kind": "text",
+              "box": [
+                64,
+                800,
+                952,
+                240
+              ],
+              "text": "DA CAIXA.",
+              "size": 217,
+              "color": "#20231F",
+              "font_id": "font:gf-anton-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "open-box",
+              "kind": "path",
+              "box": [
+                70,
+                1110,
+                100,
+                88
+              ],
+              "z_index": 20,
+              "commands": [
+                {
+                  "op": "move",
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "op": "line",
+                  "x": 0,
+                  "y": 88
+                },
+                {
+                  "op": "line",
+                  "x": 100,
+                  "y": 88
+                },
+                {
+                  "op": "line",
+                  "x": 100,
+                  "y": 22
+                }
+              ],
+              "style": {
+                "stroke": {
+                  "paint": {
+                    "type": "solid",
+                    "color": [
+                      0.12549019607843137,
+                      0.13725490196078433,
+                      0.12156862745098039,
+                      1
+                    ]
+                  },
+                  "width": 4,
+                  "cap": "square"
+                },
+                "fills": []
+              }
+            },
+            {
+              "id": "escape-arrow",
+              "kind": "path",
+              "box": [
+                115,
+                1075,
+                112,
+                110
+              ],
+              "z_index": 20,
+              "commands": [
+                {
+                  "op": "move",
+                  "x": 0,
+                  "y": 108
+                },
+                {
+                  "op": "line",
+                  "x": 104,
+                  "y": 0
+                },
+                {
+                  "op": "line",
+                  "x": 58,
+                  "y": 0
+                },
+                {
+                  "op": "line",
+                  "x": 104,
+                  "y": 0
+                },
+                {
+                  "op": "line",
+                  "x": 104,
+                  "y": 46
+                }
+              ],
+              "style": {
+                "stroke": {
+                  "paint": {
+                    "type": "solid",
+                    "color": [
+                      0.8666666666666667,
+                      0.29411764705882354,
+                      0.09803921568627451,
+                      1
+                    ]
+                  },
+                  "width": 7,
+                  "join": "miter"
+                },
+                "fills": []
+              }
+            },
+            {
+              "id": "support",
+              "kind": "text",
+              "box": [
+                285,
+                1106,
+                700,
+                110
+              ],
+              "text": "Uma conversa pode mudar\no formato da sua ideia.",
+              "size": 30,
+              "color": "#20231F",
+              "font_id": "font:gf-dmsans-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "footer-rule",
+              "kind": "rect",
+              "box": [
+                64,
+                1266,
+                952,
+                1
+              ],
+              "fill": "#20231F",
+              "z_index": 10
+            },
+            {
+              "id": "footer",
+              "kind": "text",
+              "box": [
+                64,
+                1289,
+                900,
+                30
+              ],
+              "text": "PENSE. EXPERIMENTE. CRIE.",
+              "size": 16,
+              "color": "#20231F",
+              "font_id": "font:gf-ibmplexmono-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            }
+          ]
+        }
+      ],
+      "resources": {
+        "fonts": [
+          "gf-ibmplexmono-400-normal",
+          "gf-anton-400-normal",
+          "gf-dmsans-400-normal"
+        ],
+        "svgs": [],
+        "images": []
+      }
+    }
+  },
+  {
+    "id": "calibration-quiet-editorial",
+    "principle": "quiet-editorial",
+    "authorship": "Manual native study, not a generated result or mandatory template",
+    "lesson": "Contraste editorial e um objeto vetorial com corpo, ponta, gradiente e materialidade reais.",
+    "scene": {
+      "title": "O valor está nos detalhes",
+      "direction": {
+        "concept": "O valor dos detalhes: uma ilustração vetorial de lápis acompanha uma composição editorial com espaço para respirar.",
+        "typography": "DM Serif Display com apoio DM Sans e pequenas legendas monoespaçadas.",
+        "imagery": "Lápis construído com formas e paths editáveis, gradiente no corpo, metal e grafite.",
+        "rhythm": "A leitura desce pelos três blocos do título; o lápis contrapõe uma vertical levemente inclinada.",
+        "palette": {
+          "paper": "#F4F0E6",
+          "ink": "#20231F",
+          "accent": "#DD4B19",
+          "muted": "#697066",
+          "card": "#DDD7C9",
+          "alternate": "#E4AD37"
+        }
+      },
+      "artboards": [
+        {
+          "name": "Editorial e objeto",
+          "width": 1080,
+          "height": 1350,
+          "background": "#F4F0E6",
+          "intent": {
+            "thesis": "A frase editorial e o lápis nativo relacionam direção de arte ao cuidado na execução.",
+            "dominant_medium": "illustration",
+            "focal_nodes": [
+              "line-1",
+              "pencil"
+            ],
+            "reading_order": [
+              "line-1",
+              "line-2",
+              "line-3",
+              "support"
+            ],
+            "negative_space": "Uma coluna estreita à esquerda e uma pausa inferior mantêm o objeto com presença.",
+            "overlaps": [],
+            "bleed_nodes": [],
+            "reference_adaptations": []
+          },
+          "nodes": [
+            {
+              "id": "brand",
+              "kind": "text",
+              "box": [
+                78,
+                65,
+                500,
+                50
+              ],
+              "text": "outdeck",
+              "size": 37,
+              "color": "#20231F",
+              "font_id": "font:gf-dmsans-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "edition",
+              "kind": "text",
+              "box": [
+                742,
+                79,
+                260,
+                30
+              ],
+              "text": "ATELIÊ / 002",
+              "size": 15,
+              "color": "#20231F",
+              "font_id": "font:gf-ibmplexmono-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "align": "right"
+              }
+            },
+            {
+              "id": "top-rule",
+              "kind": "rect",
+              "box": [
+                80,
+                157,
+                920,
+                1
+              ],
+              "fill": "#20231F",
+              "z_index": 10
+            },
+            {
+              "id": "line-1",
+              "kind": "text",
+              "box": [
+                74,
+                256,
+                700,
+                160
+              ],
+              "text": "O valor",
+              "size": 135,
+              "color": "#20231F",
+              "font_id": "font:gf-dmserifdisplay-400-normal",
+              "role": "title",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "line-2",
+              "kind": "text",
+              "box": [
+                74,
+                409,
+                700,
+                160
+              ],
+              "text": "está nos",
+              "size": 135,
+              "color": "#20231F",
+              "font_id": "font:gf-dmserifdisplay-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "line-3",
+              "kind": "text",
+              "box": [
+                74,
+                562,
+                700,
+                175
+              ],
+              "text": "detalhes.",
+              "size": 135,
+              "color": "#DD4B19",
+              "font_id": "font:gf-dmserifdisplay-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "pencil",
+              "kind": "group",
+              "box": [
+                811,
+                291,
+                90,
+                720
+              ],
+              "rotation": 10,
+              "z_index": 20
+            },
+            {
+              "id": "pencil-shadow",
+              "kind": "rect",
+              "box": [
+                22,
+                10,
+                63,
+                617
+              ],
+              "fill": "#000000",
+              "z_index": 0,
+              "parent": "pencil",
+              "style": {
+                "opacity": 0.13,
+                "effects": [
+                  {
+                    "type": "blur",
+                    "radius": 12
+                  }
+                ]
+              }
+            },
+            {
+              "id": "eraser",
+              "kind": "rect",
+              "box": [
+                7,
+                0,
+                70,
+                67
+              ],
+              "fill": "#D98E75",
+              "z_index": 10,
+              "parent": "pencil",
+              "radius": 11
+            },
+            {
+              "id": "ferrule",
+              "kind": "rect",
+              "box": [
+                7,
+                56,
+                70,
+                40
+              ],
+              "fill": "#C2C3BB",
+              "z_index": 10,
+              "parent": "pencil",
+              "style": {
+                "fills": [
+                  {
+                    "type": "linear_gradient",
+                    "from": [
+                      0,
+                      0
+                    ],
+                    "to": [
+                      70,
+                      0
+                    ],
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": [
+                          0.4666666666666667,
+                          0.48627450980392156,
+                          0.4588235294117647,
+                          1
+                        ]
+                      },
+                      {
+                        "offset": 0.42,
+                        "color": [
+                          0.9254901960784314,
+                          0.9254901960784314,
+                          0.8980392156862745,
+                          1
+                        ]
+                      },
+                      {
+                        "offset": 1,
+                        "color": [
+                          0.5294117647058824,
+                          0.5529411764705883,
+                          0.5137254901960784,
+                          1
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "body",
+              "kind": "rect",
+              "box": [
+                7,
+                96,
+                70,
+                513
+              ],
+              "fill": "#E6AD2E",
+              "z_index": 10,
+              "parent": "pencil",
+              "style": {
+                "fills": [
+                  {
+                    "type": "linear_gradient",
+                    "from": [
+                      0,
+                      0
+                    ],
+                    "to": [
+                      70,
+                      0
+                    ],
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": [
+                          0.7215686274509804,
+                          0.47058823529411764,
+                          0.08627450980392157,
+                          1
+                        ]
+                      },
+                      {
+                        "offset": 0.25,
+                        "color": [
+                          0.9019607843137255,
+                          0.6784313725490196,
+                          0.1803921568627451,
+                          1
+                        ]
+                      },
+                      {
+                        "offset": 0.52,
+                        "color": [
+                          1,
+                          0.8823529411764706,
+                          0.5176470588235295,
+                          1
+                        ]
+                      },
+                      {
+                        "offset": 1,
+                        "color": [
+                          0.803921568627451,
+                          0.5725490196078431,
+                          0.13333333333333333,
+                          1
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ferrule-line-0",
+              "kind": "rect",
+              "box": [
+                7,
+                66,
+                70,
+                1
+              ],
+              "fill": "#7D8179",
+              "z_index": 21,
+              "parent": "pencil"
+            },
+            {
+              "id": "ferrule-line-1",
+              "kind": "rect",
+              "box": [
+                7,
+                75,
+                70,
+                1
+              ],
+              "fill": "#7D8179",
+              "z_index": 21,
+              "parent": "pencil"
+            },
+            {
+              "id": "ferrule-line-2",
+              "kind": "rect",
+              "box": [
+                7,
+                84,
+                70,
+                1
+              ],
+              "fill": "#7D8179",
+              "z_index": 21,
+              "parent": "pencil"
+            },
+            {
+              "id": "body-spine",
+              "kind": "rect",
+              "box": [
+                53,
+                96,
+                1.5,
+                513
+              ],
+              "fill": "#B87B18",
+              "z_index": 21,
+              "parent": "pencil"
+            },
+            {
+              "id": "wood",
+              "kind": "path",
+              "box": [
+                7,
+                609,
+                70,
+                91
+              ],
+              "fill": "#CFAD80",
+              "z_index": 20,
+              "commands": [
+                {
+                  "op": "move",
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "op": "line",
+                  "x": 70,
+                  "y": 0
+                },
+                {
+                  "op": "line",
+                  "x": 35,
+                  "y": 91
+                },
+                {
+                  "op": "close"
+                }
+              ],
+              "parent": "pencil"
+            },
+            {
+              "id": "wood-light",
+              "kind": "path",
+              "box": [
+                35,
+                609,
+                42,
+                91
+              ],
+              "fill": "#ECD3AE",
+              "z_index": 21,
+              "commands": [
+                {
+                  "op": "move",
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "op": "line",
+                  "x": 42,
+                  "y": 0
+                },
+                {
+                  "op": "line",
+                  "x": 7,
+                  "y": 91
+                },
+                {
+                  "op": "close"
+                }
+              ],
+              "parent": "pencil"
+            },
+            {
+              "id": "graphite",
+              "kind": "path",
+              "box": [
+                30,
+                668,
+                24,
+                34
+              ],
+              "fill": "#20231F",
+              "z_index": 22,
+              "commands": [
+                {
+                  "op": "move",
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "op": "line",
+                  "x": 24,
+                  "y": 0
+                },
+                {
+                  "op": "line",
+                  "x": 12,
+                  "y": 34
+                },
+                {
+                  "op": "close"
+                }
+              ],
+              "parent": "pencil"
+            },
+            {
+              "id": "support",
+              "kind": "text",
+              "box": [
+                80,
+                940,
+                645,
+                100
+              ],
+              "text": "Você traz o contexto.\nA conversa encontra a forma.",
+              "size": 29,
+              "color": "#20231F",
+              "font_id": "font:gf-dmsans-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "note",
+              "kind": "text",
+              "box": [
+                80,
+                1110,
+                850,
+                32
+              ],
+              "text": "FEITO DE IDEIAS. CUIDADO NOS DETALHES.",
+              "size": 15,
+              "color": "#20231F",
+              "font_id": "font:gf-ibmplexmono-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            },
+            {
+              "id": "footer-rule",
+              "kind": "rect",
+              "box": [
+                80,
+                1266,
+                920,
+                1
+              ],
+              "fill": "#20231F",
+              "z_index": 10
+            },
+            {
+              "id": "footer",
+              "kind": "text",
+              "box": [
+                80,
+                1289,
+                920,
+                28
+              ],
+              "text": "DIREÇÃO, TEXTO E OBJETOS EDITÁVEIS",
+              "size": 14,
+              "color": "#20231F",
+              "font_id": "font:gf-ibmplexmono-400-normal",
+              "role": "body",
+              "z_index": 30,
+              "text_style": {
+                "wrap": false,
+                "line_height": 1.04
+              }
+            }
+          ]
+        }
+      ],
+      "resources": {
+        "fonts": [
+          "gf-dmsans-400-normal",
+          "gf-ibmplexmono-400-normal",
+          "gf-dmserifdisplay-400-normal"
+        ],
+        "svgs": [],
+        "images": []
+      }
+    }
+  }
+]

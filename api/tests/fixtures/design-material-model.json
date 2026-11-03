@@ -1,0 +1,203 @@
+{
+  "reply": "",
+  "tools": [
+    {
+      "name": "compose_reference_scene",
+      "title": "Direção de arte OutDeck – Cartaz e Capa",
+      "direction": {
+        "concept": "Tipografia dominante e objeto editorial que materializa a ideia de dar forma ao pensamento.",
+        "typography": "Contraste de escala, fontes condensada e serifas clássicas.",
+        "imagery": "Ilustração vetorial de lápis com volume, luz e sombra.",
+        "rhythm": "Massas tipográficas fortes, pausas de espaço negativo e intervenções gráficas conectadas.",
+        "palette": {
+          "paper": "#F1EBDD",
+          "ink": "#181916",
+          "accent": "#E85B16",
+          "muted": "#555555",
+          "card": "#D9C9B8",
+          "alternate": "#A67C52"
+        },
+        "font_id": null
+      },
+      "resources": {
+        "fonts": [
+          "gf-barlowcondensed-700-normal",
+          "gf-dmserifdisplay-400-normal"
+        ],
+        "svgs": [],
+        "images": []
+      },
+      "artboards": [
+        {
+          "name": "Cartaz Tipográfico Expressivo",
+          "width": 1080,
+          "height": 1350,
+          "background": "#F1EBDD",
+          "reference_id": "manual-quality-target",
+          "study": "Cartaz tipografico expressivo",
+          "bindings": [
+            {
+              "region_id": "line1",
+              "text": "IDEIAS",
+              "font_id": "font:gf-barlowcondensed-700-normal",
+              "color": "#181916"
+            },
+            {
+              "region_id": "line2",
+              "text": "EM CONVERSA",
+              "font_id": "font:gf-barlowcondensed-700-normal",
+              "color": "#181916"
+            },
+            {
+              "region_id": "line3",
+              "text": "QUE TRANSFORMAM",
+              "font_id": "font:gf-barlowcondensed-700-normal",
+              "color": "#181916"
+            },
+            {
+              "region_id": "support",
+              "text": "OutDeck – Estúdio de design por conversa",
+              "font_id": "font:gf-barlowcondensed-400-normal",
+              "color": "#555555"
+            },
+            {
+              "region_id": "field",
+              "fill": "#E85B16"
+            },
+            {
+              "region_id": "intervention",
+              "shape": {
+                "kind": "path",
+                "commands": [
+                  {
+                    "op": "move",
+                    "x": 0,
+                    "y": 0
+                  },
+                  {
+                    "op": "line",
+                    "x": 0,
+                    "y": 200
+                  },
+                  {
+                    "op": "line",
+                    "x": 200,
+                    "y": 200
+                  },
+                  {
+                    "op": "line",
+                    "x": 200,
+                    "y": 0
+                  },
+                  {
+                    "op": "close"
+                  }
+                ],
+                "style": {
+                  "fill": {
+                    "type": "solid",
+                    "color": [
+                      0.9,
+                      0.35,
+                      0.09,
+                      1
+                    ]
+                  },
+                  "stroke": {
+                    "paint": {
+                      "type": "solid",
+                      "color": [
+                        0.18,
+                        0.19,
+                        0.16,
+                        1
+                      ]
+                    },
+                    "width": 4
+                  }
+                }
+              },
+              "color": "#E85B16"
+            }
+          ]
+        },
+        {
+          "name": "Capa Editorial Clássica",
+          "width": 1600,
+          "height": 900,
+          "background": "#F1EBDD",
+          "reference_id": "manual-quality-target",
+          "study": "Objeto editorial com presenca",
+          "bindings": [
+            {
+              "region_id": "headline",
+              "text": "DAR FORMA AO PENSAMENTO",
+              "font_id": "font:gf-dmserifdisplay-400-normal",
+              "color": "#181916"
+            },
+            {
+              "region_id": "object",
+              "native_fragment": {
+                "example_id": "calibration-quiet-editorial",
+                "node_id": "pencil"
+              }
+            },
+            {
+              "region_id": "accent",
+              "fill": "#E85B16"
+            },
+            {
+              "region_id": "gesture",
+              "shape": {
+                "kind": "path",
+                "commands": [
+                  {
+                    "op": "move",
+                    "x": 0,
+                    "y": 0
+                  },
+                  {
+                    "op": "cubic",
+                    "x1": 30,
+                    "y1": -20,
+                    "x2": 70,
+                    "y2": 20,
+                    "x": 100,
+                    "y": 0
+                  }
+                ],
+                "style": {
+                  "stroke": {
+                    "paint": {
+                      "type": "solid",
+                      "color": [
+                        0.18,
+                        0.19,
+                        0.16,
+                        1
+                      ]
+                    },
+                    "width": 6,
+                    "cap": "round"
+                  },
+                  "fills": []
+                }
+              },
+              "color": "#181916"
+            },
+            {
+              "region_id": "support",
+              "text": "OutDeck",
+              "font_id": "font:gf-dmserifdisplay-400-normal",
+              "color": "#181916"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "call_ids": [
+    "chatcmpl-tool-80eadcde42d1d76d"
+  ],
+  "done": true
+}

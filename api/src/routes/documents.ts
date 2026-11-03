@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import { icons } from '@phosphor-icons/core';
 import { FastifyInstance, FastifyPluginAsync, FastifyReply } from 'fastify';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { AgentEvent, chatHistory, runAgentTurn } from '../services/agent.js';
 import { applyToDocument, documentHistory, DocumentError, loadDocument, redoDocument, startExport, undoDocument } from '../services/documents.js';
 

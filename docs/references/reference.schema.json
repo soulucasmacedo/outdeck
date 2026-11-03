@@ -68,10 +68,19 @@
                 "frame": {"$ref": "#/$defs/frame"},
                 "description": {"$ref": "#/$defs/description"},
                 "layer_order": {"type": "integer", "minimum": -100, "maximum": 100},
-                "intentional_overlap": {"type": "boolean"}
+                "intentional_overlap": {"type": "boolean"},
+                "id": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,80}$"},
+                "kind": {"enum": ["typography", "image", "shape", "texture", "negative_space"]},
+                "priority": {"type": "integer", "minimum": 1, "maximum": 5, "description": "1: concept-defining region; 5: small detail."},
+                "typography": {"type": "string", "minLength": 1, "maxLength": 600},
+                "image_treatment": {"type": "string", "minLength": 1, "maxLength": 600}
               }
             }
           },
+          "focal_point": {"type": "string", "maxLength": 600},
+          "negative_space": {"type": "string", "maxLength": 600},
+          "reading_order": {"type": "array", "maxItems": 40, "items": {"type": "string", "minLength": 1, "maxLength": 80}},
+          "relationships": {"type": "array", "maxItems": 40, "items": {"type": "object", "additionalProperties": false, "required": ["from", "to", "relation", "purpose"], "properties": {"from": {"type": "string", "minLength": 1, "maxLength": 80}, "to": {"type": "string", "minLength": 1, "maxLength": 80}, "relation": {"enum": ["overlap", "behind", "align", "contrast", "group", "crop"]}, "purpose": {"type": "string", "minLength": 1, "maxLength": 600}}}},
           "adaptation_rules": {"$ref": "#/$defs/notes"}
         }
       }

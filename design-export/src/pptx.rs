@@ -114,10 +114,9 @@ pub(crate) fn export(
             .background
             .as_ref()
             .is_some_and(|p| !matches!(p, Paint::Solid { .. }));
-        let last_complex = board
-            .nodes
-            .iter()
-            .rposition(|n| !native(&n.node) || requires_artboard_clip(&n.node, board));
+        let last_complex = board.nodes.iter().rposition(|n| {
+            !native(&n.node, resources, store) || requires_artboard_clip(&n.node, board)
+        });
         let prefix = last_complex.map(|i| i + 1).unwrap_or(0);
         if background_complex || prefix > 0 {
             hybrid = true;
@@ -279,7 +278,7 @@ pub(crate) fn export(
     Ok((package.finish()?, warnings, hybrid))
 }
 
-fn native(node: &Node) -> bool {
+fn native(node: &Node, resources: &BTreeMap<String, Vec<u8>>, store: &AssetStore) -> bool {
     if !node.visible {
         return true;
     }
@@ -317,7 +316,16 @@ fn native(node: &Node) -> bool {
                 })
         }
         NodeKind::Image { image } => {
-            s.opacity == 1.0
+            // SVG assets are renderable by the canonical scene renderer, but
+            // image::load_from_memory only decodes raster formats. Route them
+            // through the existing safe-prefix compositor instead of failing
+            // after approval or losing crop, layering and real backdrop.
+            let raster = resources
+                .get(&image.asset_id)
+                .or_else(|| store.bytes.get(&image.asset_id))
+                .is_some_and(|bytes| image::guess_format(bytes).is_ok());
+            raster
+                && s.opacity == 1.0
                 && s.fills.is_empty()
                 && s.stroke.is_none()
                 && r.tl == 0.0

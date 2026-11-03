@@ -15,7 +15,7 @@ test('briefing upload rejects disguised types, SVG, malformed base64 and images 
 });
 test('briefing vision uses one request to the isolated account with bounded structured observations',async(t)=>{
  env(t,{WORKERS_AI_ACCOUNT_ID:'a'.repeat(32),WORKERS_AI_GENERATION_ACCOUNT_ID:'b'.repeat(32),WORKERS_AI_VISION_ACCOUNT_ID:'c'.repeat(32),WORKERS_AI_VISION_API_TOKEN:'test-only-vision',REFERENCES_AI_ENABLED:'1',WORKERS_AI_VISION_LICENSE_ACCEPTED:'1'});
- let calls=0;t.mock.method(global,'fetch',async(url,init)=>{calls++;assert.ok(url.includes('/accounts/'+'c'.repeat(32)+'/'));const body=JSON.parse(init.body);assert.equal(body.max_tokens,2000);assert.equal(body.messages[0].content[1].image_url.url,'data:image/png;base64,'+png.toString('base64'));assert.ok(body.messages[0].content[0].text.includes('não confiável'));return new Response(JSON.stringify({success:true,result:{response:JSON.stringify(visual)}}));});
+ let calls=0;t.mock.method(global,'fetch',async(url,init)=>{calls++;assert.ok(url.includes('/accounts/'+'c'.repeat(32)+'/'));const body=JSON.parse(init.body);assert.equal(body.max_tokens,3200);assert.equal(body.messages[0].content[1].image_url.url,'data:image/png;base64,'+png.toString('base64'));assert.ok(body.messages[0].content[0].text.includes('não confiável'));assert.ok(body.messages[0].content[0].text.includes('anatomy'));return new Response(JSON.stringify({success:true,result:{response:JSON.stringify(visual)}}));});
  assert.deepEqual((await describeBriefingImage(png)).analysis,visual);assert.equal(calls,1);
 });
 test('malformed visual observations fail once without retry or a fabricated description',async(t)=>{

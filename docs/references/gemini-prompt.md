@@ -41,6 +41,20 @@ Preencha:
   aproximadas normalizadas pela largura/altura da página; `x: 0.1` significa
   10% da largura. Indique `layer_order` e `intentional_overlap`. Se houver muitas
   peças na referência, selecione no máximo 12 composições representativas.
+- Em cada estudo, registre `focal_point`, `negative_space` e `reading_order`.
+  Dê um `id` curto e único a cada região, identifique seu `kind`
+  (`typography`, `image`, `shape`, `texture` ou `negative_space`) e `priority`
+  de 1 (essencial ao conceito) a 5 (pequeno detalhe). A prioridade é visual,
+  não a posição da região na lista. Esses campos são opcionais para manter
+  compatibilidade com referências antigas, mas devem ser preenchidos nesta análise.
+- Use `typography` e `image_treatment` nas regiões quando pertinentes: proporção
+  da letra em relação à página, largura/condensação, tracking, crop, contraste,
+  silhueta recortada ou fundo retangular. Não confunda esses tratamentos.
+- Registre `relationships` como `{from, to, relation, purpose}`, usando os IDs
+  das regiões e `relation` igual a `overlap`, `behind`, `align`, `contrast`,
+  `group` ou `crop`. Descreva a função da relação: por que um retrato atravessa
+  o título, por que uma coluna fica estreita ou por que o espaço vazio é mantido.
+  Não basta listar objetos; precisamos preservar as relações ao adaptar a arte.
 - `adaptation_rules`: como variar texto, proporção, imagem, densidade e finalidade
   mantendo os princípios. Evite transformar a referência em um template único.
 - `reusable_principles`: mecanismos de design transferíveis a outras ideias.

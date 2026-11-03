@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const PexelsPageUrlSchema = z.string().url().refine((value) => {
   try { return new URL(value).origin === 'https://www.pexels.com'; } catch { return false; }

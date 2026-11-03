@@ -279,6 +279,26 @@ pub struct LegacyData {
     pub payload: Value,
     pub warning: String,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskMode {
+    Alpha,
+    Luminance,
+}
+impl Default for MaskMode {
+    fn default() -> Self {
+        Self::Alpha
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupMask {
+    pub node_id: String,
+    #[serde(default)]
+    pub mode: MaskMode,
+    #[serde(default)]
+    pub invert: bool,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NodeKind {
@@ -296,6 +316,8 @@ pub enum NodeKind {
     Group {
         #[serde(default)]
         clip_content: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mask: Option<GroupMask>,
     },
     Legacy {
         legacy: LegacyData,
@@ -377,6 +399,7 @@ impl<'de> Deserialize<'de> for Node {
             ]
             .contains(&key.as_str())
                 && specific != Some(key.as_str())
+                && !(map.get("kind").and_then(Value::as_str) == Some("group") && key == "mask")
             {
                 return Err(serde::de::Error::custom(format!(
                     "unknown node field: {key}"

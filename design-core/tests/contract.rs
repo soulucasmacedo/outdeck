@@ -20,6 +20,40 @@ fn apply(doc: &Value, operations: Value, actor: &str) -> Value {
 }
 
 #[test]
+fn masks_require_a_direct_child_and_cannot_leave_dangling_references() {
+    let initial = document();
+    let group = json!({"op":"node.add","node":{"id":"g","artboard_id":"board","kind":"group","frame":{"x":0,"y":0,"w":100,"h":100},"mask":{"node_id":"m","mode":"alpha"}}});
+    let mut mask = node("m");
+    mask["node"]["parent_id"] = json!("g");
+    let valid = apply(&initial, json!([board(), group, mask]), "user");
+    assert_eq!(valid["ok"], true, "{valid}");
+    assert!(
+        valid["receipt"]["required_capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("mask.alpha"))
+    );
+    let invalid = apply(
+        &valid["document"],
+        json!([{"op":"node.remove","id":"m"}]),
+        "user",
+    );
+    assert_eq!(invalid["ok"], false);
+    let self_mask = apply(
+        &valid["document"],
+        json!([{"op":"node.update","id":"g","patch":{"mask":{"node_id":"g"}}}]),
+        "user",
+    );
+    assert_eq!(self_mask["ok"], false);
+    let detached = apply(
+        &valid["document"],
+        json!([{"op":"node.update","id":"m","patch":{"parent_id":null}}]),
+        "user",
+    );
+    assert_eq!(detached["ok"], false);
+}
+
+#[test]
 fn native_contract_is_atomic_and_reversible_to_empty() {
     let original = document();
     let next = apply(&original, json!([board(), node("rect")]), "user");

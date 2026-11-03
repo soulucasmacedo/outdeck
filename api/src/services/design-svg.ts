@@ -14,7 +14,11 @@ export function sanitizeDesignSvg(source:string){
  let doc:any;try{doc=new DOMParser({onError:()=>{throw Error('Invalid XML');}}).parseFromString(source,'image/svg+xml');}catch{throw new DesignError(422,'DESIGN_SVG_INVALID','O SVG não é um XML válido.');}
  const root=doc.documentElement;if(root?.localName!=='svg')throw new DesignError(422,'DESIGN_SVG_INVALID','O documento precisa ter raiz SVG.');
  let count=0;function visit(node:any){if(node.nodeType!==1)return;if(++count>10000||!allowed.has(node.localName)||(node.namespaceURI&&node.namespaceURI!=='http://www.w3.org/2000/svg'))throw new DesignError(422,'DESIGN_SVG_UNSAFE','O SVG contém elementos não permitidos.');
-  for(let i=0;i<node.attributes.length;i++){const a=node.attributes.item(i),name=a.localName.toLowerCase(),value=a.value.trim();if(name.startsWith('on')||/^(?:src|base)$/i.test(name)||((name==='href')&&!/^#[A-Za-z_][\w.-]*$/.test(value))||(!a.name.startsWith('xmlns')&&/javascript:|data:|https?:|\\|@import|expression\s*\(/i.test(value))||(/url\s*\(/i.test(value)&&!/^(?:[^;]*:\s*)?url\(\s*['"]?#[\w.-]+['"]?\s*\)\s*$/i.test(value)))throw new DesignError(422,'DESIGN_SVG_UNSAFE','O SVG não pode conter scripts nem referências externas.');}
+  for(let i=0;i<node.attributes.length;i++){const a=node.attributes.item(i),name=a.localName.toLowerCase();let value=a.value.trim();
+   // A common model transport mistake is URL-encoding a hex color inside raw
+   // XML. Normalize only complete hex paints, never decode URLs or arbitrary XML.
+   if(['fill','stroke','stop-color','flood-color','color'].includes(name)&&/^%23(?:[a-f\d]{3}|[a-f\d]{4}|[a-f\d]{6}|[a-f\d]{8})$/i.test(value)){value='#'+value.slice(3);a.value=value;}
+   if(name.startsWith('on')||/^(?:src|base)$/i.test(name)||((name==='href')&&!/^#[A-Za-z_][\w.-]*$/.test(value))||(!a.name.startsWith('xmlns')&&/javascript:|data:|https?:|\\|@import|expression\s*\(/i.test(value))||(/url\s*\(/i.test(value)&&!/^(?:[^;]*:\s*)?url\(\s*['"]?#[\w.-]+['"]?\s*\)\s*$/i.test(value)))throw new DesignError(422,'DESIGN_SVG_UNSAFE','O SVG não pode conter scripts nem referências externas.');}
   for(let child=node.firstChild;child;child=child.nextSibling)visit(child);
  }visit(root);root.setAttribute('xmlns','http://www.w3.org/2000/svg');
  const box=(root.getAttribute('viewBox')||`0 0 ${parseFloat(root.getAttribute('width'))||256} ${parseFloat(root.getAttribute('height'))||256}`).trim().split(/[ ,]+/).map(Number);

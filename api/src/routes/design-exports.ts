@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyPluginAsync } from "fastify";
-import { z } from "zod";
+import { z } from "zod/v3";
 import { readDesign } from "../services/design-documents.js";
 import {
   designBinary,

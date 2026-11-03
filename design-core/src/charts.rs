@@ -254,6 +254,7 @@ pub fn compose_chart(
         NodeStyle::default(),
         NodeKind::Group {
             clip_content: false,
+            mask: None,
         },
         z_index,
     );
