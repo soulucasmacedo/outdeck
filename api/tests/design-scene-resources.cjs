@@ -49,3 +49,13 @@ test('declarative photo assets retain search authorization and reference images 
  await assert.rejects(prepareSceneResources(base(),raw,input=>resolveDesignImage(input,context)),error=>error.code==='DESIGN_IMAGE_SEARCH');
  raw.resources.images=[{id:'hero',source:'reference',source_id:'private-reference'}];await assert.rejects(prepareSceneResources(base(),raw,input=>resolveDesignImage(input,context)),error=>error.code==='DESIGN_REFERENCE_PLACEMENT');
 });
+test('known SVG aliases repair a path wrapper and image opacity without inventing content or fetching a URL',async t=>{
+ await storage(t);const raw=plan();raw.resources.svgs=[{id:'mark',svg:'<svg viewBox="0 0 10 10"><path d="M0 0L10 10" stroke="#000000"/></svg>'}];raw.artboards[0].nodes.push({id:'graphic',kind:'path',box:[0,400,100,100],asset_ref:'svg:mark',image_style:{opacity:.9}});
+ const prepared=await prepareSceneResources(base(),raw),node=prepared.scene.artboards[0].nodes[1];assert.equal(node.kind,'image');assert.equal(node.style.opacity,.9);assert.equal(node.image_style.opacity,undefined);assert.equal(node.asset_ref,undefined);assert.ok(node.asset_id);
+});
+
+test('explicit real catalog IDs on text resolve without a namespace or redundant registration call',async()=>{
+ const raw=plan();raw.resources.fonts=[];raw.direction={...raw.direction,font_id:'gf-anton-400-normal'};raw.artboards[0].nodes[0].font_id='gf-barlowcondensed-400-normal';const before=JSON.stringify(raw),prepared=await prepareSceneResources(base(),raw);
+ assert.equal(JSON.stringify(raw),before);assert.equal(prepared.scene.direction.font_id,'font:gf-anton-400-normal');assert.equal(prepared.scene.artboards[0].nodes[0].font_id,'font:gf-barlowcondensed-400-normal');assert.ok(prepared.document.fonts['font:gf-barlowcondensed-400-normal']);assert.equal(prepared.operations.filter(op=>op.op==='font.put').length,2);
+ const unknown=plan();unknown.resources.fonts=[];unknown.artboards[0].nodes[0].font_id='gf-not-a-real-font';const unresolved=await prepareSceneResources(base(),unknown);assert.throws(()=>compileScene(unresolved.document,unresolved.scene,'request','task'),e=>e.code==='DESIGN_FONT_MISSING');
+});

@@ -1,6 +1,7 @@
 import {z} from 'zod/v3';
 import type {DesignDocument} from '@outdeck/design-model';
 import {designNodeBounds,type DesignIssue} from './design-review.js';
+import {DesignError} from './design-core.js';
 
 const nodeId=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),note=z.string().trim().min(1).max(400);
 export const compositionIntentSchema=z.object({
@@ -9,11 +10,33 @@ export const compositionIntentSchema=z.object({
   focal_nodes:z.array(nodeId).min(1).max(8),
   reading_order:z.array(nodeId).min(1).max(20),
   negative_space:note,
+  typography_policy:z.enum(['fit','strict']).default('fit'),
+  flow_policy:z.enum(['reading_order','fixed']).default('reading_order'),
   overlaps:z.array(z.object({front:nodeId,back:nodeId,purpose:note}).strict()).max(20).default([]),
   bleed_nodes:z.array(nodeId).max(20).default([]),
   reference_adaptations:z.array(z.object({reference_id:z.string().min(1).max(160),principle:note,application:note,node_ids:z.array(nodeId).min(1).max(20)}).strict()).max(8).default([]),
 }).strict();
 export type CompositionIntent=z.infer<typeof compositionIntentSchema>;
+
+/** Infer omitted layer numbers from semantic front/back intent. Explicit
+ * conflicting numbers remain visible to preflight instead of being overwritten. */
+export function compositionLayers(nodes:Array<{id:string;kind:string;parent?:string;z_index?:number}>,intent?:CompositionIntent){
+  const layers=new Map(nodes.map((node,index)=>[node.id,node.z_index??(intent&&node.kind==='text'?1000+index:index)]));
+  if(!intent)return layers;
+  const byId=new Map(nodes.map(node=>[node.id,node])),links=intent.overlaps.filter(link=>byId.get(link.front)?.parent===byId.get(link.back)?.parent);
+  const visiting=new Set<string>(),visited=new Set<string>();
+  function visit(id:string){if(visiting.has(id))throw new DesignError(422,'DESIGN_COMPOSITION_CYCLE','As relações de frente/fundo formam um ciclo.');if(visited.has(id))return;visiting.add(id);for(const link of links.filter(link=>link.back===id))visit(link.front);visiting.delete(id);visited.add(id);}
+  for(const node of nodes)visit(node.id);
+  for(let pass=0;pass<=nodes.length*2;pass++){
+    let changed=false;
+    for(const link of links){const front=byId.get(link.front),back=byId.get(link.back);if(!front||!back||layers.get(front.id)!>layers.get(back.id)!)continue;
+      if(front.z_index===undefined){layers.set(front.id,layers.get(back.id)!+1);changed=true;}
+      else if(back.z_index===undefined){layers.set(back.id,layers.get(front.id)!-1);changed=true;}
+    }
+    if(!changed)return layers;
+  }
+  throw new DesignError(422,'DESIGN_COMPOSITION_LAYERS','As camadas explícitas e as relações declaradas não podem ser conciliadas.');
+}
 
 /** Geometry diagnostics are advisory. They never impose a style or rewrite art. */
 export function reviewComposition(document:DesignDocument,boards=document.artboards.map(board=>board.id)){

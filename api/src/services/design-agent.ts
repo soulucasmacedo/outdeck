@@ -32,6 +32,8 @@ import {reviewComposition} from './design-composition-intent.js';
 import {CREATIVE_SYSTEM_PROMPT} from './design-creative-prompt.js';
 import {prepareSceneResources} from './design-scene-resources.js';
 import {resolveDesignImage} from './design-images.js';
+import {fitSceneTypography} from './design-scene-typography.js';
+import {compileReferenceComposition,referenceGuidanceRequested} from './design-reference-composition.js';
 import {createDesignDelivery,designDeliveryIntent,deliveryFromMessage,type DesignArtifact,type DeliveryInput,type DesignRender} from './design-delivery.js';
 
 export interface AgentInput {
@@ -1103,6 +1105,7 @@ export async function runDesignAgentTurn(
           document: sceneBrief(state.document, generation || all ? undefined : target,textEditOnly?semanticTextRole:undefined),
           edit_scope:all?'document':input.scope??'page',
           reference_ideas:referenceIdeas,
+          reference_guided_creation:generation&&process.env.DESIGN_FREE_COMPOSITION==='1'&&[...referenceIdeas,...visualReferences].some(source=>Array.isArray((source as any).studies)||(source as any).anatomy)&&/refer[eê]ncia|inspirad|reference/.test((task.context.brief??input.message).toLowerCase()),
           visual_references:visualReferences,
           creative_context:generation&&process.env.DESIGN_FREE_COMPOSITION==='1'?buildCreativeContext(task.context.brief??input.message,state.document,task.context.generation_plan?.formats??(task.context.generation_plan?[{width:task.context.generation_plan.width,height:task.context.generation_plan.height}]:[]),[...referenceIdeas,...visualReferences]):undefined,
           pending_visual_reference:task.context.pending_visual_reference,
@@ -1166,7 +1169,8 @@ export async function runDesignAgentTurn(
             if(result.message)appliedDescriptions.push(result.message);
             results.push({tool:proposal.name,ok:true,...result});continue;
           }
-          const tool=toolSchema.parse(proposal);
+          const normalized=proposal.name==='compose_reference_scene'?{name:'compose_scene',...compileReferenceComposition(proposal,[...referenceIdeas,...visualReferences])}:proposal;
+          const tool=toolSchema.parse(normalized);
           if(discussionOnly&&!['inspect_scene','search_images'].includes(tool.name))throw new DesignError(422,'DESIGN_DISCUSSION_ONLY','O usuário pediu uma explicação ou sugestão. Converse sem alterar o documento.');
           if(tool.name==='compose_scene'){
             const plan=task.context.generation_plan;
@@ -1175,16 +1179,23 @@ export async function runDesignAgentTurn(
             const {name,...raw}=tool;const resources=await prepareSceneResources(state.document,scenePlanSchema.parse(raw),async image=>{
               const key=image.source+':'+image.id;if(preparedImages.has(key))return preparedImages.get(key)!;
               const asset=await resolveDesignImage(image,{document:()=>state.document,principal:turn.principal,message:input.message,media:deps.media,canImportPhoto:id=>searched.has(id)});preparedImages.set(key,asset);return asset;
-            }),scene=resources.scene;
+            });let scene=resources.scene;
             const sourceIds=new Set([...referenceIdeas,...visualReferences].map(source=>source.id));
             if(scene.artboards.some(board=>board.intent?.reference_adaptations.some(link=>!sourceIds.has(link.reference_id))))throw new DesignError(422,'DESIGN_COMPOSITION_SOURCE','A adaptação deve citar uma referência realmente fornecida neste contexto. Não invente IDs ou atribuições.');
             const title=scene.artboards[0].nodes.find(node=>node.kind==='text'&&node.role==='title')??scene.artboards[0].nodes.find(node=>node.kind==='text');
             if(normalize(scene.title)===normalize(input.message)||title?.text&&normalize(title.text)===normalize(input.message))throw new DesignError(422,'DESIGN_BRIEF_AS_TITLE','Escreva um título editorial curto; o briefing é contexto, não o título da arte.');
             assertSceneFormats(scene.artboards,plan.formats);
-            const compiled=compileScene(resources.document,scene,plan.request_id,task.id);
-            const preview=await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:[...resources.operations,...compiled.flatMap(part=>part.operations)]},signal);
+            let compiled=compileScene(resources.document,scene,plan.request_id,task.id);
+            let preview=await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:[...resources.operations,...compiled.flatMap(part=>part.operations)]},signal);
             if(!preview.document)throw new DesignError(502,'DESIGN_SCENE_PREVIEW','O núcleo não confirmou a prévia da composição.');
             const boardIds=new Set(compiled.map(part=>part.board.id)),glyphs=await designGlyphIssues({...preview.document,nodes:Object.fromEntries(Object.entries(preview.document.nodes).filter(([,node])=>boardIds.has(node.artboard_id)))});if(glyphs.length)throw new DesignError(422,'DESIGN_SCENE_GLYPHS',`Há caracteres ausentes nas fontes: ${glyphs.slice(0,8).map(issue=>`${issue.node_id}: ${issue.characters.join(' ')}`).join('; ')}. Use SVG/paths para ícones ou uma fonte que contenha os caracteres, sem apagar conteúdo solicitado.`);
+            const fitted=await fitSceneTypography(scene,preview.document,[...boardIds]);
+            if(fitted.changes.length){
+              scene=fitted.scene;compiled=compileScene(resources.document,scene,plan.request_id,task.id);
+              preview=await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:[...resources.operations,...compiled.flatMap(part=>part.operations)]},signal);
+              if(!preview.document)throw new DesignError(502,'DESIGN_SCENE_PREVIEW','O núcleo não confirmou a tipografia ajustada.');
+              emit('activity',{phase:'typography_preview',label:`Prévia ajustada em ${fitted.changes.length} relação(ões) de tipografia e leitura`,changes:fitted.changes});
+            }
             const compositionReview=reviewComposition(preview.document,[...boardIds]);
             const brokenPromises=compositionReview.issues.filter(issue=>['COMPOSITION_IMAGE_PROMISE','COMPOSITION_DATA_PROMISE','COMPOSITION_LAYER_ORDER'].includes(issue.code));
             if(brokenPromises.length)throw new DesignError(422,'DESIGN_COMPOSITION_MISMATCH',brokenPromises.slice(0,4).map(issue=>issue.message).join(' '));

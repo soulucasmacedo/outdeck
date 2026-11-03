@@ -50,6 +50,13 @@ export async function designAgentModel(
   let availableFunctions=context?.text_edit_only?designFunctions.filter(tool=>tool.function.name==='edit_text'):designFunctions;
   if(context?.discussion_only)availableFunctions=availableFunctions.filter(tool=>['inspect_scene','search_images',...designReadOnlyExtensions].includes(tool.function.name));
   if(context?.free_composition_required)availableFunctions=availableFunctions.filter(tool=>!['compose_deck','compose_slide'].includes(tool.function.name));
+  if(kind==='generation'&&context?.free_composition_required&&context?.creation_request&&!context?.discussion_only){
+    // Scene creation needs resources and composition, not tools for modifying
+    // objects that do not exist yet. Editing keeps the full original toolbox.
+    const creationTools=new Set(['compose_scene','compose_reference_scene','search_images','search_svgs','search_fonts','search_palettes','search_textures','list_reference_images','create_chartjs']);
+    availableFunctions=availableFunctions.filter(tool=>creationTools.has(tool.function.name));
+    if(context.reference_guided_creation)availableFunctions=availableFunctions.filter(tool=>tool.function.name!=='compose_scene');
+  }
   if(context?.approval_required)availableFunctions=availableFunctions.map(tool=>tool.function.name==='compose_deck'?{...tool,function:{...tool.function,parameters:{...tool.function.parameters,required:[...new Set([...tool.function.parameters.required,'direction'])]}}}:tool);
   await reserveAcceptanceCall(kind,model);
   const response = await fetch(

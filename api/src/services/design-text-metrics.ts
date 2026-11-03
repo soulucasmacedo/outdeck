@@ -26,8 +26,9 @@ export async function measureDesignText(document:DesignDocument,node:Extract<Nod
    if(token.includes('\n')){for(const part of token.split('\n').slice(1))flush();continue;}
    const tokenWidth=measure(token),lineHeight=run.font_size*(node.text.line_height??1.2);
    if(node.text.wrap!==false&&width&&width+tokenWidth>node.frame.w){flush();if(/^\s+$/.test(token))continue;}
-   if(node.text.wrap!==false&&tokenWidth>node.frame.w){for(const char of Array.from(token)){const cw=measure(char);if(width&&width+cw>node.frame.w)flush();text+=char;width+=cw;height=Math.max(height,lineHeight);}}
-   else{text+=token;width+=tokenWidth;height=Math.max(height,lineHeight);}
+   // Match the Rust renderer: wrap between words, never split a long display
+   // word into character lines. Its actual width must drive fitting.
+   text+=token;width+=tokenWidth;height=Math.max(height,lineHeight);
   }
  }if(text||!lines.length)flush();
  const measuredWidth=Math.max(0,...lines.map(l=>l.width)),measuredHeight=lines.reduce((n,l)=>n+l.height,0);

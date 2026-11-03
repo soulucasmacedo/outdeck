@@ -1,5 +1,5 @@
 import type {Asset,DesignDocument,Font,Operation} from '@outdeck/design-model';
-import {registerDesignFont} from './design-fonts.js';
+import {registerDesignFont,googleFontFamilies} from './design-fonts.js';
 import {registerSvg} from './design-svg.js';
 import {scenePlanSchema,type ScenePlan} from './design-scene.js';
 import {DesignError} from './design-core.js';
@@ -26,7 +26,19 @@ export async function prepareSceneResources(document:DesignDocument,raw:ScenePla
     }
     prepared.fonts[font.id]=font;operations.push({op:'font.put',font});
   };
-  for(const variant of new Set(scene.resources?.fonts??[])){
+  const catalogIds=new Set(googleFontFamilies.flatMap(family=>family.variants.map(variant=>variant.id))),fontIds=new Set(scene.resources?.fonts??[]);
+  // A real catalog variant explicitly selected on text is an unambiguous font
+  // request. Accept its bare ID as well as the canonical font: namespace.
+  const canonicalFont=(id:string|undefined)=>{
+    if(!id||prepared.fonts[id])return id;
+    const variant=id.startsWith('font:')?id.slice(5):id;
+    if(!catalogIds.has(variant))return id;
+    fontIds.add(variant);return 'font:'+variant;
+  };
+  scene.direction.font_id=canonicalFont(scene.direction.font_id);
+  for(const board of scene.artboards)for(const node of board.nodes)if(node.kind==='text')node.font_id=canonicalFont(node.font_id);
+  if(fontIds.size>8)throw new DesignError(422,'DESIGN_SCENE_FONT_LIMIT','Use até oito variantes por composição.');
+  for(const variant of fontIds){
     const font=await registerDesignFont(variant);
     for(const operation of font.operations){if(operation.op==='asset.put')addAsset(operation.asset);else if(operation.op==='font.put')addFont(operation.font);}
   }
@@ -46,8 +58,16 @@ export async function prepareSceneResources(document:DesignDocument,raw:ScenePla
     addAsset(asset);aliases.set(item.id,asset.id);
   }
   for(const board of scene.artboards)for(const node of board.nodes){
+    if(node.image_style?.opacity!==undefined){
+      const opacity=node.image_style.opacity;if(typeof opacity!=='number'||opacity<0||opacity>1||(node.style?.opacity!==undefined&&node.style.opacity!==opacity))throw new DesignError(422,'DESIGN_SCENE_IMAGE_STYLE','A opacidade precisa ser um valor coerente entre 0 e 1.');
+      node.style={...node.style,opacity};delete node.image_style.opacity;
+    }
     if(!node.asset_ref)continue;
+    // Accept the unambiguous namespace notation used by some native-function
+    // models. A referenced SVG is an image asset, not a path with no commands.
+    if(!aliases.has(node.asset_ref)&&/^svg:/.test(node.asset_ref)&&aliases.has(node.asset_ref.slice(4)))node.asset_ref=node.asset_ref.slice(4);
     const asset=aliases.get(node.asset_ref);
+    if(node.kind==='path'&&!node.commands?.length&&asset&&prepared.assets[asset]?.media_type==='image/svg+xml')node.kind='image';
     if(node.kind!=='image'||!asset||(node.asset_id&&node.asset_id!==asset))throw new DesignError(422,'DESIGN_SCENE_RESOURCE_ID','asset_ref deve apontar para uma imagem ou SVG declarado e ser usado em um objeto de imagem.');
     node.asset_id=asset;delete node.asset_ref;
   }

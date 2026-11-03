@@ -2,7 +2,7 @@ import {z} from 'zod/v3';
 import type {Artboard,DesignDocument,Node,NodeStyle,Operation,Paint,PathData,TextRun} from '@outdeck/design-model';
 import {directionSchema} from './design-proposals.js';
 import {DesignError} from './design-core.js';
-import {compositionIntentSchema} from './design-composition-intent.js';
+import {compositionIntentSchema,compositionLayers} from './design-composition-intent.js';
 const id=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),number=z.number().finite();
 const color=z.string().regex(/^#[a-f\d]{6}([a-f\d]{2})?$/i);
 export const sceneNodeSchema=z.object({
@@ -10,11 +10,12 @@ export const sceneNodeSchema=z.object({
  box:z.tuple([number,number,number.positive().max(100000),number.positive().max(100000)]),
  parent:id.optional(),name:z.string().max(160).optional(),rotation:number.optional(),z_index:z.number().int().optional(),
  text:z.string().max(8000).optional(),size:number.positive().max(2000).optional(),font_id:z.string().max(160).optional(),
+ text_fit:z.enum(['fill','shrink']).optional(),
  color:color.optional(),fill:color.optional(),radius:number.min(0).optional(),
  style:z.record(z.unknown()).optional(),text_style:z.record(z.unknown()).optional(),
  commands:z.array(z.record(z.unknown())).max(2000).optional(),fill_rule:z.enum(['nonzero','evenodd']).optional(),
  asset_id:z.string().max(160).optional(),fit:z.enum(['cover','contain','stretch']).optional(),
- asset_ref:id.optional(),
+ asset_ref:z.string().regex(/^(?:svg:)?[a-zA-Z0-9_-]{1,80}$/).transform(value=>value.startsWith('svg:')?value.slice(4):value).optional(),
  image_style:z.record(z.unknown()).optional(),clip:z.boolean().optional(),role:z.string().max(80).optional(),
 }).strict();
 export const scenePlanSchema=z.object({
@@ -44,10 +45,11 @@ export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:str
     if(new Set(intent.reading_order).size!==intent.reading_order.length)throw new DesignError(422,'DESIGN_COMPOSITION_TARGET','A ordem de leitura não deve repetir o mesmo objeto.');
   }
   const compiled=new Map<string,Node>();
+  const layers=compositionLayers(spec.nodes,spec.intent);
   for(const item of spec.nodes){
    if(item.parent&&!ids.has(item.parent))throw new DesignError(422,'DESIGN_SCENE_PARENT','O grupo pai não existe nesta prancheta.');
    const style:NodeStyle={...(item.fill?{fills:[scenePaint(item.fill)]}:{}),...(item.radius!==undefined?{corner_radii:{tl:item.radius,tr:item.radius,br:item.radius,bl:item.radius}}:{}),...item.style};
-   const base={id:`${boardId}:${item.id}`,artboard_id:boardId,parent_id:item.parent?`${boardId}:${item.parent}`:undefined,name:item.name??item.id,frame:{x:item.box[0],y:item.box[1],w:item.box[2],h:item.box[3]},rotation:item.rotation??0,z_index:item.z_index??spec.nodes.indexOf(item),style,metadata:{generation_request_id:requestId,generation_task_id:taskId,scene_node_id:item.id,semantic_role:item.role??(item.kind==='text'&&spec.nodes.filter(n=>n.kind==='text')[0]===item?'title':'decoration'),...(spec.intent?.bleed_nodes.includes(item.id)?{allow_bleed:true}:{})}};
+   const base={id:`${boardId}:${item.id}`,artboard_id:boardId,parent_id:item.parent?`${boardId}:${item.parent}`:undefined,name:item.name??item.id,frame:{x:item.box[0],y:item.box[1],w:item.box[2],h:item.box[3]},rotation:item.rotation??0,z_index:layers.get(item.id),style,metadata:{generation_request_id:requestId,generation_task_id:taskId,scene_node_id:item.id,semantic_role:item.role??(item.kind==='text'&&spec.nodes.filter(n=>n.kind==='text')[0]===item?'title':'decoration'),...(item.text_fit?{text_fit:item.text_fit}:{}),...(spec.intent?.bleed_nodes.includes(item.id)?{allow_bleed:true}:{})}};
    let node:Node;
    if(item.kind==='text'){
     if(!item.text?.trim())throw new DesignError(422,'DESIGN_SCENE_TEXT','Objetos de texto precisam de conteúdo.');

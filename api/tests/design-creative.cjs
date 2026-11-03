@@ -5,6 +5,8 @@ const {selectChatVisualReferences}=require('../dist/services/design-briefing-mod
 const {buildCreativeContext}=require('../dist/services/design-creative-context.js');
 const {compileScene}=require('../dist/services/design-scene.js');
 const {reviewComposition}=require('../dist/services/design-composition-intent.js');
+const {compositionLayers}=require('../dist/services/design-composition-intent.js');
+const {fitSceneTypography}=require('../dist/services/design-scene-typography.js');
 const {designCore}=require('../dist/services/design-core.js');
 const {runDesignAgentTurn}=require('../dist/services/design-agent.js');
 const {planHash}=require('../dist/services/design-proposals.js');
@@ -13,7 +15,7 @@ const example=()=>JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../docs/
 const region=(id,priority=3)=>({id,role:id,kind:'typography',frame:{x:.1,y:.2,w:.8,h:.3},description:'Texto amplo com escala editorial.',layer_order:10,intentional_overlap:false,priority});
 const anatomy=()=>({aspect_ratio:{width:4,height:5},focal_point:'A palavra principal ocupa a massa dominante.',reading_order:['title','support'],regions:[region('title',1),region('support',3)],relationships:[{from:'title',to:'support',relation:'contrast',purpose:'Escala do título contrasta com texto de apoio.'}],negative_space:'A área inferior cria uma pausa visual.',adaptation_rules:['Recompor quebras ao mudar a proporção.']});
 const direction={concept:'A ideia ganha presença pela tipografia e pelo espaço.',typography:'Manrope em duas escalas com papéis claros.',imagery:'Somente tipografia editável e um traço vetorial.',rhythm:'Foco no título, apoio curto e pausa na parte inferior.',palette:{paper:'#F4EFE4',ink:'#182D25',accent:'#ED572E',muted:'#676F66',card:'#D4DECF',alternate:'#F3C75B'}};
-const intent=()=>({thesis:'Duas escalas de texto criam foco e leitura editorial.',dominant_medium:'typography',focal_nodes:['title'],reading_order:['title','support'],negative_space:'Pausa abaixo da mensagem, agrupada no eixo esquerdo.',overlaps:[],bleed_nodes:[],reference_adaptations:[]});
+const intent=()=>({thesis:'Duas escalas de texto criam foco e leitura editorial.',dominant_medium:'typography',focal_nodes:['title'],reading_order:['title','support'],negative_space:'Pausa abaixo da mensagem, agrupada no eixo esquerdo.',typography_policy:'fit',flow_policy:'reading_order',overlaps:[],bleed_nodes:[],reference_adaptations:[]});
 const scene=()=>({title:'Uma ideia ganha forma',direction,artboards:[{name:'Cartaz editorial',width:1080,height:1350,background:'#F4EFE4',intent:intent(),nodes:[{id:'title',kind:'text',box:[72,210,936,300],text:'Dê forma.',font_id:'font:manrope',size:120,color:'#182D25',role:'title',text_style:{wrap:false,line_height:1.1}},{id:'support',kind:'text',box:[76,650,800,120],text:'Uma conversa. Um novo começo.',font_id:'font:manrope',size:32,color:'#182D25',role:'body'}]}]});
 function env(t,values){const before={};for(const [key,value]of Object.entries(values)){before[key]=process.env[key];process.env[key]=value;}t.after(()=>{for(const [key,value]of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;});}
 
@@ -66,6 +68,21 @@ test('composition diagnostics distinguish an accidental text collision from a de
  assert.ok(reviewComposition(await compile(plan)).issues.some(issue=>issue.code==='COMPOSITION_TEXT_COLLISION'));
  plan.artboards[0].intent.overlaps=[{front:'support',back:'title',purpose:'Sobreposição tipográfica deliberada.'}];assert.equal(reviewComposition(await compile(plan)).issues.some(issue=>issue.code==='COMPOSITION_TEXT_COLLISION'),false);
  const broken=scene();broken.artboards[0].intent.dominant_medium='photography';assert.ok(reviewComposition(await compile(broken)).issues.some(issue=>issue.code==='COMPOSITION_IMAGE_PROMISE'));
+});
+test('semantic layers resolve omitted z indexes while explicit layers and legacy scenes remain intact',()=>{
+ const nodes=[{id:'title',kind:'text'},{id:'art',kind:'path'}],planned={...intent(),overlaps:[{front:'title',back:'art',purpose:'Texto na frente do grafismo.'}]};
+ const layers=compositionLayers(nodes,planned);assert.ok(layers.get('title')>layers.get('art'));assert.equal(compositionLayers(nodes).get('title'),0);
+ const explicit=compositionLayers([{...nodes[0],z_index:1},{...nodes[1],z_index:2}],planned);assert.equal(explicit.get('title'),1);assert.equal(explicit.get('art'),2);
+ const cycle={...planned,overlaps:[...planned.overlaps,{front:'art',back:'title',purpose:'Uma contradição.'}]};assert.throws(()=>compositionLayers(nodes,cycle),e=>e.code==='DESIGN_COMPOSITION_CYCLE');
+});
+test('bounded typography fitting preserves words and scale hierarchy, with reading-order flow and strict opt-out',async()=>{
+ const plan=scene(),board=plan.artboards[0];board.nodes[0].box=[72,210,936,110];board.nodes[1].box=[76,260,800,120];const doc=await compile(plan),fit=await fitSceneTypography(plan,doc,[doc.artboards[0].id]),result=fit.scene.artboards[0];
+ assert.ok(fit.changes.some(change=>change.kind==='fit'));assert.ok(fit.changes.some(change=>change.kind==='flow'));assert.equal(result.nodes[0].text,board.nodes[0].text);assert.ok(result.nodes[0].size>=120*.65);assert.ok(result.nodes[0].size<120);assert.ok(Math.abs(result.nodes[0].size/result.nodes[1].size-120/32)<.01);assert.ok(result.nodes[1].box[1]>=result.nodes[0].box[1]+result.nodes[0].box[3]);
+ board.intent.typography_policy='strict';board.intent.flow_policy='fixed';assert.equal((await fitSceneTypography(plan,doc,[doc.artboards[0].id])).changes.length,0);
+});
+test('calibration examples are complete native scenes with real declared fonts, not reference bitmaps',async()=>{
+ const examples=require('../dist/services/design-calibration-examples.json'),{scenePlanSchema}=require('../dist/services/design-scene.js'),{prepareSceneResources}=require('../dist/services/design-scene-resources.js');
+ for(const example of examples){const plan=scenePlanSchema.parse(example.scene);assert.ok(plan.artboards[0].nodes.length>=10);assert.ok(!plan.artboards[0].nodes.some(node=>node.kind==='image'));const base=(await designCore({action:'create',id:randomUUID()})).document,prepared=await prepareSceneResources(base,plan);assert.ok(prepared.operations.length);assert.doesNotThrow(()=>compileScene(prepared.document,prepared.scene,randomUUID(),randomUUID()));}
 });
 
 async function agentFixture(){

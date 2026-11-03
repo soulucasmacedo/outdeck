@@ -10,3 +10,7 @@ test('rich catalog icons are resolved from managed files and become editable nat
  const icon=catalog.results.find(item=>item.library==='phosphor'),source=await catalogSvg(icon.id,'bold');const ops=svgNativePaths(source.svg,'board',{x:10,y:20,w:128,h:128},'icon-test');assert.ok(ops?.length>1);assert.equal(ops[0].node.kind,'group');assert.ok(ops.slice(1).every(op=>op.node.kind==='path'));
  const complex='<svg viewBox="0 0 100 100"><defs><linearGradient id="g"><stop stop-color="#FFFFFF"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>';assert.equal(svgNativePaths(complex,'board',{x:0,y:0,w:100,h:100},'complex'),null);
 });
+test('raw SVG normalizes complete URL-encoded hex paints without decoding references or executable XML',()=>{
+ const raw='<svg viewBox="0 0 100 100"><path d="M0 0L100 100" stroke="%23000000" fill="%23fff"/></svg>',svg=sanitizeDesignSvg(raw).svg;assert.ok(svg.includes('stroke="#000000"'));assert.ok(svg.includes('fill="#fff"'));
+ assert.throws(()=>sanitizeDesignSvg('<svg><use href="%23local"/></svg>'),e=>e.code==='DESIGN_SVG_UNSAFE');
+});

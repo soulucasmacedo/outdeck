@@ -498,3 +498,34 @@ fn blend_if_exports_use_real_compositor_and_report_vector_fallback() {
     assert_eq!(pptx.receipt.fidelity, "hybrid");
     assert!(zip_xml(&pptx.data, "ppt/slides/slide1.xml").contains("OutDeck"));
 }
+
+#[test]
+fn svg_image_uses_safe_pptx_rendering_and_keeps_later_text_editable() {
+    let mut r = request(Format::Pptx);
+    r.document.assets.insert(
+        "asset:svg".into(),
+        serde_json::from_value(json!({
+            "id":"asset:svg","kind":"image","uri":"managed.svg","media_type":"image/svg+xml"
+        }))
+        .unwrap(),
+    );
+    add_node(
+        &mut r.document,
+        json!({"id":"node:svg","artboard_id":"board:1","name":"Original illustration","kind":"image","frame":{"x":220,"y":20,"w":100,"h":100},"z_index":2,"image":{"asset_id":"asset:svg","fit":"contain"}}),
+    );
+    r.assets.insert("asset:svg".into(), STANDARD.encode(br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#e85b16" d="M0 0H100V100H0Z"/></svg>"##));
+    let result = export(&r).unwrap();
+    assert_eq!(result.receipt.fidelity, "hybrid");
+    assert!(result.receipt.warnings.iter().any(
+        |w| w.code == "PPTX_SAFE_PREFIX_RASTERIZED" && w.node_id.as_deref() == Some("node:svg")
+    ));
+    assert!(zip_xml(&result.data, "ppt/slides/slide1.xml").contains("OutDeck"));
+    let mut zip = zip::ZipArchive::new(Cursor::new(&result.data)).unwrap();
+    let mut bytes = Vec::new();
+    zip.by_name("ppt/media/image1.png")
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let image = image::load_from_memory(&bytes).unwrap().to_rgba8();
+    assert_eq!(image.get_pixel(250, 50).0, [232, 91, 22, 255]);
+}
