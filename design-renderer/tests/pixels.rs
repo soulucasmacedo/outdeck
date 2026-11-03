@@ -90,7 +90,7 @@ fn optical_font_family_is_visible_and_matches_embedded_svg_css() {
     let scene = resolve_document(&doc).unwrap();
     let svg = design_renderer::scene_artboard_svg(&scene, "a", &assets).unwrap();
     assert!(svg.contains("font-family:'DM Sans 9pt'"));
-    assert!(svg.contains("font-family=\"DM Sans 9pt\""));
+    assert!(svg.contains("font-family=\"&apos;DM Sans 9pt&apos;\""));
     let image = render_scene_cpu(&scene, &Default::default(), &assets).unwrap();
     assert!(image.rgba.chunks_exact(4).any(|pixel| pixel[0] < 100));
 }

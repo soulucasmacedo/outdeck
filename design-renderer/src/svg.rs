@@ -14,6 +14,15 @@ fn embedded_font_family(font: &Value, bytes: &[u8]) -> RenderResult<String> {
         }))
         .unwrap_or_else(|| string(font, "family", "Manrope").to_owned()))
 }
+fn css_font_family(family: &str) -> String {
+    family.chars().map(|c| {
+        if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+            c.to_string()
+        } else {
+            format!("\\{:x} ", c as u32)
+        }
+    }).collect()
+}
 
 pub(crate) fn num(v: &Value, key: &str, default: f64) -> f64 {
     v.get(key).and_then(Value::as_f64).unwrap_or(default)
@@ -270,7 +279,9 @@ impl<'a> SvgContext<'a> {
                 let (font, bytes) = self.font(string(run, "font_id", "font:manrope"))?;
                 // Static Google instances may keep a different internal family name.
                 // Match fontdb using the actual bytes, preserving the catalog's display name.
-                let family = xml(&embedded_font_family(font, bytes)?);
+                // CSS font-family values containing numeric tokens ("DM Sans 9pt")
+                // must be quoted, including inside an SVG presentation attribute.
+                let family = xml(&format!("'{}'", css_font_family(&embedded_font_family(font, bytes)?)));
                 let weight = num(font, "weight", 400.0);
                 let style = xml(string(font, "style", "normal"));
                 let fallback = serde_json::json!({"type":"solid","color":[0,0,0,1]});
@@ -548,16 +559,7 @@ pub fn scene_artboard_svg(
     {
         let id = string(font, "asset_id", "");
         if let Some(bytes) = assets.bytes.get(id) {
-            let family = embedded_font_family(font, bytes)?
-                .chars()
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' {
-                        c.to_string()
-                    } else {
-                        format!("\\{:x} ", c as u32)
-                    }
-                })
-                .collect::<String>();
+            let family = css_font_family(&embedded_font_family(font, bytes)?);
             ctx.defs += &format!(
                 "<style>@font-face{{font-family:'{}';font-style:{};font-weight:{};src:url(data:font/ttf;base64,{})}}</style>",
                 xml(&family),
