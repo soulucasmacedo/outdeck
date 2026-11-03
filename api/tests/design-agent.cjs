@@ -23,6 +23,15 @@ test('an operator may cap a turn at one model call without provider retries',asy
   assert.equal(invalid.error_code,'DESIGN_AI_CONFIG');assert.equal(calls,1);
 });
 
+test('written page quantities reach the model and revise a pending direction without counting later articles',async t=>{
+ const keys=['DESIGN_FREE_COMPOSITION','DESIGN_ART_DIRECTION_APPROVAL'],old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));Object.assign(process.env,{DESIGN_FREE_COMPOSITION:'0',DESIGN_ART_DIRECTION_APPROVAL:'1'});
+ t.after(()=>{for(const[k,v]of Object.entries(old))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ const f=await fixture(0);let count=2,calls=0;const model=async messages=>{calls++;const context=JSON.parse(messages.findLast(m=>m.role==='user').content);assert.equal(context.creation_request.count,count);return composition(count);};
+ assert.equal((await f.run('Crie duas páginas de apresentação: uma capa e uma página de conteúdo',{model})).status,'waiting');assert.equal(f.task.context.generation_plan.count,2);assert.equal(f.state.document.artboards.length,0);
+ count=3;assert.equal((await f.run('Prefiro três páginas',{model})).status,'waiting');assert.equal(f.task.context.generation_plan.count,3);assert.equal(calls,2);
+ assert.equal((await f.run('aprovo',{model:async()=>{throw Error('Approval cannot generate');}})).status,'completed');assert.equal(f.state.document.artboards.length,3);
+});
+
 async function fixture(boards=1,withCard=false,withImage=false,withText=false){
   let document=(await designCore({action:'create',id:randomUUID(),title:'Design de teste'})).document;
   const operations=Array.from({length:boards},(_,i)=>({op:'artboard.add',artboard:{id:`board-${i+1}`,name:`Página ${i+1}`,frame:{x:i*1500,y:0,w:1440,h:900},background:{type:'solid',color:[1,1,1,1]}}}));

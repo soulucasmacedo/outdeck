@@ -4,6 +4,7 @@ import { designFunctions } from "./design-agent-functions.js";
 import {designReadOnlyExtensions} from './design-tool-extensions.js';
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import {publicDesignModelText} from './design-model-public-text.js';
 import { randomUUID } from "node:crypto";
 
 export type DesignModelKind = "chat" | "generation";
@@ -116,7 +117,7 @@ export async function designAgentModel(
   const message = choice?.message ?? body.result ?? {};
   const content = message.content ?? message.response ?? "";
   const calls = message.tool_calls ?? [];
-  const publicContent=typeof content==='string'?content.replace(/<(think|analysis)>[\s\S]*?<\/\1>/gi,'').replace(/<(?:think|analysis)>[\s\S]*$/gi,'').trim():'';
+  const publicContent=publicDesignModelText(content);
   // Acceptance captures only final output/tool proposals, never tokens or private reasoning.
   const capture = process.env.DESIGN_AI_CAPTURE_DIR;
   if (process.env.DESIGN_STUDIO_ACCEPTANCE === "1" && capture) {
@@ -153,6 +154,8 @@ export async function designAgentModel(
       "O modelo não retornou uma proposta completa.",
     );
   const reply = publicContent;
+  if(!reply&&!calls.length&&/<\|(?:channel|meta_sep|start|im_start|call|ghissue)\|>/.test(content))
+    throw new DesignError(502,'DESIGN_AI_PROTOCOL','O provedor retornou uma resposta de protocolo incompleta. Nenhum comando foi aplicado; o briefing foi preservado.');
   if (calls.length) {
     const tools = calls.map((call: any) => {
       const fn = call?.function ?? call;
@@ -207,7 +210,7 @@ export async function designAgentModel(
         ) &&
         (typeof parsed.reply === "string" || Array.isArray(parsed.tools))
       )
-        return parsed;
+        return {...parsed,...(typeof parsed.reply==='string'?{reply:publicDesignModelText(parsed.reply)}:{})};
     } catch {
       /* A conversational answer does not need to be JSON. */
     }

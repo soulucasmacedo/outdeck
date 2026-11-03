@@ -1,12 +1,12 @@
 import type {DesignDocument,Operation,Paint} from '@outdeck/design-model';
 import {DesignError} from './design-core.js';
 import {scenePaint} from './design-scene.js';
+import {contrastRatio} from './design-contrast.js';
+export {contrastRatio} from './design-contrast.js';
 const seeds=['Bosque','Oceano','Citrino','Coral','Lavanda','Terracota','Rosa','Aurora','Areia','Jade','Safira','Ameixa','Cobre','Oliva','Gelo','Marfim','Tropical','Vinho','Cobalto','Pêssego','Sálvia','Mostarda','Petróleo','Cereja','Lilás','Caramelo','Turquesa','Âmbar','Orquídea','Grafite'];
 const moods=['editorial','noturna','pastel','monocromática','complementar','duotone','terrosa','neon','clássica','vibrante'];
 const hue=[140,205,68,12,266,20,335,290,40,160,225,300,27,85,190,45,120,345,235,28,110,48,195,355,280,32,175,37,310,215];
 const rgb=(hex:string)=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
-const luminance=(hex:string)=>rgb(hex).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
-export function contrastRatio(a:string,b:string){const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
 function hsl(h:number,s:number,l:number){h=((h%360)+360)%360/360;s/=100;l/=100;const a=s*Math.min(l,1-l),f=(n:number)=>{const k=(n+h*12)%12;return l-a*Math.max(-1,Math.min(k-3,9-k,1));};return '#'+[f(0),f(8),f(4)].map(v=>Math.round(v*255).toString(16).padStart(2,'0')).join('').toUpperCase();}
 function mix(a:string,b:string,t:number){const x=rgb(a),y=rgb(b);return '#'+x.map((v,i)=>Math.round((v*(1-t)+y[i]*t)*255).toString(16).padStart(2,'0')).join('').toUpperCase();}
 const normalize=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();

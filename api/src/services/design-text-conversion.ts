@@ -116,6 +116,13 @@ function rasterBounds(nodes:Node[],frame:Frame,clip:boolean):Frame{
  const x=Math.floor(minX-pad),y=Math.floor(minY-pad);return{x,y,w:Math.max(1,Math.ceil(maxX+pad)-x),h:Math.max(1,Math.ceil(maxY+pad)-y)};
 }
 
+/** Conservative real-glyph bounds for preflight. Does not replace the node or
+ * save an asset. Bezier control hulls may overestimate ink, never invent it. */
+export async function designTextInkBounds(document:DesignDocument,node:Extract<Node,{kind:'text'}>,signal?:AbortSignal):Promise<Frame>{
+ const svg=await nativeExport(isolatedText(document,node),'svg',1,signal);
+ return rasterBounds(outlinedPaths(svg.toString('utf8'),node,optionsSchema.parse({})),node.frame,false);
+}
+
 export async function convertDesignText(document:DesignDocument,nodeId:string,rawOptions:TextConversionOptions={},signal?:AbortSignal):Promise<ConversionResult>{
  const node=editableNode(document,nodeId);if(node.kind!=='text')fail('DESIGN_TEXT_KIND','Selecione um texto editável para converter.');
  const parsedOptions=optionsSchema.safeParse(rawOptions);if(!parsedOptions.success)fail('DESIGN_TEXT_OPTIONS','Escolha curvas ou PNG e opções válidas de preenchimento, contorno e escala.');const options=parsedOptions.data;

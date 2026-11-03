@@ -23,12 +23,14 @@ import {directionSchema,makeProposal,planHash,proposalReply,type ArtDirection,ty
 import {selectChatVisualReferences,type ChatVisualReference} from './design-briefing-model.js';
 import {scenePlanSchema,compileScene,type ScenePlan} from './design-scene.js';
 import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './design-formats.js';
+import {requestedDesignCount} from './design-creation-count.js';
 import {isDesignExtension,executeDesignExtension} from './design-tool-extensions.js';
 import {historyDesignIntent} from './design-styles.js';
 import {reviewDesign} from './design-review.js';
 import {designGlyphIssues} from './design-font-glyphs.js';
 import {buildCreativeContext} from './design-creative-context.js';
 import {reviewComposition} from './design-composition-intent.js';
+import {reviewVisualRelations} from './design-visual-relations.js';
 import {CREATIVE_SYSTEM_PROMPT} from './design-creative-prompt.js';
 import {prepareSceneResources} from './design-scene-resources.js';
 import {resolveDesignImage} from './design-images.js';
@@ -340,7 +342,7 @@ export async function runDesignAgentTurn(
   const hasVisual=Boolean(input.attachment_ids?.length);
   const proposalDecision=hasVisual&&pendingProposal?'revise':input.proposal_action?.action??(pendingProposal?proposalReply(input.message):undefined);
   const reviseProposal=Boolean(!deliveryIntent&&!historyIntent&&pendingProposal&&(hasVisual||(proposalDecision!=='approve'&&proposalDecision!=='discard'&&!discussionOnly&&!/^(?:continue|continuar|prossiga)[.!\s]*$/.test(message))));
-  const revisedPageCount=reviseProposal&&/\b\d{1,2}\s*(?:slides?|paginas?|pranchetas?)\b/.test(message);
+  const revisedPageCount=reviseProposal&&requestedDesignCount(message)!==undefined;
   const naturalCreationRequest =
     /\b(?:quero|preciso(?:\s+de)?|gostaria(?:\s+de)?)\s+(?:(?:criar|gerar|montar|fazer)\s+)?(?:(?:uma?|nov[oa]|outr[oa])\s+)?(?:deck|apresentacao|post|arte|carrossel|slides?)\b/.test(
       message,
@@ -941,12 +943,10 @@ export async function runDesignAgentTurn(
         const requestText=/^(?:pode\s+)?(?:criar|crie|gere|gerar|monte|montar|faca|fazer)[.!\s]*$/.test(message)?normalize(task.context.brief??message):message;
         const requestedFormat=/\b(deck|apresentacao|presentation|slides?|post|arte|carrossel|instagram|story|stories|reels)\b/.exec(requestText)?.[1];
         const formats=requestedDesignFormats(requestText);
-        const countMatch = [...requestText.matchAll(/(\d{1,2})\s*(?:slides?|paginas?|pranchetas?|artes?|pecas?|formatos?|banners?|cartazes|posts?)/g)].at(-1),
-          count = countMatch
-            ? Number(countMatch[1])
-            : formats.length>1?formats.length:requestedFormat==='carrossel'
+        const count = requestedDesignCount(requestText)
+            ?? (formats.length>1?formats.length:requestedFormat==='carrossel'
               ? 5
-              : /^(?:apresentacao|presentation|deck|slides?)$/.test(requestedFormat??'')?6:1;
+              : /^(?:apresentacao|presentation|deck|slides?)$/.test(requestedFormat??'')?6:1);
         if (count < 1 || count > 12)
           throw new DesignError(
             422,
@@ -1203,7 +1203,9 @@ export async function runDesignAgentTurn(
               emit('activity',{phase:'typography_preview',label:`Prévia ajustada em ${fitted.changes.length} relação(ões) de tipografia e leitura`,changes:fitted.changes});
             }
             const compositionReview=reviewComposition(preview.document,[...boardIds]);
-            const brokenPromises=compositionReview.issues.filter(issue=>['COMPOSITION_IMAGE_PROMISE','COMPOSITION_DATA_PROMISE','COMPOSITION_LAYER_ORDER'].includes(issue.code));
+            const visualRelations=await reviewVisualRelations(preview.document,[...boardIds],signal);
+            compositionReview.issues.push(...visualRelations.issues);
+            const brokenPromises=compositionReview.issues.filter(issue=>['COMPOSITION_IMAGE_PROMISE','COMPOSITION_DATA_PROMISE','COMPOSITION_LAYER_ORDER','COMPOSITION_VISIBLE_OVERLAP_MISSING'].includes(issue.code));
             if(brokenPromises.length)throw new DesignError(422,'DESIGN_COMPOSITION_MISMATCH',brokenPromises.slice(0,4).map(issue=>issue.message).join(' '));
             if(scene.artboards.some(board=>board.intent)){
               const measured=await reviewDesign(preview.document,[...boardIds],{assets:false});

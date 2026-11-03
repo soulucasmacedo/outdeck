@@ -61,6 +61,10 @@ export async function prepareSceneResources(document:DesignDocument,raw:ScenePla
     aliases.set(item.id,asset.id);
   }
   for(const board of scene.artboards)for(const node of board.nodes){
+    // Some native-function models put the declared local image alias in
+    // asset_id. Resolve only an exact alias with no existing native asset of
+    // that name; never guess a source, UUID or search result.
+    if(!node.asset_ref&&node.asset_id&&aliases.has(node.asset_id)&&!prepared.assets[node.asset_id]){node.asset_ref=node.asset_id;delete node.asset_id;}
     if(node.image_style?.opacity!==undefined){
       const opacity=node.image_style.opacity;if(typeof opacity!=='number'||opacity<0||opacity>1||(node.style?.opacity!==undefined&&node.style.opacity!==opacity))throw new DesignError(422,'DESIGN_SCENE_IMAGE_STYLE','A opacidade precisa ser um valor coerente entre 0 e 1.');
       node.style={...node.style,opacity};delete node.image_style.opacity;

@@ -3,7 +3,7 @@ import {z} from 'zod/v3';
 import {stableJson} from './reference-contract.js';
 import type {ScenePlan} from './design-scene.js';
 const hex=z.string().regex(/^#[a-f\d]{6}$/i);
-export const directionSchema=z.object({concept:z.string().min(10).max(800),typography:z.string().min(5).max(400),imagery:z.string().min(5).max(400),rhythm:z.string().min(5).max(400),palette:z.object({paper:hex,ink:hex,accent:hex,muted:hex,card:hex,alternate:hex}).strict(),font_id:z.string().min(1).max(160).optional()}).strict();
+export const directionSchema=z.object({concept:z.string().min(10).max(800),typography:z.string().min(5).max(400),imagery:z.string().min(5).max(400),rhythm:z.string().min(5).max(400),palette:z.object({paper:hex,ink:hex,accent:hex,muted:hex,card:hex,alternate:hex}).strict(),font_id:z.preprocess(value=>value===null?undefined:value,z.string().min(1).max(160).optional())}).strict();
 export type ArtDirection=z.infer<typeof directionSchema>;
 export interface DesignProposal {id:string;revision:number;status:'proposed'|'approved'|'completed'|'discarded';base_version:number;plan_hash:string;title:string;summary:string;slides:Array<{title:string;layout:string}>;references:Array<{id:string;revision:number;title:string}>}
 export interface ProposalAction {action:'approve'|'revise'|'discard';proposal_id:string;revision:number}

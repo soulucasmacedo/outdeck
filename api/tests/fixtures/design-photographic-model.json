@@ -1,0 +1,430 @@
+{
+  "authorship": "Recorded real provider responses. Replay omits the failed protocol response 3; no scene edits.",
+  "recorded_generation_calls": 4,
+  "replayed_responses": [
+    1,
+    2,
+    4
+  ],
+  "responses": [
+    {
+      "reply": "",
+      "tools": [
+        {
+          "name": "search_images",
+          "query": "portrait woman looking at camera outdoors",
+          "orientation": "portrait"
+        }
+      ],
+      "call_ids": [
+        "chatcmpl-tool-bc86686fb86af863"
+      ],
+      "done": false
+    },
+    {
+      "reply": "",
+      "tools": [
+        {
+          "name": "search_images",
+          "query": "hand holding pen close up",
+          "orientation": "portrait"
+        }
+      ],
+      "call_ids": [
+        "chatcmpl-tool-90ad5eefc1fb515a"
+      ],
+      "done": false
+    },
+    {
+      "reply": "",
+      "tools": [
+        {
+          "name": "compose_scene",
+          "title": "Apresentação OutDeck",
+          "direction": {
+            "concept": "Tipografia condensada monumental dialoga com retrato recortado; segunda página mantém identidade com hierarquia forte e foto conceitual.",
+            "typography": "Arquivon Narrow condensada, peso 700 para títulos, 400 para corpo.",
+            "imagery": "Fotografia humana real recortada atravessa o título; foto conceitual de câmera vintage para reforçar tema de conversa.",
+            "rhythm": "Espaço negativo amplo, eixo vertical na capa, eixo horizontal na página interna.",
+            "palette": {
+              "paper": "#EFE5C9",
+              "ink": "#273127",
+              "accent": "#A34C35",
+              "muted": "#E7B751",
+              "card": "#FFFFFF",
+              "alternate": "#A34C35"
+            },
+            "font_id": null
+          },
+          "artboards": [
+            {
+              "name": "Capa",
+              "width": 1600,
+              "height": 1000,
+              "background": "#273127",
+              "nodes": [
+                {
+                  "id": "titleCover",
+                  "kind": "text",
+                  "box": [
+                    160,
+                    300,
+                    1280,
+                    200
+                  ],
+                  "text": "IDEIAS",
+                  "size": 180,
+                  "font_id": "font:gf-archivonarrow-700-normal",
+                  "color": "#EFE5C9",
+                  "text_style": {}
+                },
+                {
+                  "id": "portraitCover",
+                  "kind": "image",
+                  "box": [
+                    560,
+                    100,
+                    480,
+                    800
+                  ],
+                  "asset_id": "portraitCover",
+                  "fit": "contain",
+                  "image_style": {}
+                }
+              ],
+              "intent": {
+                "thesis": "Título monumental atravessado por retrato recortado, criando profundidade editorial.",
+                "dominant_medium": "typography + image",
+                "focal_nodes": [
+                  "titleCover",
+                  "portraitCover"
+                ],
+                "reading_order": [
+                  "titleCover",
+                  "portraitCover"
+                ],
+                "negative_space": "borda superior e inferior livres, foco centralizado.",
+                "overlaps": [
+                  {
+                    "front": "portraitCover",
+                    "back": "titleCover",
+                    "purpose": "a pessoa atravessa a palavra"
+                  }
+                ],
+                "typography_policy": "fit",
+                "flow_policy": "fixed"
+              }
+            },
+            {
+              "name": "Conteúdo",
+              "width": 1600,
+              "height": 1000,
+              "background": "#EFE5C9",
+              "nodes": [
+                {
+                  "id": "headingContent",
+                  "kind": "text",
+                  "box": [
+                    112,
+                    120,
+                    608,
+                    250
+                  ],
+                  "text": "DAR FORMA",
+                  "size": 140,
+                  "font_id": "font:gf-archivonarrow-700-normal",
+                  "color": "#273127",
+                  "text_style": {}
+                },
+                {
+                  "id": "photoContent",
+                  "kind": "image",
+                  "box": [
+                    816,
+                    100,
+                    672,
+                    800
+                  ],
+                  "asset_id": "contentPhoto",
+                  "fit": "cover",
+                  "image_style": {}
+                },
+                {
+                  "id": "bodyContent",
+                  "kind": "text",
+                  "box": [
+                    112,
+                    480,
+                    608,
+                    320
+                  ],
+                  "text": "Conversas que transformam ideias em projetos.",
+                  "size": 48,
+                  "font_id": "font:gf-archivonarrow-400-normal",
+                  "color": "#273127",
+                  "text_style": {}
+                }
+              ],
+              "intent": {
+                "thesis": "Hierarquia forte com título condensado, foto conceitual dominante e texto explicativo equilibrado.",
+                "dominant_medium": "typography + image",
+                "focal_nodes": [
+                  "headingContent",
+                  "photoContent"
+                ],
+                "reading_order": [
+                  "headingContent",
+                  "photoContent",
+                  "bodyContent"
+                ],
+                "negative_space": "coluna esquerda livre, foto ocupa lado direito.",
+                "typography_policy": "fit",
+                "flow_policy": "fixed"
+              }
+            }
+          ],
+          "resources": {
+            "fonts": [
+              "gf-archivonarrow-700-normal",
+              "gf-archivonarrow-400-normal"
+            ],
+            "images": [
+              {
+                "id": "portraitCover",
+                "source": "pexels",
+                "source_id": "5036161",
+                "remove_background": true,
+                "edge_feather": 0,
+                "edge_erode": 0
+              },
+              {
+                "id": "contentPhoto",
+                "source": "pexels",
+                "source_id": "17871515",
+                "remove_background": false
+              }
+            ]
+          }
+        }
+      ],
+      "call_ids": [
+        "chatcmpl-tool-b60b6552c8c39f16"
+      ],
+      "done": true
+    }
+  ],
+  "searches": [
+    {
+      "query": "portrait woman looking at camera outdoors",
+      "total_results": 8000,
+      "photos": [
+        {
+          "id": 5036161,
+          "width": 3264,
+          "height": 4896,
+          "alt": "Young ethnic female with short hair in denim jacket standing against big tree and looking at camera",
+          "photographer": "John Rae Cayabyab",
+          "photographer_url": "https://www.pexels.com/@john-rae-cayabyab-1570188",
+          "pexels_url": "https://www.pexels.com/photo/calm-asian-woman-looking-at-camera-5036161/",
+          "preview_url": "https://images.pexels.com/photos/5036161/pexels-photo-5036161.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/5036161/pexels-photo-5036161.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 17637714,
+          "width": 4648,
+          "height": 6972,
+          "alt": "A young woman sits on a chair outdoors in a summer setting, holding a camera and looking relaxed.",
+          "photographer": "Ahmed ؜",
+          "photographer_url": "https://www.pexels.com/@mutecevvil",
+          "pexels_url": "https://www.pexels.com/photo/casual-style-redhead-with-camera-17637714/",
+          "preview_url": "https://images.pexels.com/photos/17637714/pexels-photo-17637714.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/17637714/pexels-photo-17637714.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 17871515,
+          "width": 3787,
+          "height": 5681,
+          "alt": "Woman in vintage attire posing outdoors, capturing a timeless moment with a classic camera.",
+          "photographer": "Mert Coşkun",
+          "photographer_url": "https://www.pexels.com/@mertcoskunraw",
+          "pexels_url": "https://www.pexels.com/photo/woman-holding-up-a-vintage-camera-17871515/",
+          "preview_url": "https://images.pexels.com/photos/17871515/pexels-photo-17871515.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/17871515/pexels-photo-17871515.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 20157414,
+          "width": 5304,
+          "height": 7952,
+          "alt": "Woman in a black jacket posing with a vintage camera in a rural outdoor setting.",
+          "photographer": "emre keshavarz",
+          "photographer_url": "https://www.pexels.com/@emrekeshavarz",
+          "pexels_url": "https://www.pexels.com/photo/woman-with-a-camera-in-the-countryside-20157414/",
+          "preview_url": "https://images.pexels.com/photos/20157414/pexels-photo-20157414.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/20157414/pexels-photo-20157414.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 4930906,
+          "width": 1920,
+          "height": 3113,
+          "alt": "Low angle of young candid ethnic female in casual wear looking at camera near multistory house",
+          "photographer": "Maria Varshavskaya",
+          "photographer_url": "https://www.pexels.com/@maria-varshavskaya-3289186",
+          "pexels_url": "https://www.pexels.com/photo/friendly-asian-woman-near-multistage-building-in-town-4930906/",
+          "preview_url": "https://images.pexels.com/photos/4930906/pexels-photo-4930906.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/4930906/pexels-photo-4930906.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 7389722,
+          "width": 4218,
+          "height": 7500,
+          "alt": "Calm young woman in trendy clothes standing with retro photo camera and looking at camera on city street in sunlight",
+          "photographer": "Daniel Torobekov",
+          "photographer_url": "https://www.pexels.com/@alohaphotostudio",
+          "pexels_url": "https://www.pexels.com/photo/female-with-photo-camera-standing-on-sidewalk-in-city-in-sunny-day-7389722/",
+          "preview_url": "https://images.pexels.com/photos/7389722/pexels-photo-7389722.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/7389722/pexels-photo-7389722.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 4698776,
+          "width": 3368,
+          "height": 6000,
+          "alt": "Calm curly haired young female looking out of window and looking at camera",
+          "photographer": "George Shervashidze",
+          "photographer_url": "https://www.pexels.com/@automnenoble",
+          "pexels_url": "https://www.pexels.com/photo/young-with-long-waving-hair-gently-smiling-at-camera-4698776/",
+          "preview_url": "https://images.pexels.com/photos/4698776/pexels-photo-4698776.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/4698776/pexels-photo-4698776.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 11749490,
+          "width": 3781,
+          "height": 5672,
+          "alt": "Outdoor portrait of a cheerful woman holding a smartphone, enjoying a sunny day.",
+          "photographer": "Matheus Bertelli",
+          "photographer_url": "https://www.pexels.com/@bertellifotografia",
+          "pexels_url": "https://www.pexels.com/photo/smiling-woman-in-blouse-holding-a-smartphone-11749490/",
+          "preview_url": "https://images.pexels.com/photos/11749490/pexels-photo-11749490.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/11749490/pexels-photo-11749490.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        }
+      ]
+    },
+    {
+      "query": "hand holding pen close up",
+      "total_results": 8000,
+      "photos": [
+        {
+          "id": 7964510,
+          "width": 4000,
+          "height": 6000,
+          "alt": "Close-up of a hand holding a silver pen, ideal for business contexts",
+          "photographer": "Felicity Tai",
+          "photographer_url": "https://www.pexels.com/@felicity-tai",
+          "pexels_url": "https://www.pexels.com/photo/close-up-shot-of-a-person-holding-a-pen-7964510/",
+          "preview_url": "https://images.pexels.com/photos/7964510/pexels-photo-7964510.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/7964510/pexels-photo-7964510.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 7774239,
+          "width": 4480,
+          "height": 6720,
+          "alt": "A hand sketching a fashion design with pens and papers on a table, showcasing creativity.",
+          "photographer": "Ron Lach",
+          "photographer_url": "https://www.pexels.com/@ron-lach",
+          "pexels_url": "https://www.pexels.com/photo/person-drawing-on-white-paper-7774239/",
+          "preview_url": "https://images.pexels.com/photos/7774239/pexels-photo-7774239.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/7774239/pexels-photo-7774239.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 6857712,
+          "width": 4160,
+          "height": 6240,
+          "alt": "Close-up of a person holding a pen and writing notes on paper indoors.",
+          "photographer": "cottonbro studio",
+          "photographer_url": "https://www.pexels.com/@cottonbro",
+          "pexels_url": "https://www.pexels.com/photo/a-person-in-black-jacket-holding-pen-and-stapled-papers-6857712/",
+          "preview_url": "https://images.pexels.com/photos/6857712/pexels-photo-6857712.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/6857712/pexels-photo-6857712.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 7054407,
+          "width": 2920,
+          "height": 5184,
+          "alt": "Detailed image of a hand holding a black pen writing on a document in daylight.",
+          "photographer": "Kindel Media",
+          "photographer_url": "https://www.pexels.com/@kindelmedia",
+          "pexels_url": "https://www.pexels.com/photo/person-using-black-pen-7054407/",
+          "preview_url": "https://images.pexels.com/photos/7054407/pexels-photo-7054407.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/7054407/pexels-photo-7054407.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 4778422,
+          "width": 1703,
+          "height": 2554,
+          "alt": "Close-up view of tattooed and non-tattooed hands holding pens while studying from textbooks.",
+          "photographer": "cottonbro studio",
+          "photographer_url": "https://www.pexels.com/@cottonbro",
+          "pexels_url": "https://www.pexels.com/photo/person-writing-on-white-paper-4778422/",
+          "preview_url": "https://images.pexels.com/photos/4778422/pexels-photo-4778422.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/4778422/pexels-photo-4778422.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 11477548,
+          "width": 3064,
+          "height": 4592,
+          "alt": "A hand delicately holds a fountain pen poised on paper, capturing a timeless writing moment.",
+          "photographer": "Towfiqu barbhuiya",
+          "photographer_url": "https://www.pexels.com/@towfiqu-barbhuiya-3440682",
+          "pexels_url": "https://www.pexels.com/photo/a-person-holding-a-fountain-pen-11477548/",
+          "preview_url": "https://images.pexels.com/photos/11477548/pexels-photo-11477548.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/11477548/pexels-photo-11477548.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 7013901,
+          "width": 4160,
+          "height": 6240,
+          "alt": "Close-up shot of a hand with a red marker examining charts on paper on a wooden desk.",
+          "photographer": "cottonbro studio",
+          "photographer_url": "https://www.pexels.com/@cottonbro",
+          "pexels_url": "https://www.pexels.com/photo/photo-of-a-person-s-hands-holding-a-paper-and-a-marker-7013901/",
+          "preview_url": "https://images.pexels.com/photos/7013901/pexels-photo-7013901.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/7013901/pexels-photo-7013901.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        },
+        {
+          "id": 8062307,
+          "width": 3415,
+          "height": 5123,
+          "alt": "Detail of hands writing with a pen on a clipboard over financial papers.",
+          "photographer": "Nataliya Vaitkevich",
+          "photographer_url": "https://www.pexels.com/@n-voitkevich",
+          "pexels_url": "https://www.pexels.com/photo/person-writing-on-white-paper-8062307/",
+          "preview_url": "https://images.pexels.com/photos/8062307/pexels-photo-8062307.jpeg?auto=compress&cs=tinysrgb&h=350",
+          "image_url": "https://images.pexels.com/photos/8062307/pexels-photo-8062307.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+        }
+      ]
+    }
+  ],
+  "photos": [
+    {
+      "id": 5036161,
+      "width": 3264,
+      "height": 4896,
+      "alt": "Young ethnic female with short hair in denim jacket standing against big tree and looking at camera",
+      "photographer": "John Rae Cayabyab",
+      "photographer_url": "https://www.pexels.com/@john-rae-cayabyab-1570188",
+      "pexels_url": "https://www.pexels.com/photo/calm-asian-woman-looking-at-camera-5036161/",
+      "preview_url": "https://images.pexels.com/photos/5036161/pexels-photo-5036161.jpeg?auto=compress&cs=tinysrgb&h=350",
+      "image_url": "https://images.pexels.com/photos/5036161/pexels-photo-5036161.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+    },
+    {
+      "id": 17871515,
+      "width": 3787,
+      "height": 5681,
+      "alt": "Woman in vintage attire posing outdoors, capturing a timeless moment with a classic camera.",
+      "photographer": "Mert Coşkun",
+      "photographer_url": "https://www.pexels.com/@mertcoskunraw",
+      "pexels_url": "https://www.pexels.com/photo/woman-holding-up-a-vintage-camera-17871515/",
+      "preview_url": "https://images.pexels.com/photos/17871515/pexels-photo-17871515.jpeg?auto=compress&cs=tinysrgb&h=350",
+      "image_url": "https://images.pexels.com/photos/17871515/pexels-photo-17871515.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+    }
+  ]
+}

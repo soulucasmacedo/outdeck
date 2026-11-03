@@ -6,7 +6,7 @@ import {DesignError} from './design-core.js';
 const nodeId=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),note=z.string().trim().min(1).max(400);
 export const compositionIntentSchema=z.object({
   thesis:note,
-  dominant_medium:z.enum(['typography','photography','illustration','data','mixed']),
+  dominant_medium:z.preprocess(value=>value==='typography + image'?'mixed':value,z.enum(['typography','photography','illustration','data','mixed'])),
   focal_nodes:z.array(nodeId).min(1).max(8),
   reading_order:z.array(nodeId).min(1).max(20),
   negative_space:note,
