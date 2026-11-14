@@ -79,6 +79,7 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
     [photos, setPhotos] = useState<PexelsPhoto[]>([]);
   const [textureWorking, setTextureWorking] = useState(false);
   const [tool, setTool] = useState<VectorTool>("select");
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const texturePending = useRef(false);
   const nudgeQueue = useRef<Array<{ ids: string[]; dx: number; dy: number }>>([]);
   const nudgeRunning = useRef(false);
@@ -330,7 +331,7 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
               },
             };
     void dispatch([{ op: "node.add", node }], `Inserir ${node.name}`)
-      .then(() => select([node.id]))
+      .then(() => { select([node.id]); if (node.kind === "text") { setTool("select"); setEditingTextId(node.id); } })
       .catch(() => undefined);
   }
   function group() {
@@ -1150,6 +1151,14 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
                 if (ids[0]) setActive(doc.nodes[ids[0]].artboard_id);
               }}
               dispatch={dispatch}
+              editingTextId={editingTextId}
+              onCloseText={() => setEditingTextId(null)}
+              onEditText={setEditingTextId}
+              onDuplicate={duplicate}
+              onRemove={removeSelection}
+              onReorder={reorder}
+              onGroup={group}
+              busy={busy}
             />
             <ArtboardStrip document={doc} active={board?.id} onSelect={(id)=>{setActive(id);select([]);setOverview(false);}}/>
             </main>
@@ -1159,9 +1168,8 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
               document={doc}
               selected={selected}
               activeArtboard={board?.id}
-              dispatch={async (ops, summary) => {
-                await dispatch(ops, summary).catch(() => undefined);
-              }}
+              dispatch={dispatch}
+              onEditText={setEditingTextId}
             /></div>}
           </div>
         </>

@@ -222,6 +222,9 @@
   padding: 16px 12px;
   font-size: 12px;
 }
+.design-property-tabs { display:flex; gap:4px; margin:18px 0 4px; border-bottom:1px solid var(--d-line); }
+.design-property-tabs button { flex:1; padding:10px 4px; border:0; border-bottom:2px solid transparent; background:transparent; color:#7a8574; font-size:12px; }
+.design-property-tabs button[aria-selected="true"] { color:#354d32; border-bottom-color:#6e8b5e; font-weight:600; }
 .design-layer-panel {
   flex:1;
   min-height:0;
@@ -569,6 +572,15 @@
 .design-canvas-shell[data-tool="pen"] > canvas { cursor: crosshair; }
 .design-canvas-shell[data-tool="points"] > canvas { cursor: default; }
 .design-canvas-shell > canvas:focus-visible { outline: 2px solid #9db67e; outline-offset: -2px; }
+.design-inline-text { position:absolute; left:0; top:0; z-index:6; display:block; box-sizing:border-box; padding:0; margin:0; border:0; outline:1px solid #638b50; resize:none; overflow:auto; background:#fffdfa24; caret-color:#234622; }
+.design-text-error { position:absolute; z-index:8; top:12px; left:12px; right:12px; padding:10px; border-radius:8px; color:#854325; background:#fff1e9; font-size:12px; pointer-events:none; }
+.design-floating-toolbar { position:absolute; z-index:5; height:42px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; gap:3px; padding:4px 6px; border:1px solid #d0d8c9; border-radius:10px; background:#fffdf8; color:#354831; box-shadow:0 5px 22px #25352327; }
+.design-floating-toolbar button { display:flex; align-items:center; justify-content:center; gap:5px; min-width:32px; height:32px; padding:0 7px; border:0; border-radius:6px; background:transparent; color:inherit; font-size:11px; }
+.design-floating-toolbar button:not(:disabled):hover, .design-floating-toolbar button:focus-visible { background:#e8efdf; }
+.design-floating-toolbar button:disabled { opacity:.45; }
+.design-edit-text { width:100%; border:1px solid #abc09d; border-radius:7px; padding:9px; color:#34532c; background:#e8f0e0; font-size:12px; }
+.design-property-hint { margin:4px 0 14px; color:#75816e; font-size:11px; line-height:1.5; }
+.design-font-picker small[role="alert"] { display:block; margin-bottom:10px; color:#9a4936; }
 .design-vector-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 4; }
 .design-vector-preview { fill: none; stroke: #9bd774; stroke-width: 1.5; }
 .design-vector-preview-next { stroke: #9bd774; stroke-width: 1; stroke-dasharray: 4 3; }

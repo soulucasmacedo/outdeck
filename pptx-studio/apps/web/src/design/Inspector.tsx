@@ -7,6 +7,7 @@ import type {
 } from "@outdeck/design-model";
 import type { DesignDispatch } from "./types";
 import { colorHex, rgb } from "./types";
+import FontPicker from "./FontPicker";
 
 function Field({
   label,
@@ -58,19 +59,22 @@ export default function Inspector({
   selected,
   activeArtboard,
   dispatch,
+  onEditText,
 }: {
   document: DesignDocument;
   selected: string[];
   activeArtboard?: string;
   dispatch: DesignDispatch;
+  onEditText: (id: string) => void;
 }) {
+  const [tab, setTab] = useState<"design" | "position">("design");
   const node = selected.length === 1 ? document.nodes[selected[0]] : undefined;
   const artboard = document.artboards.find(
     (a) => a.id === (node?.artboard_id ?? activeArtboard),
   );
   const update = (patch: Record<string, unknown>, summary: string) => {
     if (node)
-      void dispatch([{ op: "node.update", id: node.id, patch }], summary);
+      void dispatch([{ op: "node.update", id: node.id, patch }], summary).catch(() => undefined);
   };
   const style = (patch: NodeStyle, summary: string) =>
     update({ style: { ...node?.style, ...patch } }, summary);
@@ -79,7 +83,7 @@ export default function Inspector({
       void dispatch(
         [{ op: "artboard.replace", artboard: { ...artboard, ...patch } }],
         "Ajustar prancheta",
-      );
+      ).catch(() => undefined);
   };
   const numericFrame = (key: "x" | "y" | "w" | "h", value: string) => {
     const number = Number(value.replace(",", "."));
@@ -88,10 +92,8 @@ export default function Inspector({
       update({ frame: { ...node.frame, [key]: number } }, "Ajustar geometria");
     else if (artboard) board({ frame: { ...artboard.frame, [key]: number } });
   };
-  const frame = node?.frame ?? artboard?.frame;
+  const frame = selected.length > 1 ? undefined : node?.frame ?? artboard?.frame;
   const solid = node?.style?.fills?.find((paint) => paint.type === "solid");
-  const text =
-    node?.kind === "text" ? node.text.runs.map((run) => run.text).join("") : "";
   const maskObjects =
     node?.kind === "group"
       ? Object.values(document.nodes)
@@ -125,12 +127,17 @@ export default function Inspector({
               "Selecione um objeto"}
         </strong>
       </div>
+      <div className="design-property-tabs" role="tablist" aria-label="Categorias de propriedades">
+        <button role="tab" aria-selected={tab === "design"} onClick={() => setTab("design")}>Design</button>
+        <button role="tab" aria-selected={tab === "position"} onClick={() => setTab("position")}>Posição</button>
+      </div>
       {selected.length > 1 && (
         <p>
           Use as ferramentas de alinhamento e agrupamento para organizar a
           seleção.
         </p>
       )}
+      <div hidden={tab !== "position"}>
       {frame && (
         <>
           <h3>Geometria</h3>
@@ -138,7 +145,7 @@ export default function Inspector({
             {(["x", "y", "w", "h"] as const).map((key) => (
               <Field
                 key={key}
-                label={{ x: "X", y: "Y", w: "Largura", h: "Altura" }[key]}
+                label={{ x: "Posição horizontal (px)", y: "Posição vertical (px)", w: "Largura (px)", h: "Altura (px)" }[key]}
                 value={frame[key]}
                 commit={(value) => numericFrame(key, value)}
               />
@@ -146,7 +153,9 @@ export default function Inspector({
           </div>
         </>
       )}
-      {!node && artboard && (
+      </div>
+      <div hidden={tab !== "design"}>
+      {!node && selected.length === 0 && artboard && (
         <>
           <Field
             type="text"
@@ -173,8 +182,10 @@ export default function Inspector({
           </button>
         </>
       )}
+      </div>
       {node && (
         <>
+          <div hidden={tab !== "position"}>
           <Field
             label="Nome"
             type="text"
@@ -191,6 +202,152 @@ export default function Inspector({
             value={node.z_index ?? 0}
             commit={(v) => update({ z_index: Number(v) }, "Reordenar camada")}
           />
+          <p className="design-property-hint">Posição e tamanho são medidos em pixels; a rotação, em graus.</p>
+          </div>
+          <div hidden={tab !== "design"}>
+          {node.kind === "text" && (
+            <>
+              <h3>Tipografia</h3>
+              <button className="design-edit-text" onClick={() => onEditText(node.id)}>Editar texto no canvas</button>
+              <p className="design-property-hint">Dê dois cliques no texto para escrever. Enter cria uma nova linha.</p>
+              <FontPicker document={document} node={node} dispatch={dispatch} />
+              <Field
+                label="Tamanho do texto (px)"
+                value={node.text.runs[0]?.font_size ?? 32}
+                commit={(v) =>
+                  update(
+                    {
+                      text: {
+                        ...node.text,
+                        runs: node.text.runs.map((run) => ({
+                          ...run,
+                          font_size: Number(v),
+                        })),
+                      },
+                    },
+                    "Tamanho do texto",
+                  )
+                }
+              />
+              <Field
+                label="Altura da linha (multiplicador)"
+                value={node.text.line_height ?? 1.2}
+                commit={(v) =>
+                  update(
+                    { text: { ...node.text, line_height: Number(v) } },
+                    "Entrelinha",
+                  )
+                }
+              />
+              <Field
+                label="Espaçamento entre letras (px)"
+                value={node.text.runs[0]?.letter_spacing ?? 0}
+                commit={(v) =>
+                  update(
+                    {
+                      text: {
+                        ...node.text,
+                        runs: node.text.runs.map((run) => ({
+                          ...run,
+                          letter_spacing: Number(v),
+                        })),
+                      },
+                    },
+                    "Espaçamento",
+                  )
+                }
+              />
+              <Color
+                label="Cor do texto"
+                value={colorHex(
+                  node.text.runs[0]?.fill?.type === "solid"
+                    ? node.text.runs[0].fill.color
+                    : undefined,
+                )}
+                commit={(hex) =>
+                  update(
+                    {
+                      text: {
+                        ...node.text,
+                        runs: node.text.runs.map((run) => ({
+                          ...run,
+                          fill: { type: "solid", color: rgb(hex) },
+                        })),
+                      },
+                    },
+                    "Cor do texto",
+                  )
+                }
+              />
+            </>
+          )}
+          {node.kind === "text" && (
+            <>
+              <h3>Composição do texto</h3>
+              <label className="design-field">
+                <span>Alinhamento</span>
+                <select
+                  value={node.text.align ?? "left"}
+                  onChange={(e) =>
+                    update(
+                      { text: { ...node.text, align: e.target.value } },
+                      "Alinhar texto",
+                    )
+                  }
+                >
+                  <option value="left">Esquerda</option>
+                  <option value="center">Centro</option>
+                  <option value="right">Direita</option>
+                </select>
+              </label>
+              <label className="design-field">
+                <span>Alinhamento vertical</span>
+                <select
+                  value={node.text.vertical_align ?? "top"}
+                  onChange={(e) =>
+                    update(
+                      {
+                        text: { ...node.text, vertical_align: e.target.value },
+                      },
+                      "Alinhar texto vertical",
+                    )
+                  }
+                >
+                  <option value="top">Topo</option>
+                  <option value="middle">Centro</option>
+                  <option value="bottom">Base</option>
+                </select>
+              </label>
+              <label className="design-field">
+                <span>Quebra automática</span>
+                <input
+                  type="checkbox"
+                  checked={node.text.wrap ?? true}
+                  onChange={(e) =>
+                    update(
+                      { text: { ...node.text, wrap: e.target.checked } },
+                      "Quebrar linhas",
+                    )
+                  }
+                />
+              </label>
+              <label className="design-field">
+                <span>Conteúdo excedente</span>
+                <select
+                  value={node.text.overflow ?? "visible"}
+                  onChange={(e) =>
+                    update(
+                      { text: { ...node.text, overflow: e.target.value } },
+                      "Recorte do texto",
+                    )
+                  }
+                >
+                  <option value="visible">Visível</option>
+                  <option value="clip">Recortar na caixa</option>
+                </select>
+              </label>
+            </>
+          )}
           <h3>Aparência</h3>
           <Field
             label="Opacidade (%)"
@@ -404,103 +561,6 @@ export default function Inspector({
               }
             />
           )}
-          {node.kind === "text" && (
-            <>
-              <h3>Tipografia</h3>
-              <Field
-                label="Texto"
-                type="text"
-                value={text}
-                commit={(value) =>
-                  update(
-                    {
-                      text: {
-                        ...node.text,
-                        runs: [
-                          {
-                            ...(node.text.runs[0] ?? {
-                              font_id: Object.keys(document.fonts)[0],
-                              font_size: 32,
-                            }),
-                            text: value,
-                          },
-                        ],
-                      },
-                    },
-                    "Editar texto",
-                  )
-                }
-              />
-              <Field
-                label="Tamanho"
-                value={node.text.runs[0]?.font_size ?? 32}
-                commit={(v) =>
-                  update(
-                    {
-                      text: {
-                        ...node.text,
-                        runs: node.text.runs.map((run) => ({
-                          ...run,
-                          font_size: Number(v),
-                        })),
-                      },
-                    },
-                    "Tamanho do texto",
-                  )
-                }
-              />
-              <Field
-                label="Entrelinha"
-                value={node.text.line_height ?? 1.2}
-                commit={(v) =>
-                  update(
-                    { text: { ...node.text, line_height: Number(v) } },
-                    "Entrelinha",
-                  )
-                }
-              />
-              <Field
-                label="Espaçamento"
-                value={node.text.runs[0]?.letter_spacing ?? 0}
-                commit={(v) =>
-                  update(
-                    {
-                      text: {
-                        ...node.text,
-                        runs: node.text.runs.map((run) => ({
-                          ...run,
-                          letter_spacing: Number(v),
-                        })),
-                      },
-                    },
-                    "Espaçamento",
-                  )
-                }
-              />
-              <Color
-                label="Cor do texto"
-                value={colorHex(
-                  node.text.runs[0]?.fill?.type === "solid"
-                    ? node.text.runs[0].fill.color
-                    : undefined,
-                )}
-                commit={(hex) =>
-                  update(
-                    {
-                      text: {
-                        ...node.text,
-                        runs: node.text.runs.map((run) => ({
-                          ...run,
-                          fill: { type: "solid", color: rgb(hex) },
-                        })),
-                      },
-                    },
-                    "Cor do texto",
-                  )
-                }
-              />
-            </>
-          )}
           {node.kind === "image" && (
             <>
               <h3>Enquadramento</h3>
@@ -661,100 +721,6 @@ export default function Inspector({
               )}
             </>
           )}
-          <h3>Efeitos</h3>
-          {node.kind === "text" && (
-            <>
-              <h3>Composição do texto</h3>
-              <label className="design-field">
-                <span>Fonte</span>
-                <select
-                  value={node.text.runs[0]?.font_id}
-                  onChange={(e) =>
-                    update(
-                      {
-                        text: {
-                          ...node.text,
-                          runs: node.text.runs.map((run) => ({
-                            ...run,
-                            font_id: e.target.value,
-                          })),
-                        },
-                      },
-                      "Alterar fonte",
-                    )
-                  }
-                >
-                  {Object.values(document.fonts).map((font) => (
-                    <option key={font.id} value={font.id}>
-                      {font.family} · {font.weight ?? 400}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="design-field">
-                <span>Alinhamento</span>
-                <select
-                  value={node.text.align ?? "left"}
-                  onChange={(e) =>
-                    update(
-                      { text: { ...node.text, align: e.target.value } },
-                      "Alinhar texto",
-                    )
-                  }
-                >
-                  <option value="left">Esquerda</option>
-                  <option value="center">Centro</option>
-                  <option value="right">Direita</option>
-                </select>
-              </label>
-              <label className="design-field">
-                <span>Alinhamento vertical</span>
-                <select
-                  value={node.text.vertical_align ?? "top"}
-                  onChange={(e) =>
-                    update(
-                      {
-                        text: { ...node.text, vertical_align: e.target.value },
-                      },
-                      "Alinhar texto vertical",
-                    )
-                  }
-                >
-                  <option value="top">Topo</option>
-                  <option value="middle">Centro</option>
-                  <option value="bottom">Base</option>
-                </select>
-              </label>
-              <label className="design-field">
-                <span>Quebra automática</span>
-                <input
-                  type="checkbox"
-                  checked={node.text.wrap ?? true}
-                  onChange={(e) =>
-                    update(
-                      { text: { ...node.text, wrap: e.target.checked } },
-                      "Quebrar linhas",
-                    )
-                  }
-                />
-              </label>
-              <label className="design-field">
-                <span>Conteúdo excedente</span>
-                <select
-                  value={node.text.overflow ?? "visible"}
-                  onChange={(e) =>
-                    update(
-                      { text: { ...node.text, overflow: e.target.value } },
-                      "Recorte do texto",
-                    )
-                  }
-                >
-                  <option value="visible">Visível</option>
-                  <option value="clip">Recortar na caixa</option>
-                </select>
-              </label>
-            </>
-          )}
           {node.style?.stroke && (
             <>
               <h3>Traçado</h3>
@@ -821,6 +787,8 @@ export default function Inspector({
               </label>
             </>
           )}
+          <h3>Efeitos</h3>
+          <p className="design-property-hint">Adicione sombra, desfoque ou controle a mistura com o fundo.</p>
           <div className="design-effects-actions">
             <button
               onClick={() =>
@@ -1030,6 +998,7 @@ export default function Inspector({
             </>
           )}
           {node.kind === "legacy" && <p role="status">{node.legacy.warning}</p>}
+          </div>
         </>
       )}
       {!frame && (

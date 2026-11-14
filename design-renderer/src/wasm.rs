@@ -89,6 +89,13 @@ impl DesignRenderer {
         self.assets = assets;
         Ok(())
     }
+    /// Replace the scene while retaining already decoded image and font bytes.
+    pub fn set_scene(&mut self, document: &str) -> Result<(), JsValue> {
+        let document: design_core::DesignDocument =
+            serde_json::from_str(document).map_err(error)?;
+        self.scene = Some(design_core::resolve_document(&document).map_err(error)?);
+        Ok(())
+    }
     pub fn render(&self, viewport: &str) -> Result<(), JsValue> {
         let viewport: Viewport = serde_json::from_str(viewport).map_err(error)?;
         let scene = self

@@ -7,9 +7,9 @@ import {DesignError} from './design-core.js';
 export const googleFontFamilies=catalog.families;
 const variants=new Map(catalog.families.flatMap(f=>f.variants.map(v=>[v.id,{...v,family:f.family,category:f.category,license_url:f.license_url,license_text:f.license_text}] as const)));
 const cache=new Map<string,Buffer>();
-export function searchDesignFonts(query='',category=''){
+export function searchDesignFonts(query='',category='',limit=20){
  const terms=query.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().split(/\s+/).filter(Boolean);
- return catalog.families.filter(f=>(!category||f.category===category)&&terms.every(q=>(f.family+' '+f.category).toLowerCase().includes(q))).slice(0,20).map(({id,family,category,variants})=>({id,family,category,variants:variants.map(({id,weight,style})=>({id,weight,style}))}));
+ return catalog.families.filter(f=>(!category||f.category===category)&&terms.every(q=>(f.family+' '+f.category).toLowerCase().includes(q))).slice(0,Math.max(1,Math.min(50,Math.trunc(limit)||20))).map(({id,family,category,variants})=>({id,family,category,variants:variants.map(({id,weight,style})=>({id,weight,style}))}));
 }
 export function designFontVariant(id:string){const value=variants.get(id);if(!value)throw new DesignError(404,'DESIGN_FONT_CATALOG','Escolha uma variante retornada pelo catálogo de fontes.');return value;}
 export async function loadGoogleFontBytes(id:string,rootOverride?:string){

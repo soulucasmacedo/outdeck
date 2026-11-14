@@ -4,11 +4,14 @@ import { createDesignRenderer, visibleResourceIds } from "@outdeck/design-render
 import { downloadBlob } from "../api";
 import type { DesignDispatch } from "./types";
 import { movableSelection, nodeWorldTransform, selectionBounds } from "./geometry";
-import { snapMove } from "./snapping";
+import { prepareSnap } from "./snapping";
 import type { SnapGuide } from "./snapping";
 import { isDuplicateClosingAnchor, movePathHandle, pathFromAnchors } from "./vector-path";
 import type { Anchor, PointHandle, VectorTool } from "./vector-path";
 import { rgb, uid } from "./types";
+import { Copy, Trash2, ChevronUp, ChevronDown, Type, Group } from "lucide-react";
+import InlineTextEditor from "./InlineTextEditor";
+import { replaceTextPreservingRuns } from "./text-runs";
 
 type Camera = { x: number; y: number; scale: number };
 type Renderer = Awaited<ReturnType<typeof createDesignRenderer>>;
@@ -67,6 +70,14 @@ export default function DesignCanvas({
   onToolChange,
   onSelect,
   dispatch,
+  editingTextId,
+  onCloseText,
+  onEditText,
+  onDuplicate,
+  onRemove,
+  onReorder,
+  onGroup,
+  busy,
 }: {
   document: DesignDocument;
   selected: string[];
@@ -76,12 +87,21 @@ export default function DesignCanvas({
   onToolChange: (tool: VectorTool) => void;
   onSelect: (ids: string[]) => void;
   dispatch: DesignDispatch;
+  editingTextId: string | null;
+  onCloseText: () => void;
+  onEditText: (id: string) => void;
+  onDuplicate: () => void;
+  onRemove: () => void;
+  onReorder: (move: "forward" | "backward") => void;
+  onGroup: () => void;
+  busy: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     host = useRef<HTMLDivElement>(null),
     renderer = useRef<Renderer | null>(null);
   const resourceCache = useRef(new Map<string, string>());
   const activeView=useRef(activeArtboard);activeView.current=overview?undefined:activeArtboard;
+  const editingRef = useRef(editingTextId); editingRef.current = editingTextId;
   const latest = useRef(document),
     authoritative = useRef(document),
     camera = useRef<Camera>({ x: -80, y: -80, scale: 0.5 });
@@ -94,6 +114,7 @@ export default function DesignCanvas({
   const [zoom, setZoom] = useState(50);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
+  const [editingSession, setEditingSession] = useState<{ node: Extract<Node, {kind:"text"}>; version: number } | null>(null);
   const [, paint] = useState(0);
   const request = useRef<() => void>(() => undefined);
   const pen = useRef<{ boardId: string; anchors: Anchor[]; hover?: { x: number; y: number } } | null>(null);
@@ -109,6 +130,7 @@ export default function DesignCanvas({
     before: DesignDocument;
     ids: string[];
     startCamera: Camera;
+    snap: ReturnType<typeof prepareSnap>;
   } | null>(null);
   if (!drag.current && !pointDrag.current) latest.current = document;
   function transform(
@@ -149,8 +171,10 @@ export default function DesignCanvas({
     let disposed = false,
       drawing = false,
       pending = false,
+      frame = 0,
       lastDocument: DesignDocument | null = null,
-      lastBoard: string|undefined;
+      lastBoard: string|undefined,
+      lastEditing: string|null = null;
     const controller = new AbortController();
     const observer = new ResizeObserver(([entry]) => {
       setSize({
@@ -162,26 +186,34 @@ export default function DesignCanvas({
     observer.observe(host.current);
     request.current = () => {
       pending = true;
-      if (drawing || !renderer.current || disposed) return;
+      if (drawing || frame || !renderer.current || disposed) return;
+      frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (disposed || !renderer.current || !host.current) return;
       drawing = true;
       void (async () => {
         try {
-          while (pending && !disposed && renderer.current && host.current) {
+          if (pending && !disposed && renderer.current && host.current) {
             pending = false;
             const doc = latest.current;
-            if (lastDocument !== doc || lastBoard!==activeView.current) {
-              const view=activeView.current?{...doc,artboards:doc.artboards.filter(b=>b.id===activeView.current),nodes:Object.fromEntries(Object.entries(doc.nodes).filter(([,n])=>n.artboard_id===activeView.current))}:doc;
+            const boardAtStart = activeView.current, editingAtStart = editingRef.current;
+            if (lastDocument !== doc || lastBoard!==boardAtStart || lastEditing!==editingAtStart) {
+              let view=boardAtStart?{...doc,artboards:doc.artboards.filter(b=>b.id===boardAtStart),nodes:Object.fromEntries(Object.entries(doc.nodes).filter(([,n])=>n.artboard_id===boardAtStart))}:doc;
+              const hidden = editingAtStart && view.nodes[editingAtStart];
+              if (hidden) view = { ...view, nodes: { ...view.nodes, [hidden.id]: { ...hidden, visible: false } } };
               await renderer.current.setDocument(
                 view,
                 await resourceMap(
-                  doc,
+                  view,
                   controller.signal,
                   resourceCache.current,
                 ),
               );
               lastDocument = doc;
-              lastBoard=activeView.current;
+              lastBoard=boardAtStart;
+              lastEditing=editingAtStart;
             }
+            if (doc !== latest.current || boardAtStart !== activeView.current || editingAtStart !== editingRef.current) { pending = true; return; }
             const bounds = host.current.getBoundingClientRect();
             await renderer.current.render({
               width: bounds.width,
@@ -202,8 +234,10 @@ export default function DesignCanvas({
             );
         } finally {
           drawing = false;
+          if (pending && !disposed) request.current();
         }
       })();
+      });
     };
     void createDesignRenderer(canvas.current)
       .then((value) => {
@@ -227,6 +261,7 @@ export default function DesignCanvas({
       });
     return () => {
       disposed = true;
+      if (frame) cancelAnimationFrame(frame);
       controller.abort();
       observer.disconnect();
       renderer.current?.destroy();
@@ -235,7 +270,16 @@ export default function DesignCanvas({
   }, []);
   useEffect(() => {
     request.current();
-  }, [document, size]);
+  }, [document, size, editingTextId]);
+  useEffect(() => {
+    if (!editingTextId) { setEditingSession(null); return; }
+    const node = authoritative.current.nodes[editingTextId];
+    if (!node || node.kind !== "text" || movableSelection(authoritative.current, [node.id]).length !== 1) {
+      setError("Desbloqueie o texto e seus grupos antes de editá-lo."); onCloseText(); return;
+    }
+    setError("");
+    setEditingSession({ node, version: authoritative.current.version });
+  }, [editingTextId]);
   useEffect(() => {
     if (ready) fit();
   }, [activeArtboard, overview, ready, size.width, size.height]);
@@ -288,7 +332,8 @@ export default function DesignCanvas({
     const localX = (m[3] * x - m[2] * y) / det, localY = (-m[1] * x + m[0] * y) / det;
     try {
       const value = movePathHandle(original, active.index, active.handle, localX, localY);
-      const next = structuredClone(active.before), node = next.nodes[active.id];
+      const next = { ...active.before, nodes: { ...active.before.nodes } }, node = { ...next.nodes[active.id] };
+      next.nodes[active.id] = node;
       if (node.kind !== "path") return;
       node.frame = value.frame; node.path = value.path;
       active.moved = true; latest.current = next; request.current(); paint((value) => value + 1);
@@ -384,6 +429,7 @@ export default function DesignCanvas({
       before: document,
       ids: targets,
       startCamera: { ...camera.current },
+      snap: prepareSnap(document, targets, camera.current.scale),
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -409,7 +455,7 @@ export default function DesignCanvas({
       return;
     active.moved = true;
     if (!active.pan && !active.resize && snapEnabled) {
-      const snapped = snapMove(active.before, active.ids, dx, dy, camera.current.scale);
+      const snapped = active.snap(dx, dy);
       dx = snapped.dx;
       dy = snapped.dy;
       setGuides(snapped.guides);
@@ -421,9 +467,10 @@ export default function DesignCanvas({
         y: camera.current.y - dy,
       };
     } else {
-      const next = structuredClone(active.before);
+      const next = { ...active.before, nodes: { ...active.before.nodes } };
       for (const id of active.ids) {
-        const node = next.nodes[id];
+        const original = next.nodes[id];
+        const node = original && { ...original, frame: { ...original.frame } };
         if (!node || node.locked) continue;
         // A selected ancestor carries its descendants; do not move them twice.
         let parent = node.parent_id,
@@ -441,6 +488,7 @@ export default function DesignCanvas({
           parent = n.parent_id;
         }
         if (carried || locked) continue;
+        next.nodes[id] = node;
         const radians = (angle * Math.PI) / 180;
         if (active.resize) {
           const total = radians + ((node.rotation ?? 0) * Math.PI) / 180;
@@ -549,7 +597,12 @@ export default function DesignCanvas({
           latest.current = document;
           request.current();
         }}
-        onDoubleClick={(event) => { if (tool === "pen") { event.preventDefault(); finishPen(false); } }}
+        onDoubleClick={(event) => {
+          if (tool === "pen") { event.preventDefault(); finishPen(false); return; }
+          if (tool !== "select" || !renderer.current) return;
+          const point = world(event), hit = renderer.current.hitTest(point.x, point.y);
+          if (hit && authoritative.current.nodes[hit.nodeId]?.kind === "text") { event.preventDefault(); onSelect([hit.nodeId]); onEditText(hit.nodeId); }
+        }}
         onWheel={(event) => {
           event.preventDefault();
           const point = world(event),
@@ -616,7 +669,7 @@ export default function DesignCanvas({
           style={guide.axis === "x" ? { left: (guide.position - c.x) * c.scale } : { top: (guide.position - c.y) * c.scale }} />;
       })}
       {selected
-        .filter((id) => latest.current.nodes[id])
+        .filter((id) => latest.current.nodes[id] && id !== editingTextId)
         .map((id) => {
           const n = latest.current.nodes[id],
             m = transform(id),
@@ -636,6 +689,34 @@ export default function DesignCanvas({
             />
           );
         })}
+      {editingSession && editingTextId === editingSession.node.id && (() => {
+        const m = transform(editingSession.node.id), c = camera.current;
+        const matrix: [number, number, number, number, number, number] = [m[0]*c.scale,m[1]*c.scale,m[2]*c.scale,m[3]*c.scale,(m[4]-c.x)*c.scale,(m[5]-c.y)*c.scale];
+        return <InlineTextEditor key={editingSession.node.id} document={document} node={editingSession.node} matrix={matrix} scale={c.scale} onCancel={onCloseText} onCommit={async value => {
+          const current = authoritative.current;
+          if (current.version !== editingSession.version) throw new Error("O documento mudou durante a edição. Copie seu texto e tente novamente.");
+          const original = editingSession.node.text.runs.map(run => run.text).join("");
+          if (value !== original) await dispatch([{ op: "node.replace", node: { ...editingSession.node, text: { ...editingSession.node.text, runs: replaceTextPreservingRuns(editingSession.node.text.runs, value) } } }], "Editar texto");
+          onCloseText();
+        }} />;
+      })()}
+      {tool === "select" && !editingTextId && !drag.current && selected.length > 0 && (() => {
+        const b = selectionBounds(latest.current, selected), c = camera.current;
+        if (!b) return null;
+        const left = (b.x-c.x)*c.scale, top = (b.y-c.y)*c.scale, right = left+b.w*c.scale, bottom = top+b.h*c.scale;
+        if (right < 0 || left > size.width || bottom < 0 || top > size.height) return null;
+        const width = Math.min(size.width - 16, selected.length > 1 ? 230 : 260);
+        const x = Math.max(8, Math.min(size.width-width-8, (left+right-width)/2));
+        const y = top > 60 ? top-54 : Math.min(size.height-50, bottom+8);
+        const node = selected.length === 1 ? latest.current.nodes[selected[0]] : undefined;
+        return <div className="design-floating-toolbar" role="toolbar" aria-label="Ações da seleção" style={{left:x,top:Math.max(8,y),width}} onPointerDown={event => event.stopPropagation()}>
+          {node?.kind === "text" && <button disabled={busy} title="Editar texto" aria-label="Editar texto" onClick={() => onEditText(node.id)}><Type size={16}/><span>Editar</span></button>}
+          {selected.length > 1 && <button disabled={busy} title="Agrupar objetos" aria-label="Agrupar objetos" onClick={onGroup}><Group size={16}/><span>Agrupar</span></button>}
+          {node && <><button disabled={busy} title="Trazer para frente" aria-label="Trazer para frente" onClick={() => onReorder("forward")}><ChevronUp size={17}/></button><button disabled={busy} title="Enviar para trás" aria-label="Enviar para trás" onClick={() => onReorder("backward")}><ChevronDown size={17}/></button></>}
+          <button disabled={busy} title="Duplicar" aria-label="Duplicar seleção" onClick={onDuplicate}><Copy size={16}/></button>
+          <button disabled={busy} title="Excluir" aria-label="Excluir seleção" onClick={onRemove}><Trash2 size={16}/></button>
+        </div>;
+      })()}
       <div className="design-canvas-status">
         <span>{backend}</span>
         <button onClick={fit}>Enquadrar</button>

@@ -172,6 +172,71 @@ fn prepare_layers_inner(
         let oy = num(&board["frame"], "y", 0.);
         let bw = num(board, "width", 0.) * viewport.zoom;
         let bh = num(board, "height", 0.) * viewport.zoom;
+        // The interactive viewport can rasterize an ordinary stack in one pass.
+        // Masks, effects and non-normal blends retain the canonical compositor;
+        // exports also continue to use that compositor for pixel compatibility.
+        if allow_overview && array(&board["nodes"]).iter().all(simple_viewport_node) {
+            let camera = format!(
+                "matrix({} 0 0 {} {} {})",
+                viewport.zoom,
+                viewport.zoom,
+                (ox - viewport.pan_x) * viewport.zoom,
+                (oy - viewport.pan_y) * viewport.zoom
+            );
+            let mut ctx = SvgContext::new(&value, assets);
+            let mut body = String::new();
+            if !board["background"].is_null() {
+                let (paint, opacity) = ctx.paint(&board["background"])?;
+                body += &format!(
+                    "<rect width=\"{}\" height=\"{}\" fill=\"{paint}\" fill-opacity=\"{opacity}\"/>",
+                    num(board, "width", 0.),
+                    num(board, "height", 0.)
+                );
+            }
+            for node in array(&board["nodes"]) {
+                body += &ctx.node(node, true, true)?;
+            }
+            let mut rgba = raster_svg(
+                &ctx.finish(
+                    w as f64,
+                    h as f64,
+                    format!("<g transform=\"{camera}\">{body}</g>"),
+                ),
+                w,
+                h,
+                assets,
+            )?;
+            if board
+                .get("clip_content")
+                .and_then(Value::as_bool)
+                .unwrap_or(true)
+            {
+                let mask = format!(
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\"><g transform=\"{camera}\"><rect width=\"{}\" height=\"{}\" fill=\"white\"/></g></svg>",
+                    num(board, "width", 0.),
+                    num(board, "height", 0.)
+                );
+                clip(&mut rgba, &raster_svg(&mask, w, h, assets)?);
+            }
+            let layer = Layer {
+                rgba,
+                opacity: 1.,
+                blend: 0,
+                conditions: vec![],
+            };
+            if let Some(pixels) = &mut overview_pixels {
+                composite(pixels, &layer);
+            } else {
+                allocated_pixels += w as u64 * h as u64;
+                if allocated_pixels > 268_435_456 {
+                    return Err(RenderError::InvalidScene(
+                        "Overview exceeds memory budget; zoom into fewer artboards".into(),
+                    ));
+                }
+                boards.push(vec![layer]);
+            }
+            continue;
+        }
         if overview
             && board["clip_content"] == true
             && bw <= 8192.
@@ -294,6 +359,76 @@ fn prepare_layers_inner(
         height: h,
         boards,
     })
+}
+
+fn simple_viewport_node(resolved: &Value) -> bool {
+    let node = &resolved["node"];
+    if node.get("visible").and_then(Value::as_bool) == Some(false) {
+        return true;
+    }
+    string(&node["style"], "blend_mode", "normal") == "normal"
+        && array(&node["style"]["effects"]).is_empty()
+        && node["mask"].is_null()
+        && node.get("clip_content").and_then(Value::as_bool) != Some(true)
+        && array(&resolved["children"])
+            .iter()
+            .all(simple_viewport_node)
+}
+
+#[cfg(test)]
+mod viewport_tests {
+    use super::*;
+
+    #[test]
+    fn simple_viewport_matches_the_canonical_compositor() {
+        let mut document = serde_json::to_value(
+            design_core::create_document("test".into(), "Viewport".into()).unwrap(),
+        )
+        .unwrap();
+        document["artboards"] = json!([{"id":"a","name":"Page","frame":{"x":0,"y":0,"w":96,"h":80},"background":{"type":"solid","color":[1,1,1,1]}}]);
+        document["nodes"] = json!({
+            "a":{"id":"a","artboard_id":"a","kind":"rect","frame":{"x":8,"y":9,"w":55,"h":45},"style":{"fills":[{"type":"solid","color":[0.8,0.1,0.2,0.65]}],"corner_radii":{"tl":7,"tr":7,"bl":7,"br":7}}},
+            "b":{"id":"b","artboard_id":"a","kind":"ellipse","frame":{"x":28,"y":17,"w":50,"h":45},"rotation":12,"style":{"opacity":0.8,"fills":[{"type":"solid","color":[0.1,0.2,0.9,0.7]}]}},
+            "t":{"id":"t","artboard_id":"a","kind":"text","frame":{"x":6,"y":50,"w":80,"h":28},"text":{"runs":[{"text":"Olá!","font_id":"font:manrope","font_size":18}]}}
+        });
+        let document = serde_json::from_value(document).unwrap();
+        let scene = design_core::resolve_document(&document).unwrap();
+        let viewport = Viewport {
+            width: 96,
+            height: 80,
+            ..Default::default()
+        };
+        let assets = AssetStore::default();
+        let fast = render_viewport_cpu_inner(&scene, &viewport, &assets, true).unwrap();
+        let canonical = render_viewport_cpu_inner(&scene, &viewport, &assets, false).unwrap();
+        let mut worst = 0u8;
+        let mut total = 0u64;
+        for (a, b) in fast.rgba.iter().zip(&canonical.rgba) {
+            let delta = a.abs_diff(*b);
+            worst = worst.max(delta);
+            total += delta as u64;
+        }
+        assert!(worst <= 4, "maximum channel difference: {worst}");
+        assert!(
+            total < fast.rgba.len() as u64,
+            "average difference is too large: {total}"
+        );
+    }
+
+    #[test]
+    fn complex_features_keep_the_canonical_path() {
+        for style in [
+            json!({"blend_mode":"multiply"}),
+            json!({"effects":[{"type":"blur","radius":3}]}),
+            json!({}),
+        ] {
+            let mut node = json!({"node":{"kind":"group","style":style},"children":[]});
+            if node["node"]["style"].as_object().unwrap().is_empty() {
+                node["node"]["mask"] = json!({"node_id":"x"});
+            }
+            assert!(!simple_viewport_node(&node));
+        }
+    }
 }
 pub(crate) fn render_node(
     resolved: &Value,
