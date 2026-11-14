@@ -17,6 +17,10 @@ import {
   Undo2,
   Unlock,
   Spline,
+  ChevronUp,
+  ChevronDown,
+  ChevronsUp,
+  ChevronsDown,
 } from "lucide-react";
 import type {
   Artboard,
@@ -31,6 +35,11 @@ import Inspector from "./Inspector";
 import AgentPanel from "./AgentPanel";
 import ExportPanel from "./ExportPanel";
 import ArtboardStrip from './ArtboardStrip';
+import TexturePanel from "./TexturePanel";
+import { makeTextureImage } from "./textures";
+import type { Texture } from "./textures";
+import { compareLayers, groupingPreservesOrder, planLayerMove, ungroupingPreservesOrder } from "./layer-order";
+import type { LayerMove } from "./layer-order";
 import { rgb, uid } from "./types";
 import type { DesignDispatch, DesignState } from "./types";
 import "./design.css";
@@ -57,9 +66,11 @@ export default function DesignWorkspace({ id }: { id?: string }) {
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
     pending = useRef(false);
-  const [tab, setTab] = useState<"chat" | "layers" | "images">("chat"),
+  const [tab, setTab] = useState<"chat" | "layers" | "images" | "textures">("chat"),
     [query, setQuery] = useState(""),
     [photos, setPhotos] = useState<PexelsPhoto[]>([]);
+  const [textureWorking, setTextureWorking] = useState(false);
+  const texturePending = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const [overview,setOverview]=useState(false),[showInspector,setShowInspector]=useState(()=>window.innerWidth>1100);
   const firstCreated=useRef<string|null>(null);
@@ -162,14 +173,14 @@ export default function DesignWorkspace({ id }: { id?: string }) {
     setError("");
     try {
       if (file.size > 12 * 1024 * 1024)
-        throw new Error("O projeto pode ter at? 12 MB.");
+        throw new Error("O projeto pode ter até 12 MB.");
       const value = await api<DesignState>("/designs/import", {
         method: "POST",
         body: JSON.stringify({ document: JSON.parse(await file.text()) }),
       });
       location.hash = `/design/${value.document.id}`;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Projeto inv?lido.");
+      setError(e instanceof Error ? e.message : "Projeto inválido.");
     } finally {
       setBusy(false);
     }
@@ -313,11 +324,18 @@ export default function DesignWorkspace({ id }: { id?: string }) {
         (n) =>
           n.locked ||
           n.rotation ||
-          n.parent_id !== nodes[0].parent_id ||
+          (n.parent_id ?? null) !== (nodes[0].parent_id ?? null) ||
           n.artboard_id !== nodes[0].artboard_id,
       )
     ) {
       setError("Selecione objetos sem rotação e com o mesmo grupo de origem.");
+      return;
+    }
+    if (nodes.some((n) =>
+      (n.style?.blend_mode ?? "normal") !== "normal" ||
+      n.style?.effects?.some((effect) => effect.type === "blend_if"),
+    )) {
+      setError("Para preservar a composição, remova os modos de mesclagem e Blend If dos objetos antes de agrupá-los.");
       return;
     }
     const x = Math.min(...nodes.map((n) => n.frame.x)),
@@ -336,6 +354,13 @@ export default function DesignWorkspace({ id }: { id?: string }) {
       },
       z_index: Math.min(...nodes.map((n) => n.z_index ?? 0)),
     };
+    const siblings = Object.values(doc.nodes).filter((n) =>
+      n.artboard_id === node.artboard_id && (n.parent_id ?? null) === (node.parent_id ?? null),
+    );
+    if (!groupingPreservesOrder(siblings, new Set(selected), node)) {
+      setError("Não é possível agrupar esta seleção sem alterar a ordem visual. Organize as camadas selecionadas lado a lado primeiro.");
+      return;
+    }
     void dispatch(
       [
         { op: "node.add", node },
@@ -359,9 +384,14 @@ export default function DesignWorkspace({ id }: { id?: string }) {
     if (!doc || selected.length !== 1) return;
     const group = doc.nodes[selected[0]];
     if (group.kind !== "group") return;
+    if (group.locked) {
+      setError("Desbloqueie o grupo antes de desagrupar.");
+      return;
+    }
     if (
       group.rotation ||
       group.clip_content ||
+      group.mask ||
       (group.style?.opacity ?? 1) !== 1 ||
       (group.style?.blend_mode ?? "normal") !== "normal" ||
       group.style?.effects?.length ||
@@ -369,13 +399,20 @@ export default function DesignWorkspace({ id }: { id?: string }) {
       group.style?.stroke
     ) {
       setError(
-        "Para preservar a apar?ncia, remova rota??o, recorte e efeitos do grupo antes de desagrupar.",
+        "Para preservar a aparência, remova rotação, recorte e efeitos do grupo antes de desagrupar.",
       );
       return;
     }
     const children = Object.values(doc.nodes).filter(
       (n) => n.parent_id === group.id,
     );
+    const siblings = Object.values(doc.nodes).filter((n) =>
+      n.artboard_id === group.artboard_id && (n.parent_id ?? null) === (group.parent_id ?? null),
+    );
+    if (!ungroupingPreservesOrder(siblings, group.id, children)) {
+      setError("Não é possível desagrupar sem alterar a ordem visual. Ajuste a ordem das camadas primeiro.");
+      return;
+    }
     act(
       [
         ...children.map(
@@ -450,6 +487,15 @@ export default function DesignWorkspace({ id }: { id?: string }) {
       "Alinhar seleção",
     );
   }
+  function reorder(move: LayerMove) {
+    if (!doc || selected.length !== 1) return;
+    try {
+      const operations = planLayerMove(doc, selected[0], move);
+      if (operations.length) act(operations, "Reordenar camada");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível reordenar a camada.");
+    }
+  }
   async function insertAsset(asset: AssetReference) {
     if (!board || !doc) return;
     const assetId = `image:${asset.asset_id}`,
@@ -468,7 +514,9 @@ export default function DesignWorkspace({ id }: { id?: string }) {
               w: board.frame.w * 0.6,
               h: board.frame.h * 0.6,
             },
-            z_index: 1,
+            z_index: Math.min(2147483647, 1 + Math.max(0, ...Object.values(doc.nodes)
+              .filter((n) => n.artboard_id === board.id && !n.parent_id)
+              .map((n) => n.z_index ?? 0))),
             image: { asset_id: assetId, fit: "cover" },
           };
     await dispatch(
@@ -498,6 +546,73 @@ export default function DesignWorkspace({ id }: { id?: string }) {
       target?.kind === "image" ? "Substituir imagem" : "Inserir imagem",
     );
     select([node.id]);
+  }
+  async function insertTexture(texture: Texture, scale: number, opacity: number) {
+    if (!doc || !board || texturePending.current || pending.current) return;
+    texturePending.current = true;
+    setTextureWorking(true);
+    setError("");
+    const designId = doc.id;
+    const boardId = board.id;
+    const { w, h } = board.frame;
+    const currentBoard = () => {
+      const latest = current.current?.document;
+      const target = latest?.artboards.find((item) => item.id === boardId);
+      if (!latest || latest.id !== designId || !target || target.frame.w !== w || target.frame.h !== h) {
+        throw new Error("A prancheta mudou enquanto a textura era preparada. Tente novamente.");
+      }
+      return { latest, target };
+    };
+    try {
+      const rendered = await makeTextureImage(texture, w, h, scale);
+      currentBoard();
+      const asset = await uploadAsset(rendered.file);
+      const { latest } = currentBoard();
+      const assetId = `image:${asset.asset_id}`;
+      const z = Math.max(0, ...Object.values(latest.nodes)
+        .filter((node) => node.artboard_id === boardId && !node.parent_id)
+        .map((node) => node.z_index ?? 0));
+      const node: Node = {
+        id: uid("texture"),
+        kind: "image",
+        name: `Textura · ${texture.name}`,
+        artboard_id: boardId,
+        frame: { x: 0, y: 0, w, h },
+        z_index: Math.min(2147483647, z + 1),
+        image: { asset_id: assetId, fit: "stretch" },
+        style: { opacity, blend_mode: "normal" },
+        metadata: { texture_id: texture.id, texture_scale: scale },
+      };
+      await dispatch([
+        { op: "asset.put", asset: {
+          id: assetId,
+          kind: "image",
+          uri: `/api/v1/media/assets/${asset.asset_id}`,
+          media_type: "image/png",
+          width: rendered.width,
+          height: rendered.height,
+          metadata: texture.sourceUrl ? {
+            source: "Arquivo local",
+            original_filename: texture.originalName ?? "",
+            adaptation: "Textura repetida e redimensionada para a prancheta",
+          } : {
+            source: "Transparent Textures / Subtle Patterns",
+            source_url: `https://www.transparenttextures.com/patterns/${texture.id}.png`,
+            author: "Atle Mo",
+            license: "CC BY-SA 3.0",
+            license_url: "https://creativecommons.org/licenses/by-sa/3.0/",
+            adaptation: "Textura repetida e redimensionada para a prancheta",
+          },
+        } },
+        { op: "node.add", node },
+      ], "Adicionar textura");
+      select([node.id]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível adicionar a textura.");
+    } finally {
+      texturePending.current = false;
+      setTextureWorking(false);
+    }
   }
   async function searchPhotos() {
     setBusy(true);
@@ -529,10 +644,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
       .filter(
         (n) => n.artboard_id === board?.id && (n.parent_id ?? null) === parent,
       )
-      .sort(
-        (a, b) =>
-          (b.z_index ?? 0) - (a.z_index ?? 0) || a.id.localeCompare(b.id),
-      )
+      .sort((a, b) => compareLayers(b, a))
       .map((n) => (
         <div key={n.id}>
           <div
@@ -617,7 +729,9 @@ export default function DesignWorkspace({ id }: { id?: string }) {
           <span>Seu espaço de criação</span>
         )}
         <span className="design-save-state" role="status">
-          {busy
+          {textureWorking
+            ? "Preparando textura…"
+            : busy
             ? "Salvando…"
             : notice || (doc ? `Versão ${doc.version}` : "Documento nativo")}
         </span>
@@ -829,6 +943,12 @@ export default function DesignWorkspace({ id }: { id?: string }) {
                 >
                   Imagens
                 </button>
+                <button
+                  className={tab === "textures" ? "active" : ""}
+                  onClick={() => setTab("textures")}
+                >
+                  Texturas
+                </button>
               </div>
               <div className="design-chat-dock" hidden={tab!=='chat'}>
                 <AgentPanel designId={doc.id} selected={selected} activeArtboard={board?.id}
@@ -863,8 +983,24 @@ export default function DesignWorkspace({ id }: { id?: string }) {
                       ))}
                     </select>
                   </label>
+                  <div className="design-layer-actions" aria-label="Ordem da camada">
+                    {([
+                      ["front", "Trazer para frente", ChevronsUp],
+                      ["forward", "Avançar camada", ChevronUp],
+                      ["backward", "Recuar camada", ChevronDown],
+                      ["back", "Enviar para trás", ChevronsDown],
+                    ] as const).map(([move, label, Icon]) => (
+                      <button key={move} type="button" title={label} aria-label={label} disabled={busy || selected.length !== 1} onClick={() => reorder(move)}><Icon size={15} /></button>
+                    ))}
+                  </div>
                   {layers(doc)}
                 </>
+              ) : tab === "textures" ? (
+                <TexturePanel
+                  disabled={busy || !board}
+                  inserting={textureWorking}
+                  onInsert={(texture, scale, opacity) => void insertTexture(texture, scale, opacity)}
+                />
               ) : (
                 <div className="design-image-panel">
                   <button

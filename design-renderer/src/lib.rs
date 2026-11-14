@@ -11,11 +11,13 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 pub mod gpu;
 mod raster;
 mod svg;
+mod hit;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
 pub use raster::{render_scene_cpu, render_viewport_cpu};
 pub use svg::scene_artboard_svg;
+pub use hit::{Hit, hit_test};
 
 pub const BUILTIN_MANROPE: &[u8] = include_bytes!("../assets/Manrope-Regular.ttf");
 

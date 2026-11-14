@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DesignDocument, Operation } from "@outdeck/design-model";
-import { createDesignRenderer } from "@outdeck/design-renderer";
+import { createDesignRenderer, visibleResourceIds } from "@outdeck/design-renderer";
 import { downloadBlob } from "../api";
 import type { DesignDispatch } from "./types";
 
@@ -11,15 +11,7 @@ async function resourceMap(
   signal: AbortSignal,
   resources: Map<string, string>,
 ) {
-  const used = new Set<string>();
-  for (const node of Object.values(document.nodes)) {
-    if (node.kind === "image") used.add(node.image.asset_id);
-    if (node.kind === "text")
-      for (const run of node.text.runs) {
-        const asset = document.fonts[run.font_id]?.asset_id;
-        if (asset) used.add(asset);
-      }
-  }
+  const used = visibleResourceIds(document);
   const retained = new Set(
     Object.values(document.assets)
       .filter((a) => used.has(a.id))
@@ -86,7 +78,8 @@ export default function DesignCanvas({
   authoritative.current = document;
   const [ready, setReady] = useState(false),
     [backend, setBackend] = useState("Carregando motor…"),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [resourceError, setResourceError] = useState("");
   const [size, setSize] = useState({ width: 1, height: 1 });
   const [zoom, setZoom] = useState(50);
   const [, paint] = useState(0);
@@ -208,11 +201,9 @@ export default function DesignCanvas({
               dpr: Math.min(devicePixelRatio, 2),
               ...camera.current,
             });
-            if (renderer.current.diagnostics.assetErrors?.length)
-              setError(
-                "Alguns recursos não puderam ser desenhados. Confira a biblioteca de imagens.",
-              );
-            else setError("");
+            setResourceError(renderer.current.diagnostics.assetErrors?.length
+              ? "Alguns recursos não puderam ser desenhados. Confira a biblioteca de imagens."
+              : "");
           }
         } catch (err) {
           if (!disposed)
@@ -461,9 +452,9 @@ export default function DesignCanvas({
         <button onClick={fit}>Enquadrar</button>
         <span>{zoom}%</span>
       </div>
-      {error && (
+      {(error || resourceError) && (
         <div className="design-render-error" role="alert">
-          {error}
+          {error || resourceError}
         </div>
       )}
       {!Object.values(document.nodes).some(n=>overview||!activeArtboard||n.artboard_id===activeArtboard) && (
