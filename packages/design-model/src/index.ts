@@ -1,6 +1,7 @@
 export * from './types.js';
 export * from './migrate.js';
 export * from './wasm.js';
+export * from './conversation-limits.js';
 import type { CoreRequest, CoreResponse, DesignDocument } from './types.js';
 /** Transport may be the native CLI or the WASM ABI. Semantics stay in Rust. */
 export type CoreTransport = (request:CoreRequest)=>Promise<CoreResponse>;

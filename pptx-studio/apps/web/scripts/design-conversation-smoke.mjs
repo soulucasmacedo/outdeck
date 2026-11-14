@@ -1,4 +1,6 @@
 // Real controller, Rust core and WASM renderer; only authentication/model IO is mocked.
+// Regression for the explicitly selected legacy recipe adapter.
+process.env.DESIGN_FREE_COMPOSITION='0';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {spawn,spawnSync} from 'node:child_process';

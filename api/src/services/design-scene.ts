@@ -11,7 +11,7 @@ export const sceneNodeSchema=z.object({
  id,kind:z.preprocess(value=>value==='svg'?'image':value,z.enum(['rect','ellipse','text','path','image','group'])),
  box:z.tuple([number,number,number.positive().max(100000),number.positive().max(100000)]),
  parent:id.optional(),name:z.string().max(160).optional(),rotation:number.optional(),z_index:z.number().int().optional(),
- text:z.string().max(8000).optional(),size:number.positive().max(2000).optional(),font_id:z.string().max(160).optional(),
+ text:z.string().max(8000).optional(),content_ref:z.string().min(1).max(100).optional(),size:number.positive().max(2000).optional(),font_id:z.string().max(160).optional(),
  text_fit:z.enum(['fill','shrink']).optional(),
  text_rendering:z.object({mode:z.enum(['outlines','raster']),fill:z.union([color,z.literal('none')]).optional(),stroke:z.object({color,width:number.min(0).max(100)}).strict().optional(),scale:number.min(.25).max(4).default(1)}).strict().optional(),
  color:color.optional(),fill:color.optional(),radius:number.min(0).optional(),

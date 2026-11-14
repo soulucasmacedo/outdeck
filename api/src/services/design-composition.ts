@@ -30,18 +30,28 @@ export function composeSlide(document:DesignDocument,board:Artboard,raw:SlideRec
  text('kicker',(recipe.kicker||document.title.slice(0,45)).toUpperCase(),80,65,1100,30,17,p.muted);
  const items=recipe.items??[];
  if(recipe.layout==='cover'||recipe.layout==='closing'){
-  text('title',recipe.title,80,185,850,290,94);
-  if(recipe.subtitle)text('subtitle',recipe.subtitle,85,510,750,170,32,p.muted);
-  shape('visual-back',1090,169,360,510,p.alternate,40);shape('visual-main',1010,214,430,470,p.accent,40);
-  shape('visual-pill',1042,246,150,40,p.paper,20);
-  text('visual-label',recipe.layout==='closing'?'PRÓXIMO PASSO':'VISÃO GERAL',1060,258,320,40,16,p.ink);
-  const labels=items.slice(0,4),labelGap=labels.length===4?86:92;
-  if(!labels.length)for(let i=0;i<3;i++){shape(`visual-block-${i}`,1042,335+i*90,365,70,i===1?p.paper:tint(p.accent),18);shape(`visual-line-${i}`,1064,355+i*90,200-i*25,9,p.muted,4);shape(`visual-line-small-${i}`,1064,373+i*90,255-i*20,6,p.accent,3);}
-  labels.forEach((item,i)=>{shape(`card-${i}`,1042,330+i*labelGap,365,72,i===1?p.paper:tint(p.accent),18);text(`visual-item-${i}`,item.title,1064,352+i*labelGap,320,43,23,i===1?p.ink:'#19302B');});
+  text('title',recipe.title,80,185,items.length?750:850,290,items.length?82:94);
+  if(recipe.subtitle)text('subtitle',recipe.subtitle,85,510,items.length?710:750,170,32,p.muted);
+  if(items.length){
+   shape('visual-main',900,169,620,600,p.card,32);
+   const gap=560/items.length;
+   items.forEach((item,i)=>{
+    const y=190+i*gap;
+    text(`visual-item-${i}`,item.title,928,y,564,52,22);
+    text(`item-body-${i}`,item.body,928,y+55,564,gap-62,18,p.muted);
+   });
+  }else{
+   shape('visual-back',1090,169,360,510,p.alternate,40);shape('visual-main',1010,214,430,470,p.accent,40);
+   shape('visual-pill',1042,246,150,40,p.paper,20);
+   text('visual-label',recipe.layout==='closing'?'PRÓXIMO PASSO':'VISÃO GERAL',1060,258,320,40,16,p.ink);
+   for(let i=0;i<3;i++){shape(`visual-block-${i}`,1042,335+i*90,365,70,i===1?p.paper:tint(p.accent),18);shape(`visual-line-${i}`,1064,355+i*90,200-i*25,9,p.muted,4);shape(`visual-line-small-${i}`,1064,373+i*90,255-i*20,6,p.accent,3);}
+  }
   shape('cover-rule',84,728,110,5,p.accent,2);
  }else if(recipe.layout==='statement'){
-  shape('statement-stripe',80,175,10,485,p.accent,4);text('title',recipe.title,135,185,1280,320,96);
-  if(recipe.subtitle)text('subtitle',recipe.subtitle,140,550,1030,150,34,p.muted);
+  shape('statement-stripe',80,175,10,items.length?610:485,p.accent,4);text('title',recipe.title,135,items.length?145:185,1280,items.length?210:320,items.length?80:96);
+  if(recipe.subtitle)text('subtitle',recipe.subtitle,140,items.length?365:550,items.length?1240:1030,items.length?100:150,items.length?28:34,p.muted);
+  const columns=items.length>1?2:1,width=columns===2?635:1280;
+  items.forEach((item,i)=>{const x=140+(i%columns)*690,y=500+Math.floor(i/columns)*145;text(`item-title-${i}`,item.title,x,y,width,56,24);text(`item-body-${i}`,item.body,x,y+59,width,78,18,p.muted);});
  }else if(recipe.layout==='split'){
   text('title',recipe.title,80,160,675,260,70);if(recipe.subtitle)text('subtitle',recipe.subtitle,85,465,630,210,31,p.muted);
   shape('split-panel',850,160,670,590,p.card,32);
