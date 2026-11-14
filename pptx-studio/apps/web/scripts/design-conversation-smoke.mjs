@@ -115,7 +115,7 @@ try{
  assert.equal(await page.getByRole('button',{name:`Slide 1: ${titles[0]}`,exact:true}).getAttribute('aria-current'),'page');
  assert.equal(await page.getByLabel('Título do design',{exact:true}).inputValue(),'Conheça o OutDeck');
  await page.screenshot({path:path.join(output,'composed-deck.png'),fullPage:true});
- await page.getByRole('button',{name:'Camadas',exact:true}).click();await page.getByRole('button',{name:'card-0',exact:true}).click();
+ await page.getByRole('button',{name:'Camadas',exact:true}).click();await page.getByRole('button',{name:'visual-main',exact:true}).click();
  await page.getByRole('button',{name:'Agente',exact:true}).click();
  await page.getByLabel('Mensagem para o agente',{exact:true}).fill('mude o titulo não faz sentido');await page.getByRole('button',{name:'Enviar mensagem',exact:true}).click();
  await page.getByText(/O título agora é/).waitFor();
