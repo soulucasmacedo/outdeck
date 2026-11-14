@@ -238,6 +238,7 @@ export default function DesignCanvas({
   };
   const onDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (!ready || !renderer.current) return;
+    event.currentTarget.focus();
     const point = world(event),
       hit = renderer.current.hitTest(point.x, point.y);
     const corner =
@@ -383,6 +384,7 @@ export default function DesignCanvas({
       <canvas
         ref={canvas}
         aria-label="Canvas de design"
+        tabIndex={0}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
