@@ -1,13 +1,14 @@
 import type { DesignDocument, Node } from '@outdeck/design-model';
 import { scenePlanSchema, type ScenePlan } from './design-scene.js';
 import { measureDesignText, scaledText } from './design-text-metrics.js';
+import { fitCatalogReadingFlow } from './design-scene-flow.js';
 /** Solve bounded typography/reading-order constraints before approval. Never
  * removes words, changes typefaces or edits an existing user's document. */
 export async function fitSceneTypography(raw: ScenePlan, preview: DesignDocument, boardIds: string[]) {
     const scene = scenePlanSchema.parse(raw), changes: Array<{
         artboard: string;
         node: string;
-        kind: 'fit' | 'flow' | 'rebreak';
+        kind: 'fit' | 'flow' | 'rebreak' | 'graphic_fit';
         from: number;
         to: number;
     }> = [];
@@ -94,6 +95,7 @@ export async function fitSceneTypography(raw: ScenePlan, preview: DesignDocument
                 changes.push({ artboard: spec.name, node: order[i], kind: 'flow', from, to: y });
             }
         }
+        changes.push(...fitCatalogReadingFlow(spec, preview, board.id, nodes));
     }
     return { scene, changes };
 }

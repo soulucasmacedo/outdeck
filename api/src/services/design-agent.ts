@@ -552,6 +552,10 @@ export async function runDesignAgentTurn(
     if(code==='LOCKED')return 'Esse elemento está bloqueado. Desbloqueie-o para permitir a alteração.';
     if(code==='DESIGN_TEXT_TARGET')return 'Não encontrei esse tipo de texto nesta página. Posso criar um novo texto com a mensagem que você quer destacar.';
     if(code==='DESIGN_TOOL_ARGUMENTS')return 'Não consegui aplicar o ajuste porque a proposta veio incompleta. Seu pedido ficou salvo para eu reformular, sem substituir seu design por conteúdo genérico.';
+    if(code==='DESIGN_FACT_UNSOURCED'){
+      const details=task.context.last_failure?.message.match(/\(([^)]{1,180})\)/)?.[1];
+      return `A proposta incluiu dados que você não informou${details?` (${details})`:''}. Não apliquei essa versão ao documento. Seu pedido foi preservado para continuar com as informações confirmadas.`;
+    }
     if(code==='DESIGN_SCENE_TYPOGRAPHY')return 'A prévia detectou texto que não cabe nos quadros. Preservei o briefing para corrigir a composição antes da aprovação.';
     if(code?.startsWith('DESIGN_SVG_'))return 'Um elemento gráfico da proposta veio inválido. Preservei seu pedido e o documento para corrigir a composição.';
     if(code?.startsWith('DESIGN_COMPOSITION_'))return 'A direção proposta e os objetos da cena ainda não estão coerentes. Preservei o briefing para corrigir essa relação antes da aprovação.';
@@ -1247,8 +1251,9 @@ export async function runDesignAgentTurn(
             const compositionReview=reviewComposition(preview.document,[...boardIds]);
             const visualRelations=await reviewVisualRelations(preview.document,[...boardIds],signal);
             compositionReview.issues.push(...visualRelations.issues);
-            const brokenPromises=compositionReview.issues.filter(issue=>['COMPOSITION_IMAGE_PROMISE','COMPOSITION_DATA_PROMISE','COMPOSITION_LAYER_ORDER','COMPOSITION_VISIBLE_OVERLAP_MISSING'].includes(issue.code));
-            const visibleProblems=brokenPromises.filter(issue=>issue.code==='COMPOSITION_VISIBLE_OVERLAP_MISSING'),otherPromises=brokenPromises.filter(issue=>issue.code!=='COMPOSITION_VISIBLE_OVERLAP_MISSING');
+            const brokenPromises=compositionReview.issues.filter(issue=>['COMPOSITION_IMAGE_PROMISE','COMPOSITION_DATA_PROMISE','COMPOSITION_LAYER_ORDER','COMPOSITION_VISIBLE_OVERLAP_MISSING','COMPOSITION_TEXT_IMAGE_COLLISION'].includes(issue.code));
+            const visibleCodes=new Set(['COMPOSITION_VISIBLE_OVERLAP_MISSING','COMPOSITION_TEXT_IMAGE_COLLISION']);
+            const visibleProblems=brokenPromises.filter(issue=>visibleCodes.has(issue.code)),otherPromises=brokenPromises.filter(issue=>!visibleCodes.has(issue.code));
             if(otherPromises.length)throw new DesignError(422,'DESIGN_COMPOSITION_MISMATCH',otherPromises.slice(0,4).map(issue=>issue.message).join(' '));
             if(scene.artboards.some(board=>board.intent)){
               const measured=await reviewDesign(preview.document,[...boardIds],{assets:false});

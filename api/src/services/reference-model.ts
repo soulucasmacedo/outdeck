@@ -2,6 +2,7 @@ import {DesignError} from './design-core.js';
 import {decodeJsonObject} from './llm.js';
 import {referenceSchema,type DesignReference} from './reference-contract.js';
 import {reserveAcceptanceCall} from './design-ai-budget.js';
+import {assertWorkersDailyQuota,recordWorkersDailyQuota} from './design-free-quota.js';
 import {publicDesignModelText} from './design-model-public-text.js';
 export type ReferenceMode='text'|'vision';
 export const MAX_REFERENCE_IMAGE_BYTES=8*1024*1024;
@@ -26,6 +27,7 @@ export async function referenceModelRequest(prompt:string,image?:Buffer,signal?:
   const c=referenceAiConfig();
   if(!c.enabled)throw new DesignError(503,'REFERENCE_AI_DISABLED','A conta de referências ainda não foi habilitada. A importação manual continua disponível.');
   if(!c.licenseReady)throw new DesignError(503,'REFERENCE_AI_LICENSE','Conclua o aceite do modelo na conta de visão antes de habilitar a organização.');
+  const account=c.account as string; // enabled implies a configured account
   if(image&&(!image.length||image.length>MAX_REFERENCE_IMAGE_BYTES))throw new DesignError(422,'REFERENCE_IMAGE','Selecione uma imagem de referência PNG, JPG ou WebP de até 8 MB.');
   const mime=image?referenceImageMime(image):undefined;
   if(image&&!mime)throw new DesignError(422,'REFERENCE_IMAGE','A imagem precisa ser PNG, JPG ou WebP válido.');
@@ -34,15 +36,20 @@ export async function referenceModelRequest(prompt:string,image?:Buffer,signal?:
   let response:Response;
   const requestContent=image?[{type:'text',text:prompt},{type:'image_url',image_url:{url:`data:${mime};base64,${image.toString('base64')}`}}]:prompt;
   if(signal?.aborted)throw new DesignError(499,'DESIGN_CANCELLED','Leitura da referência interrompida.');
+  await assertWorkersDailyQuota(account);
   await reserveAcceptanceCall('vision',c.model);
   try{response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${c.account}/ai/run/${c.model}`,{method:'POST',headers:{Authorization:`Bearer ${c.token}`,'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:requestContent}],max_tokens:maxTokens,temperature:.2,stream:false,...(reasoningEffort?{reasoning_effort:reasoningEffort}:{})}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(90000)]):AbortSignal.timeout(90000)});}
   catch{throw new DesignError(504,'REFERENCE_AI_UNKNOWN','A tentativa pode ter sido recebida pelo provedor. Não repetimos automaticamente; o original foi preservado.');}
   if(!response.ok){
     const rejected=await response.json().catch(()=>null) as any;
+    const dailyQuota=await recordWorkersDailyQuota(account,rejected);
+    if(dailyQuota)throw dailyQuota;
     if(response.status===403&&rejected?.errors?.some((error:any)=>error.code===5016))throw new DesignError(503,'REFERENCE_AI_LICENSE','A Cloudflare ainda não confirmou o aceite dos termos deste modelo na conta de visão. O original foi preservado; não houve nova tentativa.');
     throw new DesignError(response.status===429?429:502,'REFERENCE_AI_UNAVAILABLE','A conta de referências não concluiu a tentativa. O original foi preservado; não houve repetição automática.');
   }
   let body:any;try{body=await response.json();}catch{throw new DesignError(502,'REFERENCE_AI_FORMAT','O provedor retornou uma leitura visual incompleta. A imagem foi preservada.');}
+  const dailyQuota=await recordWorkersDailyQuota(account,body);
+  if(dailyQuota)throw dailyQuota;
   // Workers AI supports both the legacy response string (Llama Vision) and
   // OpenAI-shaped choices (including Qwen). Never use reasoning fields.
   const choice=body?.result?.choices?.[0]??body?.choices?.[0];

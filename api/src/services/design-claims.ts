@@ -45,6 +45,22 @@ export function designContactClaims(text:string):Contact[]{
  for(const m of rest.matchAll(/\b(?:Rua|R\.|Avenida|Av\.?|Travessa|Tv\.|Alameda|Al\.|Praça|Praca|Estrada|Rodovia|Largo)\s+(?:(?:d[aeo]s?|de)\s+)?[A-ZÀ-Ý][\p{L}]+(?:\s+(?:(?:d[aeo]s?|de)\s+)?[A-ZÀ-Ý][\p{L}]+)*(?:,?\s*(?:n[º°o.]?\s*)?\d{1,5})?/gu))claims.push({kind:'address',key:compact(m[0]).replace(/^(?:r|av|tv|al)\.? /,''),display:m[0]});
  return claims;
 }
+/** Conservative business-name patterns, not a general named-entity detector.
+ * A generic phrase such as "cafeteria de bairro" does not assert a new name. */
+export function designBusinessNameClaims(text:string):string[]{
+ const names:string[]=[];
+ const pattern=/\b(?:Caf[eé]|Cafeteria|Restaurante|Padaria|Pizzaria|Cl[ií]nica|Est[uú]dio|Studio|Sal[aã]o|Hotel)\s+/giu;
+ for(const match of text.matchAll(pattern)){
+  const tail=text.slice(match.index!+match[0].length).match(/^(?:(?:[dD][aAeEoO][sS]?)\s+)?\p{Lu}[\p{L}\p{M}'’-]*(?:\s+(?:(?:[dD][aAeEoO][sS]?)\s+)?\p{Lu}[\p{L}\p{M}'’-]*){0,5}/u);
+  if(!tail)continue;
+  if(!/^[dD][aAeEoO][sS]?\s+/u.test(tail[0]))continue;
+  const candidate=(match[0]+tail[0]).trim(),suffix=tail[0].replace(/^(?:[dD][aAeEoO][sS]?)\s+/,'');
+  // Ignore ordinary lower-case descriptors, meals, and generic category labels.
+  if(!/^\p{Lu}/u.test(suffix)||/^(?:cafe da manha|cafeteria de bairro|cafeteria do bairro)$/i.test(flat(candidate)))continue;
+  names.push(candidate);
+ }
+ return names;
+}
 /** Keep sourced values by kind; an unrelated slide count cannot authorize a
  * discount or time. No brand/offer is inferred from appearance or design rules. */
 export function assertFactualClaims(text:string[],sources:string[]):void{
@@ -55,7 +71,8 @@ export function assertFactualClaims(text:string[],sources:string[]):void{
   const ok=claim.kind==='phone'?digits.includes(claim.key):claim.kind==='address'?blob.includes(claim.key.replace(/^(?:rua|avenida|travessa|alameda|praca|estrada|rodovia|largo) /,'')):blob.includes(claim.key);
   if(!ok)unsupported.push(claim);
  }
- if(unsupported.length){const examples=[...new Set(unsupported.map(c=>c.display.trim()))].slice(0,4).join(', ');throw new DesignError(422,'DESIGN_FACT_UNSOURCED',`A proposta contém dados sem origem no pedido (${examples}). Não invente preços, ofertas, horários, datas, endereços, telefones, sites, perfis ou e-mails; preserve dados confirmados e omita o que o usuário não informou (ou pergunte).`);}
+ for(const name of text.flatMap(designBusinessNameClaims))if(!blob.includes(compact(name)))unsupported.push({display:name});
+ if(unsupported.length){const examples=[...new Set(unsupported.map(c=>c.display.trim()))].slice(0,4).join(', ');throw new DesignError(422,'DESIGN_FACT_UNSOURCED',`A proposta contém dados sem origem no pedido (${examples}). Não invente nomes de estabelecimentos, preços, ofertas, horários, datas, endereços, telefones, sites, perfis ou e-mails; preserve dados confirmados e omita o que o usuário não informou (ou pergunte).`);}
 }
 /** The user explicitly asked for fictional/example data (and did not forbid it). */
 export function allowsInventedData(messages:string[]):boolean{
@@ -89,7 +106,7 @@ export function correctSourceTypos(text:string,sources:string[]):string{
 }
 export function correctSceneTypos<T extends {title:string;artboards:{name:string;nodes:{text?:string}[]}[]}>(scene:T,sources:string[]):T{
  scene.title=correctSourceTypos(scene.title,sources);
- for(const board of scene.artboards){board.name=correctSourceTypos(board.name,sources);for(const node of board.nodes)if(typeof node.text==='string')node.text=correctSourceTypos(node.text,sources);}
+ for(const board of scene.artboards){board.name=correctSourceTypos(board.name,sources);for(const node of board.nodes as {text?:string;text_style?:{runs?:unknown}}[]){if(typeof node.text==='string')node.text=correctSourceTypos(node.text,sources);if(Array.isArray(node.text_style?.runs))for(const run of node.text_style.runs as any[])if(run&&typeof run.text==='string')run.text=correctSourceTypos(run.text,sources);}}
  return scene;
 }
 export function assertSceneFactualClaims(scene:ScenePlan,sources:string[]):void{

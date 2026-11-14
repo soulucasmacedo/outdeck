@@ -39,11 +39,22 @@ export function buildCreativeContext(brief:string,document:DesignDocument,format
   const families=[...new Set(selected.flatMap(item=>item.font_families))];
   const fonts=families.map(name=>googleFontFamilies.find(family=>family.family===name)).filter((family):family is typeof googleFontFamilies[number]=>!!family).map(family=>({family:family.family,category:family.category,variants:family.variants.slice(0,3).map(variant=>({variant_id:variant.id,font_id:`font:${variant.id}`,registered:Boolean(document.fonts[`font:${variant.id}`])}))}));
   const examples=calibrationExamples.filter(example=>selected.some(principle=>principle.id===example.principle)).slice(0,2);
+  const compact=process.env.DESIGN_AI_COMPACT_CONTEXT==='1';
+  // Keep the art direction, measured type hierarchy and server-side fragment
+  // IDs. Long vector paths stay on the server rather than in every AI request.
+  const contextExamples=compact?examples.map(({scene,...example})=>({...example,
+    visual_thesis:scene.direction.concept,
+    typography:scene.direction.typography,
+    canvases:scene.artboards.map(board=>({width:board.width,height:board.height,
+      type_hierarchy:board.nodes.filter(node=>node.kind==='text').slice(0,4).map(node=>({id:node.id,box:node.box,...('size' in node?{size:node.size}:{}),...('font_id' in node?{font_id:node.font_id}:{})})),
+    })),
+  })):examples;
   return {
     version:1,mode:'art_directed_free_scene',formats,
     reference_sources:references.map(({id,revision,title})=>({id,revision,title})),
     principles:selected.map(({tags,font_families,...item})=>item),
-    calibration_examples:examples,
+    calibration_examples_mode:compact?'summaries':'complete',
+    calibration_examples:contextExamples,
     native_fragments:examples.flatMap(example=>example.scene.artboards[0].nodes.filter(node=>!('parent' in node)&&['group','path'].includes(node.kind)).map(node=>({example_id:example.id,node_id:node.id,kind:node.kind,source:example.authorship,description:node.id==='pencil'?'Lápis completo em vetores nativos: corpo facetado, madeira, grafite, aro, borracha, luz e sombra. Apropriado a desenhar, pensar, escrever e dar forma a ideias.':node.id==='open-box'?'Caixa aberta em traço nativo; combine com um gesto que mostre sair ou ultrapassar limites.':'Seta diagonal de escape em traço nativo; expressa sair de limites ou dar direção a uma ideia.'}))),
     font_options:fonts,
     production_capabilities:{background_removal:Boolean(process.env.DESIGN_IMAGE_WORKER_URL||process.env.DESIGN_IMAGE_PYTHON),segmentation_model:'birefnet-general-lite',native_masks:['alpha','luminance','invert'],text_conversion:['native_glyph_paths','transparent_png','restore_editable_text'],compositing:['layer_order','opacity','blend_modes','source_and_backdrop_blend_if']},

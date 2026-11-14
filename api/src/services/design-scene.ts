@@ -59,6 +59,9 @@ export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:str
    let node:Node;
    if(item.kind==='text'){
     if(!item.text?.trim())throw new DesignError(422,'DESIGN_SCENE_TEXT','Objetos de texto precisam de conteúdo.');
+    const rich=item.text_style?.runs as unknown;
+    if(rich!==undefined&&(!Array.isArray(rich)||!rich.length||rich.some((run:any)=>!run||typeof run.text!=='string')||rich.map((run:any)=>run.text).join('')!==item.text))
+      throw new DesignError(422,'DESIGN_SCENE_TEXT','text_style.runs deve conter exatamente o mesmo texto de text; preserve a formatação sem substituir o conteúdo validado.');
     const fontId=item.font_id??plan.direction.font_id??Object.keys(document.fonts)[0];
     if(!document.fonts[fontId])throw new DesignError(422,'DESIGN_FONT_MISSING','Registre a fonte antes de preparar a cena.');
     node={...base,kind:'text',text:{runs:[{text:item.text,font_id:fontId,font_size:item.size??32,fill:scenePaint(item.color??plan.direction.palette.ink)} as TextRun],wrap:true,line_height:1.2,overflow:'clip',...(item.align?{align:item.align}:{}),...item.text_style}};

@@ -1,0 +1,352 @@
+{
+  "title": "Inaugura??o da cafeteria",
+  "direction": {
+    "concept": "Clima acolhedor com tipografia quente e ícone de café como símbolo de conforto.",
+    "font_id": "font:manrope",
+    "imagery": "Ícone vetorial de xícara de café como elemento gráfico central.",
+    "palette": {
+      "accent": "#C79A6B",
+      "alternate": "#FFFFFF",
+      "card": "#FFFFFF",
+      "ink": "#4B2E2A",
+      "muted": "#A68A7E",
+      "paper": "#F5E9E2"
+    },
+    "rhythm": "Camadas de texto em escala decrescente, com espaçamento equilibrado; ícone como base visual.",
+    "typography": "Manrope regular, hierarquia clara e espaçamento generoso."
+  },
+  "resources": {
+    "svgs": [
+      {
+        "id": "coffee",
+        "catalog_id": "phosphor:coffee",
+        "color": "#4B2E2A"
+      }
+    ]
+  },
+  "artboards": [
+    {
+      "name": "Inauguração",
+      "width": 1080,
+      "height": 1080,
+      "background": "#f5e9e2",
+      "intent": {
+        "bleed_nodes": [],
+        "dominant_medium": "mixed",
+        "flow_policy": "reading_order",
+        "focal_nodes": [
+          "title1",
+          "icon1"
+        ],
+        "negative_space": "área ao redor do ícone e entre linhas de texto para respirar.",
+        "overlaps": [],
+        "reading_order": [
+          "title1",
+          "subtitle1",
+          "icon1",
+          "cta1"
+        ],
+        "reference_adaptations": [],
+        "thesis": "Convidar o público para a inauguração, transmitindo acolhimento através de cores quentes e tipografia amigável.",
+        "typography_policy": "fit"
+      },
+      "nodes": [
+        {
+          "id": "cta1",
+          "kind": "text",
+          "box": [
+            60,
+            720,
+            960,
+            100
+          ],
+          "text": "Venha nos visitar!",
+          "size": 48,
+          "font_id": "font:manrope",
+          "text_style": {
+            "align": "center",
+            "line_height": 1.2,
+            "overflow": "clip",
+            "runs": [
+              {
+                "fill": {
+                  "color": [
+                    0.29411765933036804,
+                    0.18039216101169586,
+                    0.16470588743686676,
+                    1
+                  ],
+                  "type": "solid"
+                },
+                "font_id": "font:manrope",
+                "font_size": 48,
+                "letter_spacing": 0,
+                "text": "Venha nos visitar!"
+              }
+            ],
+            "vertical_align": "top",
+            "wrap": true
+          },
+          "color": "#4b2e2a",
+          "role": "decoration",
+          "z_index": 1003
+        },
+        {
+          "id": "icon1",
+          "kind": "image",
+          "box": [
+            340,
+            240,
+            400,
+            400
+          ],
+          "asset_ref": "coffee",
+          "fit": "contain",
+          "z_index": 0
+        },
+        {
+          "id": "subtitle1",
+          "kind": "text",
+          "box": [
+            60,
+            300,
+            960,
+            100
+          ],
+          "text": "Sábado",
+          "size": 60,
+          "font_id": "font:manrope",
+          "text_style": {
+            "align": "center",
+            "line_height": 1.2,
+            "overflow": "clip",
+            "runs": [
+              {
+                "fill": {
+                  "color": [
+                    0.29411765933036804,
+                    0.18039216101169586,
+                    0.16470588743686676,
+                    1
+                  ],
+                  "type": "solid"
+                },
+                "font_id": "font:manrope",
+                "font_size": 60,
+                "letter_spacing": 0,
+                "text": "Sábado"
+              }
+            ],
+            "vertical_align": "top",
+            "wrap": true
+          },
+          "color": "#4b2e2a",
+          "role": "decoration",
+          "z_index": 1002
+        },
+        {
+          "id": "title1",
+          "kind": "text",
+          "box": [
+            60,
+            80,
+            960,
+            200
+          ],
+          "text": "Inauguração",
+          "size": 120,
+          "font_id": "font:manrope",
+          "text_style": {
+            "align": "center",
+            "line_height": 1.2,
+            "overflow": "clip",
+            "runs": [
+              {
+                "fill": {
+                  "color": [
+                    0.29411765933036804,
+                    0.18039216101169586,
+                    0.16470588743686676,
+                    1
+                  ],
+                  "type": "solid"
+                },
+                "font_id": "font:manrope",
+                "font_size": 120,
+                "letter_spacing": 0,
+                "text": "Inauguração"
+              }
+            ],
+            "vertical_align": "top",
+            "wrap": true
+          },
+          "color": "#4b2e2a",
+          "role": "title",
+          "z_index": 1001
+        }
+      ]
+    },
+    {
+      "name": "Detalhes",
+      "width": 1080,
+      "height": 1080,
+      "background": "#f5e9e2",
+      "intent": {
+        "bleed_nodes": [],
+        "dominant_medium": "mixed",
+        "flow_policy": "reading_order",
+        "focal_nodes": [
+          "icon2",
+          "title2"
+        ],
+        "negative_space": "espaço livre ao redor do ícone inclinado para criar dinamismo.",
+        "overlaps": [],
+        "reading_order": [
+          "title2",
+          "subtitle2",
+          "icon2",
+          "tagline2"
+        ],
+        "reference_adaptations": [],
+        "thesis": "Reforçar a identidade acolhedora da cafeteria, usando o ícone como símbolo e texto que evoca conforto.",
+        "typography_policy": "fit"
+      },
+      "nodes": [
+        {
+          "id": "icon2",
+          "kind": "image",
+          "box": [
+            240,
+            200,
+            600,
+            600
+          ],
+          "rotation": -5,
+          "asset_ref": "coffee",
+          "fit": "contain",
+          "z_index": 0
+        },
+        {
+          "id": "subtitle2",
+          "kind": "text",
+          "box": [
+            60,
+            340,
+            960,
+            100
+          ],
+          "text": "Sábado",
+          "size": 60,
+          "font_id": "font:manrope",
+          "text_style": {
+            "align": "center",
+            "line_height": 1.2,
+            "overflow": "clip",
+            "runs": [
+              {
+                "fill": {
+                  "color": [
+                    0.29411765933036804,
+                    0.18039216101169586,
+                    0.16470588743686676,
+                    1
+                  ],
+                  "type": "solid"
+                },
+                "font_id": "font:manrope",
+                "font_size": 60,
+                "letter_spacing": 0,
+                "text": "Sábado"
+              }
+            ],
+            "vertical_align": "top",
+            "wrap": true
+          },
+          "color": "#4b2e2a",
+          "role": "decoration",
+          "z_index": 1002
+        },
+        {
+          "id": "tagline2",
+          "kind": "text",
+          "box": [
+            60,
+            720,
+            960,
+            100
+          ],
+          "text": "Sabor que abraça",
+          "size": 60,
+          "font_id": "font:manrope",
+          "text_style": {
+            "align": "center",
+            "line_height": 1.2,
+            "overflow": "clip",
+            "runs": [
+              {
+                "fill": {
+                  "color": [
+                    0.29411765933036804,
+                    0.18039216101169586,
+                    0.16470588743686676,
+                    1
+                  ],
+                  "type": "solid"
+                },
+                "font_id": "font:manrope",
+                "font_size": 60,
+                "letter_spacing": 0,
+                "text": "Sabor que abraça"
+              }
+            ],
+            "vertical_align": "top",
+            "wrap": true
+          },
+          "color": "#4b2e2a",
+          "role": "decoration",
+          "z_index": 1003
+        },
+        {
+          "id": "title2",
+          "kind": "text",
+          "box": [
+            60,
+            100,
+            960,
+            200
+          ],
+          "text": "Café da Vizinhança",
+          "size": 100,
+          "font_id": "font:manrope",
+          "text_style": {
+            "align": "center",
+            "line_height": 1.2,
+            "overflow": "clip",
+            "runs": [
+              {
+                "fill": {
+                  "color": [
+                    0.29411765933036804,
+                    0.18039216101169586,
+                    0.16470588743686676,
+                    1
+                  ],
+                  "type": "solid"
+                },
+                "font_id": "font:manrope",
+                "font_size": 100,
+                "letter_spacing": 0,
+                "text": "Café da Vizinhança"
+              }
+            ],
+            "vertical_align": "top",
+            "wrap": true
+          },
+          "color": "#4b2e2a",
+          "role": "title",
+          "z_index": 1001
+        }
+      ]
+    }
+  ]
+}

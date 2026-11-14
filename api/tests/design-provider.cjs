@@ -6,13 +6,14 @@ const path=require('node:path');
 const {designAgentModel}=require('../dist/services/design-agent-model.js');
 const {designFunctions}=require('../dist/services/design-agent-functions.js');
 const {designReadOnlyExtensions}=require('../dist/services/design-tool-extensions.js');
+const ordinaryToolCount=designFunctions.filter(tool=>tool.function.name!=='compose_reference_scene').length;
 test('provider transport uses native functions and accepts conversational text without inventing edits',async(t)=>{
  const keys=['WORKERS_AI_ACCOUNT_ID','WORKERS_AI_API_TOKEN','WORKERS_AI_GENERATION_ACCOUNT_ID','WORKERS_AI_GENERATION_API_TOKEN','DESIGN_STUDIO_ACCEPTANCE','DESIGN_AI_CAPTURE_DIR','OUTDECK_STORAGE_ROOT'];
  const saved=Object.fromEntries(keys.map(k=>[k,process.env[k]])),original=global.fetch;
  const folder=await mkdtemp(path.join(tmpdir(),'outdeck-provider-'));assert.equal(path.dirname(folder),path.resolve(tmpdir()));
  t.after(async()=>{global.fetch=original;for(const k of keys)if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];await rm(folder,{recursive:true,force:true});});
  Object.assign(process.env,{WORKERS_AI_ACCOUNT_ID:'chat',WORKERS_AI_API_TOKEN:'private-chat-test-token',WORKERS_AI_GENERATION_ACCOUNT_ID:'generation',WORKERS_AI_GENERATION_API_TOKEN:'private-generation-test-token',DESIGN_STUDIO_ACCEPTANCE:'1',OUTDECK_STORAGE_ROOT:folder,DESIGN_AI_CAPTURE_DIR:path.join(folder,'private')});
- let next,calls=0,expectedTools=designFunctions.length,expectedApproval=false,readonly=false;
+ let next,calls=0,expectedTools=ordinaryToolCount,expectedApproval=false,readonly=false;
  global.fetch=async(url,options)=>{
    calls++;const request=JSON.parse(options.body);
    assert.equal(request.tool_choice,'auto');assert.equal(request.tools.length,expectedTools);assert.equal(request.response_format,undefined);
@@ -33,14 +34,14 @@ test('provider transport uses native functions and accepts conversational text w
  next.choices[0].message.tool_calls=[{function:{name:'apply_operations',arguments:'{"operations":['}}];
  await assert.rejects(designAgentModel([],'generation'),e=>e.code==='DESIGN_TOOL_ARGUMENTS');
  readonly=true;expectedTools=designFunctions.filter(tool=>['inspect_scene','search_images',...designReadOnlyExtensions].includes(tool.function.name)).length;next={choices:[{message:{content:'A direção utiliza contraste e títulos curtos.'},finish_reason:'stop'}]};await designAgentModel([{role:'user',content:JSON.stringify({text_edit_only:false,discussion_only:true})}],'chat');
- readonly=false;expectedTools=designFunctions.length;expectedApproval=true;next.choices[0].message.tool_calls=[{function:{name:'inspect_scene',arguments:'{}'}}];
+ readonly=false;expectedTools=ordinaryToolCount;expectedApproval=true;next.choices[0].message.tool_calls=[{function:{name:'inspect_scene',arguments:'{}'}}];
  await designAgentModel([{role:'user',content:JSON.stringify({text_edit_only:false,approval_required:true})}],'generation');
  expectedApproval=false;
  expectedTools=1;
  next.choices[0].message.tool_calls=[{function:{name:'edit_text',arguments:'{"role":"title","text":"Da ideia ao design em uma conversa"}'}}];
  const focused=await designAgentModel([{role:'user',content:JSON.stringify({text_edit_only:true})}],'chat');
  assert.equal(focused.tools[0].role,'title');
- expectedTools=designFunctions.length;
+ expectedTools=ordinaryToolCount;
  next.choices[0].message.tool_calls=[{function:{name:'inspect_scene',arguments:'{"name":"apply_operations"}'}}];
  await assert.rejects(designAgentModel([],'generation'),e=>e.code==='DESIGN_TOOL_ARGUMENTS');
  next={choices:[{message:{content:'Texto sem estrutura '.repeat(1000)},finish_reason:'stop'}]};await assert.rejects(designAgentModel([],'generation'),e=>e.code==='DESIGN_AI_RESPONSE');

@@ -57,6 +57,15 @@ test('creative context exposes real font variants and vocabulary without imposin
  const tool=designFunctions.find(tool=>tool.function.name==='compose_scene');assert.ok(tool.function.parameters.properties.artboards.items.required.includes('intent'));
 });
 
+test('compact context keeps art direction and resource IDs while reducing repeated example data',async t=>{
+ const before=process.env.DESIGN_AI_COMPACT_CONTEXT;t.after(()=>{if(before===undefined)delete process.env.DESIGN_AI_COMPACT_CONTEXT;else process.env.DESIGN_AI_COMPACT_CONTEXT=before;});
+ const doc={fonts:{}};process.env.DESIGN_AI_COMPACT_CONTEXT='0';const full=buildCreativeContext('cartaz tipográfico urbano ousado festival',doc);
+ process.env.DESIGN_AI_COMPACT_CONTEXT='1';const compact=buildCreativeContext('cartaz tipográfico urbano ousado festival',doc);
+ assert.equal(compact.calibration_examples_mode,'summaries');assert.deepEqual(compact.font_options,full.font_options);assert.deepEqual(compact.native_fragments,full.native_fragments);assert.deepEqual(compact.principles,full.principles);
+ assert.ok(compact.calibration_examples.every(example=>!('scene' in example)&&example.canvases.length>0));
+ assert.ok(JSON.stringify(compact).length<JSON.stringify(full).length*.8,'Compact context must remove at least 20% of serialized context');
+});
+
 async function compile(plan){const doc=(await designCore({action:'create',id:randomUUID()})).document,parts=compileScene(doc,plan,randomUUID(),randomUUID());return (await designCore({action:'apply',document:doc,base_version:doc.version,transaction_id:randomUUID(),actor:'user',operations:parts.flatMap(p=>p.operations)})).document;}
 test('native scene persists the real design intent and rejects invented object relationships',async()=>{
  const plan=scene(),document=await compile(plan),board=document.artboards[0];assert.deepEqual(board.metadata.composition_intent,plan.artboards[0].intent);assert.equal(reviewComposition(document).issues.length,0);

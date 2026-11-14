@@ -55,6 +55,16 @@ export function reviewComposition(document:DesignDocument,boards=document.artboa
       if(front.parent_id===back.parent_id&&(front.z_index??0)<=(back.z_index??0))warn('COMPOSITION_LAYER_ORDER','A ordem de camadas contradiz a relação frente/fundo declarada.',front.id);
     }
     const declared=new Set(intent.overlaps.map(link=>[link.front,link.back].sort().join('\0')));
+    // Catalog icons explicitly placed in the reading sequence are foreground
+    // objects, rather than full-bleed photographs or decorative backgrounds.
+    const icons=visible.filter(node=>node.kind==='image'&&document.assets[node.image.asset_id]?.metadata?.catalog_id);
+    for(const text of texts)for(const icon of icons){
+      if(text.parent_id!==icon.parent_id)continue;
+      const a=String(text.metadata?.scene_node_id),b=String(icon.metadata?.scene_node_id),ia=intent.reading_order.indexOf(a),ib=intent.reading_order.indexOf(b);
+      if(ia<0||ib<0||Math.abs(ia-ib)!==1||declared.has([a,b].sort().join('\0')))continue;
+      const x=designNodeBounds(document,text),y=designNodeBounds(document,icon),area=Math.max(0,Math.min(x.x+x.w,y.x+y.w)-Math.max(x.x,y.x))*Math.max(0,Math.min(x.y+x.h,y.y+y.h)-Math.max(x.y,y.y));
+      if(area/Math.min(x.w*x.h,y.w*y.h)>.18)warn('COMPOSITION_TEXT_IMAGE_COLLISION',`Os quadros de ${a} e do ícone ${b} se cruzam, apesar da leitura sequencial declarada. Separe-os para preservar a leitura, ou declare a relação de sobreposição se ela fizer parte da ideia.`,text.id);
+    }
     // Text/text only. Image/type overlap is a normal editorial technique.
     for(let i=0;i<texts.length;i++)for(let j=i+1;j<texts.length;j++){
       const a=texts[i],b=texts[j];if(a.parent_id!==b.parent_id||a.rotation||b.rotation)continue;

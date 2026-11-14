@@ -3,13 +3,23 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {designAgentModel}=require('../dist/services/design-agent-model.js');
 
-const keys=['WORKERS_AI_ACCOUNT_ID','WORKERS_AI_API_TOKEN','WORKERS_AI_MODEL','TOKEN_WORKERAI','DESIGN_AI_CHAT_URL','DESIGN_AI_CHAT_API_KEY','DESIGN_AI_CHAT_MODEL','DESIGN_AI_CHAT_WORKSPACE_ID','DESIGN_AI_CHAT_FALLBACK_URL','DESIGN_AI_CHAT_FALLBACK_API_KEY','DESIGN_AI_CHAT_FALLBACK_MODEL','DESIGN_STUDIO_ACCEPTANCE','DESIGN_AI_ACCEPTANCE_MAX_CALLS','DESIGN_AI_ACCEPTANCE_LEDGER','OUTDECK_STORAGE_ROOT'];
+const keys=['WORKERS_AI_ACCOUNT_ID','WORKERS_AI_API_TOKEN','WORKERS_AI_MODEL','WORKERS_AI_GENERATION_ACCOUNT_ID','WORKERS_AI_GENERATION_API_TOKEN','TOKEN_WORKERAI','DESIGN_AI_CHAT_URL','DESIGN_AI_CHAT_API_KEY','DESIGN_AI_CHAT_MODEL','DESIGN_AI_CHAT_WORKSPACE_ID','DESIGN_AI_CHAT_FALLBACK_URL','DESIGN_AI_CHAT_FALLBACK_API_KEY','DESIGN_AI_CHAT_FALLBACK_MODEL','DESIGN_STUDIO_ACCEPTANCE','DESIGN_AI_ACCEPTANCE_MAX_CALLS','DESIGN_AI_ACCEPTANCE_LEDGER','OUTDECK_STORAGE_ROOT'];
 function isolated(t){const old=Object.fromEntries(keys.map(k=>[k,process.env[k]])),fetch=global.fetch;for(const k of keys)delete process.env[k];t.after(()=>{global.fetch=fetch;for(const k of keys)if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];});}
 
 test('an explicitly configured compatible provider receives the conversation without Workers credentials',async t=>{
   isolated(t);Object.assign(process.env,{DESIGN_AI_CHAT_URL:'https://api.example.invalid/v1/chat/completions',DESIGN_AI_CHAT_API_KEY:'private-test-key',DESIGN_AI_CHAT_MODEL:'alternative-model',DESIGN_AI_CHAT_WORKSPACE_ID:'test-workspace'});
   global.fetch=async(url,options)=>{const body=JSON.parse(options.body);assert.equal(url,'https://api.example.invalid/v1/chat/completions');assert.equal(options.headers.Authorization,'Bearer private-test-key');assert.equal(options.headers['anthropic-workspace-id'],'test-workspace');assert.equal(body.model,'alternative-model');assert.equal(body.temperature,undefined);assert.equal(body.reasoning_effort,undefined);return new Response(JSON.stringify({choices:[{message:{content:'Entendi sua ideia.'},finish_reason:'stop'}]}));};
   assert.equal((await designAgentModel([{role:'user',content:'Uma apresentação para clientes'}],'chat')).reply,'Entendi sua ideia.');
+});
+
+test('reference composition is offered only when actual reference studies are present',async t=>{
+ isolated(t);Object.assign(process.env,{WORKERS_AI_GENERATION_ACCOUNT_ID:'test-account',WORKERS_AI_GENERATION_API_TOKEN:'test'});const requests=[];
+ global.fetch=async(_url,init)=>{requests.push(JSON.parse(init.body));return new Response(JSON.stringify({choices:[{message:{content:'Entendi.'},finish_reason:'stop'}]}));};
+ const context={text_edit_only:false,free_composition_required:true,creation_request:{count:1},reference_ideas:[],visual_references:[]};
+ await designAgentModel([{role:'user',content:JSON.stringify(context)}],'generation');
+ context.reference_ideas=[{id:'real',studies:[{name:'Editorial'}]}];await designAgentModel([{role:'user',content:JSON.stringify(context)}],'generation');
+ assert.equal(requests[0].tools.some(tool=>tool.function.name==='compose_reference_scene'),false);assert.equal(requests[1].tools.some(tool=>tool.function.name==='compose_reference_scene'),true);
+ assert.ok(requests[0].tools.some(tool=>tool.function.name==='compose_scene'));
 });
 
 test('a configured fallback handles explicit provider rejection and reserves each attempt',async t=>{

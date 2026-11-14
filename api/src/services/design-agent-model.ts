@@ -6,10 +6,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import {publicDesignModelText} from './design-model-public-text.js';
 import {reserveAcceptanceCall} from './design-ai-budget.js';
+import {assertWorkersDailyQuota,recordWorkersDailyQuota} from './design-free-quota.js';
 import { randomUUID } from "node:crypto";
 
 export type DesignModelKind = "chat" | "generation";
-type DesignProvider = {url:string;token:string;model:string;workspace?:string;workers:boolean};
+type DesignProvider = {url:string;token:string;model:string;workspace?:string;workers:boolean;workersAccount?:string};
 
 function externalProvider(kind:DesignModelKind,fallback=false):DesignProvider|undefined {
   const prefix=`DESIGN_AI_${kind.toUpperCase()}_${fallback?'FALLBACK_':''}`;
@@ -30,7 +31,7 @@ function designProviders(kind:DesignModelKind):DesignProvider[]{
   const account=process.env[`${prefix}ACCOUNT_ID`],token=process.env[`${prefix}API_TOKEN`]||(kind==='chat'?process.env.TOKEN_WORKERAI:undefined);
   const model=process.env[`${prefix}MODEL`]||process.env.WORKERS_AI_MODEL||'@cf/openai/gpt-oss-120b';
   if(!account||!token)throw new DesignError(503,'DESIGN_AI_NOT_CONFIGURED',kind==='generation'?'A conta de geração ainda não foi configurada. O briefing foi preservado.':'A conta de conversa ainda não foi configurada.');
-  const workers={url:`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/v1/chat/completions`,token,model,workers:true};
+  const workers={url:`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/v1/chat/completions`,token,model,workers:true,workersAccount:account};
   return fallback?[workers,fallback]:[workers];
 }
 
@@ -66,6 +67,9 @@ export async function designAgentModel(
   if(context?.discussion_only)availableFunctions=availableFunctions.filter(tool=>['inspect_scene','search_images',...designReadOnlyExtensions].includes(tool.function.name));
   if(context?.creation_request)availableFunctions=availableFunctions.filter(tool=>tool.function.name!=='start_creation');
   if(context?.free_composition_required)availableFunctions=availableFunctions.filter(tool=>!['compose_deck','compose_slide'].includes(tool.function.name));
+  // Reference compilation needs a measured study; without one the tool can only fail.
+  const hasReferenceStudy=[...(Array.isArray(context?.reference_ideas)?context.reference_ideas:[]),...(Array.isArray(context?.visual_references)?context.visual_references:[])].some((source:any)=>source?.anatomy||source?.studies?.length);
+  if(!hasReferenceStudy)availableFunctions=availableFunctions.filter(tool=>tool.function.name!=='compose_reference_scene');
   if(kind==='generation'&&context?.free_composition_required&&context?.creation_request&&!context?.discussion_only){
     // Scene creation needs resources and composition, not tools for modifying
     // objects that do not exist yet. Editing keeps the full original toolbox.
@@ -80,6 +84,7 @@ export async function designAgentModel(
     const provider=providers[index],timeout=AbortSignal.timeout(120_000);
     model=provider.model;
     if(signal?.aborted)throw new DesignError(499,'DESIGN_CANCELLED','Pedido interrompido. As alterações confirmadas foram preservadas.');
+    if(provider.workersAccount)await assertWorkersDailyQuota(provider.workersAccount);
     await reserveAcceptanceCall(kind,model);
     const response=await fetch(provider.url,{
       method:'POST',
@@ -106,6 +111,10 @@ export async function designAgentModel(
     }
     if(!body||typeof body!=='object')throw new DesignError(502,'DESIGN_AI_PROTOCOL','O provedor retornou uma resposta incompleta. Nenhum comando foi aplicado; o briefing foi preservado.');
     if(!response.ok||body.success===false||body.error||body.errors?.length){
+      const dailyQuota=provider.workersAccount?await recordWorkersDailyQuota(provider.workersAccount,body):undefined;
+      // In free-quota pause mode, do not route exhausted daily allocation to
+      // another provider whose billing may differ.
+      if(dailyQuota)throw dailyQuota;
       const error=designProviderFailure(response.status,body);
       if(index<providers.length-1&&['DESIGN_AI_QUOTA','DESIGN_AI_RATE_LIMIT','DESIGN_AI_BUSY','DESIGN_AI_UNAVAILABLE'].includes(error.code))continue;
       throw error;
