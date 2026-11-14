@@ -176,6 +176,22 @@ try{
     await page.getByRole('button',{name:'Desfazer',exact:true}).click();
     await eventually(()=>Math.abs(document.nodes[nodeId].frame.x-afterDrag.x)<.001,'Undo must restore the pre-snap position');
   }
+  if(process.env.DESIGN_SMOKE_SHORTCUTS==='1'){
+    await page.getByLabel('Canvas de design',{exact:true}).focus();
+    await page.keyboard.press('ArrowRight');
+    await eventually(()=>Math.abs(document.nodes[nodeId].frame.x-afterDrag.x-1)<.001,'Arrow key should nudge the selection');
+    await page.keyboard.press('Shift+ArrowDown');
+    await eventually(()=>Math.abs(document.nodes[nodeId].frame.y-afterDrag.y-10)<.001,'Shift arrow should move ten pixels');
+    await eventually(()=>page.getByRole('button',{name:'Desfazer',exact:true}).isEnabled(),'Nudge should finish before invoking history');
+    await page.keyboard.press('Control+z');
+    await eventually(()=>Math.abs(document.nodes[nodeId].frame.y-afterDrag.y)<.001,'Shortcut undo should revert the last nudge');
+    await eventually(()=>page.getByRole('button',{name:'Desfazer',exact:true}).isEnabled(),'Undo should finish before the next history command');
+    await page.keyboard.press('Control+z');
+    await eventually(()=>Math.abs(document.nodes[nodeId].frame.x-afterDrag.x)<.001,'Shortcut undo should restore the earlier position');
+    await page.getByLabel('Título do design',{exact:true}).focus();
+    await page.keyboard.press('ArrowRight');await delay(200);
+    assert.equal(document.nodes[nodeId].frame.x,afterDrag.x,'Text inputs must retain their keyboard behavior');
+  }
   assert.equal(document.nodes[nodeId].user_edited,true,'History must preserve manual protection');
   const rendered=await page.getByLabel('Canvas de design',{exact:true}).evaluate((canvas)=>({width:canvas.width,height:canvas.height,png:canvas.toDataURL('image/png').length}));
   assert.ok(rendered.width>100&&rendered.height>100&&rendered.png>2000,'The actual Rust/WASM renderer must draw a bitmap');
@@ -314,6 +330,16 @@ try{
     await eventually(()=>!Object.values(document.nodes).some((node)=>node.kind==='group'),'Adjacent layers should ungroup');
     textureResult.groupingGuard=true;
     const ordered=()=>Object.values(document.nodes).filter((node)=>!node.parent_id).sort((a,b)=>(a.z_index-b.z_index)||Buffer.compare(Buffer.from(a.id),Buffer.from(b.id)));
+    if(process.env.DESIGN_SMOKE_SHORTCUTS==='1'){
+      const original=structuredClone(document.nodes[nodeId].frame), top=ordered().at(-1).id;
+      await rows.nth(0).locator('button').first().click();
+      await rows.nth(2).locator('button').first().click({modifiers:['Shift']});
+      await page.getByLabel('Alinhamento e distribuição').selectOption('right');
+      await eventually(()=>Math.abs(document.nodes[nodeId].frame.x+document.nodes[nodeId].frame.w-document.nodes[top].frame.x-document.nodes[top].frame.w)<.001,'Selected rectangles should align to the right');
+      await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+      await eventually(()=>Math.abs(document.nodes[nodeId].frame.x-original.x)<.001,'Undo should restore the alignment');
+      textureResult.multiAlignment=true;
+    }
     const bottom=ordered()[0].id;
     await rows.nth(2).locator('button').first().click();
     await page.getByRole('button',{name:'Trazer para frente',exact:true}).click();

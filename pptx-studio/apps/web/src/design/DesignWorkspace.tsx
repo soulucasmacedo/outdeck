@@ -40,6 +40,9 @@ import { makeTextureImage } from "./textures";
 import type { Texture } from "./textures";
 import { compareLayers, groupingPreservesOrder, planLayerMove, ungroupingPreservesOrder } from "./layer-order";
 import type { LayerMove } from "./layer-order";
+import { planArrangement, planNudge, topLevelSelection } from "./multi-selection";
+import type { Arrangement } from "./multi-selection";
+import { resolveShortcut } from "./shortcuts";
 import { rgb, uid } from "./types";
 import type { DesignDispatch, DesignState } from "./types";
 import "./design.css";
@@ -71,6 +74,8 @@ export default function DesignWorkspace({ id }: { id?: string }) {
     [photos, setPhotos] = useState<PexelsPhoto[]>([]);
   const [textureWorking, setTextureWorking] = useState(false);
   const texturePending = useRef(false);
+  const nudgeQueue = useRef<Array<{ ids: string[]; dx: number; dy: number }>>([]);
+  const nudgeRunning = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const [overview,setOverview]=useState(false),[showInspector,setShowInspector]=useState(()=>window.innerWidth>1100);
   const firstCreated=useRef<string|null>(null);
@@ -462,30 +467,42 @@ export default function DesignWorkspace({ id }: { id?: string }) {
       n.user_edited = false;
       return { op: "node.add", node: n };
     });
-    act(ops, "Duplicar seleção");
+    void dispatch(ops, "Duplicar seleção")
+      .then(() => select(topLevelSelection(doc, selected).map((value) => mapping.get(value)!)))
+      .catch(() => undefined);
   }
-  function align(axis: "x" | "y") {
-    if (!doc || selected.length < 2) return;
-    const nodes = selected.map((value) => doc.nodes[value]);
-    if (
-      nodes.some(
-        (n) =>
-          n.parent_id !== nodes[0].parent_id ||
-          n.artboard_id !== nodes[0].artboard_id,
-      )
-    ) {
-      setError("Alinhe objetos do mesmo grupo e prancheta.");
-      return;
+  function arrange(value: Arrangement) {
+    if (!doc) return;
+    try {
+      const operations = planArrangement(doc, selected, value);
+      if (operations.length) act(operations, "Organizar seleção");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível organizar a seleção.");
     }
-    const min = Math.min(...nodes.map((n) => n.frame[axis]));
-    act(
-      nodes.map((n) => ({
-        op: "node.update",
-        id: n.id,
-        patch: { frame: { ...n.frame, [axis]: min } },
-      })),
-      "Alinhar seleção",
-    );
+  }
+  function removeSelection() {
+    if (!doc || !selected.length) return;
+    act(topLevelSelection(doc, selected).map((value) => ({ op: "node.remove", id: value, cascade: true })), "Excluir seleção");
+  }
+  function enqueueNudge(dx: number, dy: number) {
+    if (!doc || !selected.length) return;
+    const ids = [...selected], last = nudgeQueue.current[nudgeQueue.current.length - 1];
+    if (last && last.ids.length === ids.length && last.ids.every((value, index) => value === ids[index])) {
+      last.dx += dx; last.dy += dy;
+    } else nudgeQueue.current.push({ ids, dx, dy });
+    if (nudgeRunning.current) return;
+    nudgeRunning.current = true;
+    const documentId = doc.id;
+    void (async () => {
+      while (nudgeQueue.current.length && current.current?.document.id === documentId) {
+        const next = nudgeQueue.current.shift()!;
+        const operations = planNudge(current.current.document, next.ids, next.dx, next.dy);
+        if (operations.length) await dispatch(operations, "Mover seleção pelo teclado");
+      }
+    })().catch((err) => {
+      nudgeQueue.current = [];
+      setError(err instanceof Error ? err.message : "Não foi possível mover a seleção.");
+    }).finally(() => { nudgeRunning.current = false; });
   }
   function reorder(move: LayerMove) {
     if (!doc || selected.length !== 1) return;
@@ -703,6 +720,34 @@ export default function DesignWorkspace({ id }: { id?: string }) {
           {layers(document, n.id, depth + 1)}
         </div>
       ));
+  useEffect(() => {
+    if (!id || !doc) return;
+    const handle = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return;
+      const shortcut = resolveShortcut(event);
+      if (!shortcut) return;
+      if (shortcut.action === "delete" && target?.closest('button,a,[role="button"]') && !target.closest('.design-layer')) return;
+      if (shortcut.action === "nudge") {
+        if (target?.closest('button,a,[role="button"]') && !target.closest('.design-layer')) return;
+        if (!selected.length || (pending.current && !nudgeRunning.current)) return;
+        event.preventDefault();
+        enqueueNudge(shortcut.dx, shortcut.dy);
+        return;
+      }
+      if (pending.current) return;
+      if (shortcut.action === "undo" || shortcut.action === "redo") {
+        event.preventDefault();
+        if (shortcut.action === "undo" ? state?.canUndo : state?.canRedo) history(shortcut.action);
+      } else if (shortcut.action === "duplicate" && selected.length) { event.preventDefault(); duplicate(); }
+      else if (shortcut.action === "group" && selected.length > 1) { event.preventDefault(); group(); }
+      else if (shortcut.action === "ungroup" && selected.length === 1 && doc.nodes[selected[0]]?.kind === "group") { event.preventDefault(); ungroup(); }
+      else if (shortcut.action === "delete" && selected.length) { event.preventDefault(); removeSelection(); }
+    };
+    window.addEventListener("keydown", handle);
+    return () => window.removeEventListener("keydown", handle);
+  }, [doc, id, selected, state?.canUndo, state?.canRedo]);
+  useEffect(() => () => { nudgeQueue.current = []; }, [id]);
   return (
     <div className="design-workspace">
       <header className="design-topbar">
@@ -876,40 +921,21 @@ export default function DesignWorkspace({ id }: { id?: string }) {
             >
               <Copy size={18} />
             </button>
-            <button
-              disabled={busy || selected.length < 2}
-              onClick={() => align("x")}
-            >
-              Alinhar E
-            </button>
-            <button
-              disabled={busy || selected.length < 2}
-              onClick={() => align("y")}
-            >
-              Alinhar topo
-            </button>
+            <select aria-label="Alinhamento e distribuição" value="" disabled={busy || selected.length < 2}
+              onChange={(event) => { if (event.target.value) arrange(event.target.value as Arrangement); }}>
+              <option value="">Organizar seleção</option>
+              <option value="left">Alinhar à esquerda</option><option value="center-x">Centralizar horizontalmente</option><option value="right">Alinhar à direita</option>
+              <option value="top">Alinhar ao topo</option><option value="center-y">Centralizar verticalmente</option><option value="bottom">Alinhar à base</option>
+              <option value="distribute-x">Distribuir horizontalmente</option><option value="distribute-y">Distribuir verticalmente</option>
+            </select>
             <button
               disabled={busy || !selected.length}
-              onClick={() =>
-                act(
-                  selected
-                    .filter(
-                      (value) =>
-                        !doc.nodes[value].parent_id ||
-                        !selected.includes(doc.nodes[value].parent_id!),
-                    )
-                    .map((value) => ({
-                      op: "node.remove",
-                      id: value,
-                      cascade: true,
-                    })),
-                  "Excluir seleção",
-                )
-              }
+              onClick={removeSelection}
               title="Excluir seleção"
             >
               <Trash2 size={18} />
             </button>
+            <details className="design-shortcut-help"><summary>Atalhos</summary><div>Ctrl/⌘ Z · desfazer<br />Ctrl/⌘ Shift Z · refazer<br />Ctrl/⌘ D · duplicar<br />Ctrl/⌘ G · agrupar<br />Setas · mover 1 px<br />Shift + setas · mover 10 px<br />Delete · excluir</div></details>
             <span className="design-toolbar-spacer" />
             <button aria-label="Mostrar propriedades" aria-pressed={showInspector} onClick={()=>setShowInspector(v=>!v)}>Propriedades</button>
             <select
