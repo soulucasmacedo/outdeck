@@ -27,6 +27,8 @@ import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './des
 import {requestedDesignCount} from './design-creation-count.js';
 import {planDesignContent,assertDesignContentCoverage,resolveDesignContentReference,type DesignContentPlan} from './design-content-plan.js';
 import {extendDesignBrief} from './design-conversation.js';
+import {sampleArtDirection,documentDirectionMemory,directionRecord,assertDistinctDirection,describeDirection,type ArtDirectionSeed,type DirectionMemory} from './design-art-direction.js';
+import {designFontVariant} from './design-fonts.js';
 import {allowsInventedData,assertFactualClaims,assertSceneFactualClaims,correctSceneTypos,correctSourceTypos} from './design-claims.js';
 import {isDesignExtension,executeDesignExtension} from './design-tool-extensions.js';
 import {historyDesignIntent} from './design-styles.js';
@@ -80,6 +82,8 @@ export interface AgentContext {
     min_count?: number;
     max_count?: number;
     content_plan?: DesignContentPlan;
+    direction_seed?: ArtDirectionSeed;
+    recent_directions?: DirectionMemory[];
     width: number;
     height: number;
     title: string;
@@ -148,6 +152,8 @@ export interface AgentDependencies {
     body?: unknown,
   ) => Promise<any>;
   references?: (brief:string)=>Promise<Array<{id:string;revision:number;title:string;[key:string]:unknown}>>;
+  /** Direction records of the owner's recent creations in other documents, newest first. */
+  recentDirections?: ()=>Promise<DirectionMemory[]>;
   visualReference?:(id:string,signal?:AbortSignal)=>Promise<ChatVisualReference>;
 }
 export interface DesignAgentTurn {
@@ -369,6 +375,23 @@ export async function runDesignAgentTurn(
   const inventedDataAllowed=()=>allowsInventedData([turn.input.message,...(turn.history??[]).map(item=>item.message)]);
   const factualSources=()=>[turn.task.context.brief??'',turn.input.message,...(turn.history??[]).map(item=>item.message),...Object.values(state.document.nodes).flatMap(node=>node.kind==='text'?node.text.runs.map(run=>run.text):[])];
   const receipts: ApplyReceipt[] = [];
+  // Server-side art direction: a new creation receives a theme-weighted visual
+  // direction that differs from the owner's recent creations. A revision keeps it.
+  const planDirection=async(previous?:AgentContext['generation_plan'])=>{
+    const plan=task.context.generation_plan;if(!plan)return;
+    if(previous?.direction_seed){plan.direction_seed=previous.direction_seed;plan.recent_directions=previous.recent_directions;return;}
+    let others:DirectionMemory[]=[];
+    try{others=await deps.recentDirections?.()??[];}catch{/* memory is advisory; creation continues */}
+    const seen=new Set<string>(),recent=[...documentDirectionMemory(state.document),...others].filter(item=>{const key=item.id??JSON.stringify(item);if(seen.has(key))return false;seen.add(key);return true;}).slice(0,12);
+    plan.recent_directions=recent;
+    plan.direction_seed=sampleArtDirection(task.context.brief??input.message,{seed:`${plan.request_id}:${task.id}`,recent,document:state.document});
+    const label=describeDirection(plan.direction_seed);if(label)emit('activity',{phase:'art_direction',label});
+  };
+  const sceneFingerprint=(scene:{resources?:{fonts?:string[]};artboards:Array<{background:string;nodes:Array<{kind:string;font_id?:string}>}>},document:DesignDocument)=>{
+    const familyOf=(id:string)=>{const key=id.startsWith('font:')?id.slice(5):id;if(document.fonts[id])return document.fonts[id].family;if(document.fonts['font:'+key])return document.fonts['font:'+key].family;try{return designFontVariant(key).family;}catch{return undefined;}};
+    const ids=[...(scene.resources?.fonts??[]),...scene.artboards.flatMap(board=>board.nodes.flatMap(node=>node.kind==='text'&&node.font_id?[node.font_id]:[]))];
+    return {fonts:[...new Set(ids.map(familyOf).filter((family):family is string=>Boolean(family)))],backgrounds:[...new Set(scene.artboards.map(board=>board.background.slice(0,7).toUpperCase()))]};
+  };
   const message = normalize(input.message);
   const deniesSkippingVisual=/\bnao\b[^.!?]{0,45}\b(?:continue|continuar|prossiga|siga|seguir|faca|crie|ignore|ignorar)\b/.test(message);
   const continueWithoutVisual=!deniesSkippingVisual&&(/\b(?:continue|continuar|prossiga|siga|seguir|faca|crie)\b[\s\S]*\bsem\s+(?:(?:essa|esta|a|ultima)\s+)?(?:imagem|referencia|foto)\b/.test(message)||/\b(?:ignore|ignorar|deixe de lado)\b[\s\S]*\b(?:imagem|referencia|foto)\b/.test(message));
@@ -606,7 +629,7 @@ export async function runDesignAgentTurn(
       const resources=plan.resource_operations?{operations:plan.resource_operations,scene:plan.scene}:await prepareSceneResources(state.document,plan.scene);
       if(resources.operations.length)await commit(resources.operations,'Registrar os recursos da direção aprovada');
       if(plan.deck_title&&/^(?:novo|nova|sem titulo|untitled)/.test(normalize(state.document.title)))await commit([{op:'document.title',title:plan.deck_title}],'Dar nome ao projeto');
-      const compiled=plan.compiled_boards??compileScene(state.document,resources.scene,plan.request_id,task.id);
+      const compiled=plan.compiled_boards??compileScene(state.document,resources.scene,plan.request_id,task.id,directionRecord(plan.direction_seed,sceneFingerprint(resources.scene,state.document)));
       for(const [index,part]of compiled.entries()){
         cancelled(signal);
         const existing=state.document.artboards.find(b=>b.id===part.board.id);
@@ -994,7 +1017,9 @@ export async function runDesignAgentTurn(
         task.context.generation_pending = true;
         delete task.context.creative_draft;
         task.context.generation_artboard_ids = [];
-        task.context.generation_plan = newGenerationPlan(input,task.context.brief,{},reviseProposal?task.context.generation_plan:undefined);
+        const previousPlan=reviseProposal?task.context.generation_plan:undefined;
+        task.context.generation_plan = newGenerationPlan(input,task.context.brief,{},previousPlan);
+        await planDirection(previousPlan);
         // Persist the plan before the first page. A disconnected turn can resume missing indexes.
         await setTask();
       }
@@ -1129,7 +1154,7 @@ export async function runDesignAgentTurn(
       reference_ideas:referenceIdeas,
       reference_guided_creation:generation&&process.env.DESIGN_FREE_COMPOSITION!=='0'&&[...referenceIdeas,...visualReferences].some(source=>Array.isArray((source as any).studies)||(source as any).anatomy)&&/refer[eê]ncia|inspirad|reference/.test((task.context.brief??input.message).toLowerCase()),
       visual_references:visualReferences,
-      creative_context:generation&&process.env.DESIGN_FREE_COMPOSITION!=='0'?buildCreativeContext(task.context.brief??input.message,state.document,task.context.generation_plan?.formats??(task.context.generation_plan?[{width:task.context.generation_plan.width,height:task.context.generation_plan.height}]:[]),[...referenceIdeas,...visualReferences]):undefined,
+      creative_context:generation&&process.env.DESIGN_FREE_COMPOSITION!=='0'?buildCreativeContext(task.context.brief??input.message,state.document,task.context.generation_plan?.formats??(task.context.generation_plan?[{width:task.context.generation_plan.width,height:task.context.generation_plan.height}]:[]),[...referenceIdeas,...visualReferences],task.context.generation_plan?.direction_seed):undefined,
       pending_visual_reference:task.context.pending_visual_reference,
       approval_required:process.env.DESIGN_ART_DIRECTION_APPROVAL==='1',
       free_composition_required:process.env.DESIGN_FREE_COMPOSITION!=='0',
@@ -1137,7 +1162,7 @@ export async function runDesignAgentTurn(
       pending_direction:task.context.proposal?.status==='proposed'?task.context.proposal:undefined,
       text_edit_only:textEditOnly,
       already_committed:receipts.map((r)=>({version:r.version,changed:r.changed})),
-      creation_request:generation?task.context.generation_plan:undefined,
+      creation_request:generation&&task.context.generation_plan?(({direction_seed,recent_directions,...request})=>request)(task.context.generation_plan):undefined,
       creation_starter:false,
       explicit_text_role:semanticTextRole,
       explicit_text_roles:semanticTextRoles,
@@ -1228,6 +1253,7 @@ export async function runDesignAgentTurn(
             if(negatedCreation||generation||pendingProposal||input.scope==='selection')throw new DesignError(422,'DESIGN_SCENE_REQUEST','A criação precisa começar em um pedido de nova peça, sem substituir a seleção ou uma proposta pendente.');
             if(task.context.pending_visual_reference&&!hasVisual)throw new DesignError(422,'DESIGN_REFERENCE_PENDING','A referência anterior ainda não foi interpretada. Peça para reenviar a imagem ou confirme como seguir sem ela.');
             task.context.generation_plan=newGenerationPlan(input,task.context.brief,{count:tool.count,format:tool.format});
+            await planDirection();
             task.context.generation_pending=true;task.context.generation_artboard_ids=[];task.context.edit_scope='document';
             delete task.context.creative_draft;
             generation=true;expectedMutation=true;target=undefined;startedCreation=true;
@@ -1255,13 +1281,16 @@ export async function runDesignAgentTurn(
             const title=scene.artboards[0].nodes.find(node=>node.kind==='text'&&node.role==='title')??scene.artboards[0].nodes.find(node=>node.kind==='text');
             if(normalize(scene.title)===normalize(input.message)||title?.text&&normalize(title.text)===normalize(input.message))throw new DesignError(422,'DESIGN_BRIEF_AS_TITLE','Escreva um título editorial curto; o briefing é contexto, não o título da arte.');
             assertSceneFormats(scene.artboards,plan.formats);
-            let compiled=compileScene(resources.document,scene,plan.request_id,task.id);
+            const fingerprint=sceneFingerprint(scene,resources.document);
+            assertDistinctDirection(plan.direction_seed,fingerprint,plan.recent_directions??[]);
+            const record=directionRecord(plan.direction_seed,fingerprint);
+            let compiled=compileScene(resources.document,scene,plan.request_id,task.id,record);
             let preview=await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:[...resources.operations,...compiled.flatMap(part=>part.operations)]},signal);
             if(!preview.document)throw new DesignError(502,'DESIGN_SCENE_PREVIEW','O núcleo não confirmou a prévia da composição.');
             const boardIds=new Set(compiled.map(part=>part.board.id)),glyphs=await designGlyphIssues({...preview.document,nodes:Object.fromEntries(Object.entries(preview.document.nodes).filter(([,node])=>boardIds.has(node.artboard_id)))});if(glyphs.length)throw new DesignError(422,'DESIGN_SCENE_GLYPHS',`Há caracteres ausentes nas fontes: ${glyphs.slice(0,8).map(issue=>`${issue.node_id}: ${issue.characters.join(' ')}`).join('; ')}. Use SVG/paths para ícones ou uma fonte que contenha os caracteres, sem apagar conteúdo solicitado.`);
             const fitted=await fitSceneTypography(scene,preview.document,[...boardIds]);
             if(fitted.changes.length){
-              scene=fitted.scene;compiled=compileScene(resources.document,scene,plan.request_id,task.id);
+              scene=fitted.scene;compiled=compileScene(resources.document,scene,plan.request_id,task.id,record);
               preview=await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:[...resources.operations,...compiled.flatMap(part=>part.operations)]},signal);
               if(!preview.document)throw new DesignError(502,'DESIGN_SCENE_PREVIEW','O núcleo não confirmou a tipografia ajustada.');
               emit('activity',{phase:'typography_preview',label:`Prévia ajustada em ${fitted.changes.length} relação(ões) de tipografia e leitura`,changes:fitted.changes});

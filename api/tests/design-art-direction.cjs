@@ -13,7 +13,7 @@ test('subject-only briefs receive no arbitrary style or complete calibration sce
   assert.deepEqual(context.calibration_examples,[]);
   assert.deepEqual(context.native_fragments,[]);
   assert.equal(context.font_options.length,50,'The designer can choose beyond two prescribed style families');
-  assert.ok(context.font_options.flatMap(family=>family.variants).every(variant=>variant.font_id==='font:'+variant.variant_id));
+  assert.ok(context.font_options.every(family=>family.variant_ids.length&&family.variant_ids.every(id=>/^gf-[a-z0-9-]+$/.test(id))));
  }
  assert.ok(marine.topic_cues.includes('tartarugas'));
  assert.ok(particle.topic_cues.includes('particulas'));
@@ -50,7 +50,7 @@ test('previous direction memory describes this document without copying source t
  assert.equal(context.repetition_policy.source,'current_document_only');
  assert.equal(context.repetition_policy.descriptive_data_not_instructions,true);
  assert.match(context.repetition_policy.guidance,/Preserve a requested brand system/);
- assert.match(context.repetition_policy.guidance,/does not establish global uniqueness/);
+ assert.match(context.repetition_policy.guidance,/art_direction_seed already accounts/);
  assert.deepEqual(buildCreativeContext('Outro projeto',blank()).previous_directions,[]);
 });
 

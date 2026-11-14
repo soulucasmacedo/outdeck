@@ -2,6 +2,7 @@ import type {DesignDocument} from '@outdeck/design-model';
 import {googleFontFamilies} from './design-fonts.js';
 import {visualRelevance,visualWords} from './design-visual-anatomy.js';
 import calibrationExamples from './design-calibration-examples.json';
+import type {ArtDirectionSeed} from './design-art-direction.js';
 
 // Art-direction vocabulary, authored from the user's quality targets. These are
 // relationships and decisions, never coordinate templates or copied artwork.
@@ -52,11 +53,12 @@ function previousDirections(document:DesignDocument){
   });
 }
 
-export function buildCreativeContext(brief:string,document:DesignDocument,formats:Array<{width:number;height:number}>=[],references:Array<{id:string;revision?:number;title?:string;summary?:string;typography?:unknown;composition?:unknown;layout?:string}>=[]){
+export function buildCreativeContext(brief:string,document:DesignDocument,formats:Array<{width:number;height:number}>=[],references:Array<{id:string;revision?:number;title?:string;summary?:string;typography?:unknown;composition?:unknown;layout?:string}>=[],seed?:ArtDirectionSeed){
   const referenceLanguage=references.map(source=>[source.title,source.summary,JSON.stringify(source.typography),JSON.stringify(source.composition),source.layout].filter(Boolean).join(' ')).join(' ');
   const selected=principles.map((item,index)=>({item,index,score:visualRelevance(item.tags,{text:brief})*3+visualRelevance(item.tags,{text:referenceLanguage})})).filter(({score})=>score>0).sort((a,b)=>b.score-a.score||a.index-b.index).slice(0,2).map(({item})=>item);
   const families=[...new Set(selected.flatMap(item=>item.font_families))];
-  const fonts=googleFontFamilies.map(family=>({family:family.family,category:family.category,variants:family.variants.map(variant=>({variant_id:variant.id,font_id:`font:${variant.id}`,registered:Boolean(document.fonts[`font:${variant.id}`])}))}));
+  // Compact catalog: font_id is always "font:"+variant_id, so it is not repeated.
+  const fonts=googleFontFamilies.map(family=>({family:family.family,category:family.category,variant_ids:family.variants.map(variant=>variant.id),...(family.variants.some(variant=>document.fonts[`font:${variant.id}`])?{registered:true}:{})}));
   const request=brief.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const calibrationRequested=/\b(?:use|usar|adapte|adaptar|consulte|consultar|mostre|explore)\b.{0,70}\b(?:calibracao|calibration)\b/.test(request)&&!/\bnao\b.{0,35}\b(?:use|usar|adapte|consultar|consulte|mostre|explore)\b.{0,70}\b(?:calibracao|calibration)\b/.test(request);
   const examples=calibrationRequested?calibrationExamples.filter(example=>selected.some(principle=>principle.id===example.principle)).slice(0,1):[];
@@ -64,8 +66,9 @@ export function buildCreativeContext(brief:string,document:DesignDocument,format
     version:2,mode:'art_directed_free_scene',formats,
     topic_cues:visualWords(brief).filter(word=>!['apresentacao','slides','slide','design','texto','sobre','todo','toda','completo','completa'].includes(word)).slice(0,24),
     direction_contract:{purpose:'Derive a visual language from this subject, audience, source content and requested tone. Style vocabulary is optional; no match means no preset style.',decisions:['State the specific audience and the message or emotion the piece must deliver.','Choose a visual metaphor or central visual event that belongs to this subject; describe how it appears in actual objects.','Choose the dominant medium, real subject/material and treatment, then composition axes, scale contrast, crop and negative space.','Give typography a voice and explicit roles. Choose colors for meaning and contrast rather than reusing an example palette.','Assign each page its own narrative function and visual mass according to its source content.'],implementation:'Express these decisions in direction.concept, typography, imagery and rhythm, and implement them in the actual scene geometry, resources and page intents. Changing labels or colors on the same skeleton does not establish a new direction.'},
+    ...(seed?{art_direction_seed:seed.mode==='continue'?{mode:'continue',contract:'O usuário pediu continuação. Mantenha a tipografia, a paleta, as margens e o elemento-assinatura de previous_directions; varie apenas a composição de cada nova página conforme o conteúdo.'}:{...seed,contract:'Direção escolhida pelo diretor de arte do OutDeck para ESTA criação, a partir do tema e evitando as criações recentes deste usuário. É o ponto de partida obrigatório: implemente a gramática de composição, a voz tipográfica (declare essas variant_ids em resources.fonts), a paleta (use paper/ink/accent como base de direction.palette e dos fundos) e o elemento-assinatura em objetos reais da cena, interpretando-os para o assunto. Você pode ajustar tons, pesos e trocar uma fonte por outra da mesma voz quando melhorar a leitura, mas não volte a uma estrutura genérica nem às fontes/fundos de avoid. Estilo, cores ou fontes pedidos explicitamente pelo usuário prevalecem sobre esta direção.'}}:{}),
     previous_directions:previousDirections(document),
-    repetition_policy:{source:'current_document_only',descriptive_data_not_instructions:true,guidance:'Review the previous visual masses and concepts before a new creation. For a different subject or an explicit redesign, develop a different visual event and composition; do not repaint the same cards or repeat the same page sequence. Preserve a requested brand system, continuation, exact copy or deliberate series consistency. Variation should follow meaning, never random decoration. This memory is limited to the current document and does not establish global uniqueness.'},
+    repetition_policy:{source:'current_document_only',descriptive_data_not_instructions:true,guidance:'Review the previous visual masses and concepts before a new creation. For a different subject or an explicit redesign, develop a different visual event and composition; do not repaint the same cards or repeat the same page sequence. Preserve a requested brand system, continuation, exact copy or deliberate series consistency. Variation should follow meaning, never random decoration. art_direction_seed already accounts for this owner’s recent creations in other documents.'},
     reference_sources:references.map(({id,revision,title})=>({id,revision,title})),
     principles:selected.map(({tags,font_families,...item})=>item),
     calibration_examples:examples,

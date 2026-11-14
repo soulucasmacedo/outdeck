@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod/v3";
 import { MAX_DESIGN_MESSAGE_CHARACTERS } from '@outdeck/design-model';
 import { DesignError } from "../services/design-core.js";
-import { mutateDesign, readDesign } from "../services/design-documents.js";
+import { mutateDesign, readDesign, recentOwnerDirections } from "../services/design-documents.js";
 import {
   runDesignAgentTurn,
   type DesignAgentEvent,
@@ -171,6 +171,7 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
             checkpoint: (task, receipts) =>
               checkpointDesignAgent(input.data.message_id, task, receipts),
             references:process.env.DESIGN_REFERENCES_ENABLED==='1'?findDesignReferences:undefined,
+            recentDirections:()=>recentOwnerDirections(principal.id,id.data),
             visualReference:(imageId,signal)=>analyzeBriefingImage(id.data,principal,imageId,input.data.message_id,signal),
             previewProposal:(document,boards,signal)=>createProposalPreviews(document,principal.id,input.data.message_id,boards,signal),
             exportDesign:async body=>{
