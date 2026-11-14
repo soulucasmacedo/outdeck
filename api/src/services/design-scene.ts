@@ -6,6 +6,7 @@ import {DesignError} from './design-core.js';
 import {compositionIntentSchema,compositionLayers} from './design-composition-intent.js';
 const id=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),number=z.number().finite();
 const color=z.string().regex(/^#[a-f\d]{6}([a-f\d]{2})?$/i);
+export const sceneSvgSchema=z.object({id,svg:z.string().min(1).max(65536).optional(),catalog_id:z.string().min(1).max(160).optional(),variant:z.enum(['thin','light','regular','bold','fill','duotone','dark']).optional(),color:z.string().regex(/^#[a-f\d]{6}$/i).optional()}).strict().refine(value=>Boolean(value.svg)!==Boolean(value.catalog_id),'Declare SVG próprio ou catalog_id, não ambos.');
 export const sceneNodeSchema=z.object({
  id,kind:z.preprocess(value=>value==='svg'?'image':value,z.enum(['rect','ellipse','text','path','image','group'])),
  box:z.tuple([number,number,number.positive().max(100000),number.positive().max(100000)]),
@@ -14,7 +15,7 @@ export const sceneNodeSchema=z.object({
  text_fit:z.enum(['fill','shrink']).optional(),
  text_rendering:z.object({mode:z.enum(['outlines','raster']),fill:z.union([color,z.literal('none')]).optional(),stroke:z.object({color,width:number.min(0).max(100)}).strict().optional(),scale:number.min(.25).max(4).default(1)}).strict().optional(),
  color:color.optional(),fill:color.optional(),radius:number.min(0).optional(),
- style:z.record(z.unknown()).optional(),text_style:z.record(z.unknown()).optional(),
+ style:z.record(z.unknown()).optional(),text_style:z.record(z.unknown()).optional(),align:z.enum(['left','center','right','justify']).optional(),
  commands:z.array(z.record(z.unknown())).max(2000).optional(),fill_rule:z.enum(['nonzero','evenodd']).optional(),
  asset_id:z.string().max(160).optional(),fit:z.enum(['cover','contain','stretch']).optional(),
  asset_ref:z.string().regex(/^(?:svg:)?[a-zA-Z0-9_-]{1,80}$/).transform(value=>value.startsWith('svg:')?value.slice(4):value).optional(),
@@ -22,7 +23,7 @@ export const sceneNodeSchema=z.object({
 }).strict();
 export const scenePlanSchema=z.object({
  title:z.string().trim().min(1).max(120),direction:directionSchema,
- resources:z.object({fonts:z.array(z.preprocess(value=>typeof value==='string'&&value.startsWith('font:gf-')?value.slice(5):value,z.string().regex(/^(?:gf-[a-z0-9-]{1,100}|font:[a-zA-Z0-9_:-]{1,100})$/))).max(8).default([]),svgs:z.array(z.object({id,svg:z.string().min(1).max(65536)}).strict()).max(8).default([]),images:z.array(z.object({id,source:z.enum(['reference','pexels','texture','existing']),source_id:z.string().min(1).max(160),remove_background:z.boolean().default(false),edge_feather:z.number().min(0).max(3).default(0),edge_erode:z.number().int().min(0).max(2).default(0)}).strict()).max(24).default([])}).strict().optional(),
+ resources:z.object({fonts:z.array(z.preprocess(value=>typeof value==='string'&&value.startsWith('font:gf-')?value.slice(5):value,z.string().regex(/^(?:gf-[a-z0-9-]{1,100}|font:[a-zA-Z0-9_:-]{1,100})$/))).max(8).default([]),svgs:z.array(sceneSvgSchema).max(8).default([]),images:z.array(z.object({id,source:z.enum(['reference','pexels','texture','existing']),source_id:z.string().min(1).max(160),remove_background:z.boolean().default(false),edge_feather:z.number().min(0).max(3).default(0),edge_erode:z.number().int().min(0).max(2).default(0)}).strict()).max(24).default([])}).strict().optional(),
  artboards:z.array(z.object({name:z.string().min(1).max(120),width:number.positive().max(100000),height:number.positive().max(100000),background:color,intent:compositionIntentSchema.optional(),nodes:z.array(sceneNodeSchema).min(1).max(250)}).strict()).min(1).max(MAX_ARTBOARDS),
 }).strict();
 export type ScenePlan=z.infer<typeof scenePlanSchema>;
@@ -49,6 +50,7 @@ export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:str
   const compiled=new Map<string,Node>();
   const layers=compositionLayers(spec.nodes,spec.intent);
   for(const item of spec.nodes){
+   if(item.align&&(item.kind!=='text'||(item.text_style?.align!==undefined&&item.text_style.align!==item.align)))throw new DesignError(422,'DESIGN_SCENE_TEXT','O alinhamento deve pertencer ao texto e ser coerente com text_style.align.');
    if(item.mask&&item.kind!=='group')throw new DesignError(422,'DESIGN_SCENE_MASK','A máscara deve ser declarada no grupo que contém o conteúdo.');
    if(item.text_rendering&&item.kind!=='text')throw new DesignError(422,'DESIGN_SCENE_TEXT','A conversão de tipografia precisa de um objeto de texto.');
    if(item.parent&&!ids.has(item.parent))throw new DesignError(422,'DESIGN_SCENE_PARENT','O grupo pai não existe nesta prancheta.');
@@ -59,7 +61,7 @@ export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:str
     if(!item.text?.trim())throw new DesignError(422,'DESIGN_SCENE_TEXT','Objetos de texto precisam de conteúdo.');
     const fontId=item.font_id??plan.direction.font_id??Object.keys(document.fonts)[0];
     if(!document.fonts[fontId])throw new DesignError(422,'DESIGN_FONT_MISSING','Registre a fonte antes de preparar a cena.');
-    node={...base,kind:'text',text:{runs:[{text:item.text,font_id:fontId,font_size:item.size??32,fill:scenePaint(item.color??plan.direction.palette.ink)} as TextRun],wrap:true,line_height:1.2,overflow:'clip',...item.text_style}};
+    node={...base,kind:'text',text:{runs:[{text:item.text,font_id:fontId,font_size:item.size??32,fill:scenePaint(item.color??plan.direction.palette.ink)} as TextRun],wrap:true,line_height:1.2,overflow:'clip',...(item.align?{align:item.align}:{}),...item.text_style}};
    }else if(item.kind==='path'){
     if(!item.commands?.length)throw new DesignError(422,'DESIGN_SCENE_PATH','O caminho precisa de comandos vetoriais.');
     node={...base,kind:'path',path:{commands:item.commands,fill_rule:item.fill_rule??'nonzero'} as PathData};

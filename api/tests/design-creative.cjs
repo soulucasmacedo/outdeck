@@ -179,6 +179,8 @@ test('an invented promotion is rejected and the model can repair it without docu
 });
 
 test('correcting factual copy can reuse a same-turn SVG before it is committed',async t=>{
+ const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'outdeck-repair-svg-')),oldStorage=process.env.OUTDECK_STORAGE_ROOT;process.env.OUTDECK_STORAGE_ROOT=root;
+ t.after(()=>{if(oldStorage===undefined)delete process.env.OUTDECK_STORAGE_ROOT;else process.env.OUTDECK_STORAGE_ROOT=oldStorage;assert.equal(path.dirname(path.resolve(root)),path.resolve(require('node:os').tmpdir()));assert.match(path.basename(root),/^outdeck-repair-svg-/);fs.rmSync(root,{recursive:true,force:true});});
  env(t,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1',DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN:'3'});const f=await agentFixture();let calls=0;
  const result=await f.run('Crie um cartaz 1080 x 1350 para inauguração no sábado',async messages=>{
   calls++;const plan=scene();plan.resources={fonts:['font:manrope'],svgs:[],images:[]};
@@ -188,6 +190,12 @@ test('correcting factual copy can reuse a same-turn SVG before it is committed',
   return {tools:[{name:'compose_scene',...plan}],done:true};
  });
  assert.equal(calls,2);assert.equal(result.error_code,undefined);assert.equal(f.task.context.proposal?.status,'proposed');assert.equal(Object.keys(f.state.document.nodes).length,0);
+});
+
+test('an echoed model approval flag cannot override server approval policy',async t=>{
+ env(t,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1'});const f=await agentFixture();
+ const result=await f.run('Crie um cartaz 1080 x 1350 para o OutDeck',async()=>({done:true,tools:[{name:'compose_scene',...scene(),approval_required:false}]}));
+ assert.equal(result.error_code,undefined);assert.equal(f.task.context.proposal?.status,'proposed');assert.equal(Object.keys(f.state.document.nodes).length,0);
 });
 test('one native proposal can declare a display font and commits it only with the approved scene',async t=>{
  env(t,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1'});const f=await agentFixture(),plan=scene();let calls=0;

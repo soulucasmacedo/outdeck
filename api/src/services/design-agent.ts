@@ -35,7 +35,7 @@ import {buildCreativeContext} from './design-creative-context.js';
 import {reviewComposition} from './design-composition-intent.js';
 import {reviewVisualRelations} from './design-visual-relations.js';
 import {CREATIVE_SYSTEM_PROMPT} from './design-creative-prompt.js';
-import {prepareSceneResources,recoverSceneSvgs} from './design-scene-resources.js';
+import {prepareSceneResources,recoverSceneSvgs,type SceneSvgResource} from './design-scene-resources.js';
 import {resolveDesignImage} from './design-images.js';
 import {fitSceneTypography} from './design-scene-typography.js';
 import {convertDesignText} from './design-text-conversion.js';
@@ -1146,7 +1146,7 @@ export async function runDesignAgentTurn(
       providerRepair = false;
     const failedCreativeProposals=new Set<string>();
     const preparedImages=new Map<string,NonNullable<DesignDocument['assets'][string]>>();
-    const proposedSvgs=new Map<string,string>();
+    const proposedSvgs=new Map<string,SceneSvgResource>();
     for (let step = 0; step < maxModelCalls; step++) {
       let repeatedCreativeFailure=false;
       cancelled(signal);
@@ -1203,7 +1203,10 @@ export async function runDesignAgentTurn(
             if(result.message)appliedDescriptions.push(result.message);
             results.push({tool:proposal.name,ok:true,...result});continue;
           }
-          const normalized=proposal.name==='compose_reference_scene'?{name:'compose_scene',...compileReferenceComposition(proposal,[...referenceIdeas,...visualReferences])}:proposal;
+          const normalized=proposal.name==='compose_reference_scene'?{name:'compose_scene',...compileReferenceComposition(proposal,[...referenceIdeas,...visualReferences])}:{...proposal};
+          // Some models echo this context flag into a scene. Approval is
+          // controlled exclusively by server policy and the user's action.
+          if(normalized.name==='compose_scene')delete (normalized as Record<string,unknown>).approval_required;
           const tool=toolSchema.parse(normalized);
           if(discussionOnly&&!['inspect_scene','search_images'].includes(tool.name))throw new DesignError(422,'DESIGN_DISCUSSION_ONLY','O usuário pediu uma explicação ou sugestão. Converse sem alterar o documento.');
           if(tool.name==='start_creation'){
@@ -1219,7 +1222,7 @@ export async function runDesignAgentTurn(
             const plan=task.context.generation_plan;
             if(!generation||!plan)throw new DesignError(422,'DESIGN_SCENE_REQUEST','Peça a criação de uma arte ou apresentação para preparar uma cena livre.');
             if(tool.artboards.length!==plan.count)throw new DesignError(422,'DESIGN_PAGE_COUNT',`Prepare exatamente ${plan.count} pranchetas.`);
-            recoverSceneSvgs(tool,state.document,proposedSvgs);
+            await recoverSceneSvgs(tool,state.document,proposedSvgs);
             correctSceneTypos(tool,factualSources());if(!inventedDataAllowed())assertSceneFactualClaims(tool,factualSources());
             const {name,...raw}=tool;const resources=await prepareSceneResources(state.document,scenePlanSchema.parse(raw),async image=>{
               const key=image.source+':'+image.id;if(preparedImages.has(key))return preparedImages.get(key)!;

@@ -1,6 +1,6 @@
 import type {Asset,DesignDocument,Font,Operation} from '@outdeck/design-model';
 import {registerDesignFont,googleFontFamilies} from './design-fonts.js';
-import {registerSvg,sanitizeDesignSvg} from './design-svg.js';
+import {registerSvg,sanitizeDesignSvg,catalogSvg} from './design-svg.js';
 import {scenePlanSchema,type ScenePlan} from './design-scene.js';
 import {DesignError} from './design-core.js';
 import {removeDesignBackground} from './design-cutout.js';
@@ -8,24 +8,29 @@ import {removeDesignBackground} from './design-cutout.js';
 /** A model may refer to a resource proposed earlier in this turn as existing.
  * Restore only exact, sanitized SVG declarations, never invented IDs or URLs.
  * This memory is local to a turn and does not imply a committed asset. */
-export function recoverSceneSvgs(scene:ScenePlan,document:DesignDocument,memory:Map<string,string>):void{
- const local=new Map<string,string>();
- for(const item of scene.resources?.svgs??[])local.set(item.id,sanitizeDesignSvg(item.svg).svg);
- const recovered:Array<{id:string;svg:string}>=[];
+export type SceneSvgResource=NonNullable<ScenePlan['resources']>['svgs'][number];
+async function resolveSvg(item:SceneSvgResource,ink='#24312A'){
+ if(item.catalog_id){const source=await catalogSvg(item.catalog_id,item.variant);return {svg:source.svg.replace(/currentColor/g,item.color??ink),metadata:{source:source.row.source,catalog_id:source.row.id,license:source.row.license}};}
+ return {svg:sanitizeDesignSvg(item.svg!).svg.replace(/currentColor/g,item.color??ink),metadata:{source:'scene-generated-svg'}};
+}
+export async function recoverSceneSvgs(scene:ScenePlan,document:DesignDocument,memory:Map<string,SceneSvgResource>):Promise<void>{
+ const local=new Map<string,SceneSvgResource>();
+ for(const item of scene.resources?.svgs??[]){await resolveSvg(item,scene.direction.palette.ink);local.set(item.id,{...item});}
+ const recovered:SceneSvgResource[]=[];
  const resources=scene.resources;
  if(resources)resources.images=(resources.images??[]).filter(item=>{
   if(item.source!=='existing'||document.assets[item.source_id]||local.has(item.id)||!memory.has(item.source_id))return true;
-  const svg=memory.get(item.source_id)!;recovered.push({id:item.id,svg});local.set(item.id,svg);return false;
+  const source={...memory.get(item.source_id)!,id:item.id};recovered.push(source);local.set(item.id,source);return false;
  });
  const declared=new Set([...(resources?.svgs??[]).map(item=>item.id),...(resources?.images??[]).map(item=>item.id),...recovered.map(item=>item.id)]);
  for(const node of scene.artboards.flatMap(board=>board.nodes)){
   const alias=node.asset_ref??node.asset_id;
   if(alias&&!document.assets[alias]&&!declared.has(alias)&&memory.has(alias)){
-   recovered.push({id:alias,svg:memory.get(alias)!});declared.add(alias);
+   recovered.push({...memory.get(alias)!,id:alias});declared.add(alias);
   }
  }
  if(recovered.length){scene.resources??={fonts:[],svgs:[],images:[]};scene.resources.svgs??=[];scene.resources.svgs.push(...recovered);}
- for(const [id,svg]of local)memory.set(id,svg);
+ for(const [id,source]of local)memory.set(id,source);
 }
 
 /** Resolve a declarative scene in one proposal. Does not mutate the document or
@@ -68,7 +73,7 @@ export async function prepareSceneResources(document:DesignDocument,raw:ScenePla
   }
   for(const item of scene.resources?.svgs??[]){
     if(aliases.has(item.id))throw new DesignError(422,'DESIGN_SCENE_RESOURCE_ID','Cada SVG da cena precisa de um alias único.');
-    const asset=await registerSvg(item.svg,{source:'scene-generated-svg'});addAsset(asset);aliases.set(item.id,asset.id);
+    const source=await resolveSvg(item,scene.direction.palette.ink),asset=await registerSvg(source.svg,source.metadata);addAsset(asset);aliases.set(item.id,asset.id);
   }
   for(const item of scene.resources?.images??[]){
     if(aliases.has(item.id))throw new DesignError(422,'DESIGN_SCENE_RESOURCE_ID','Os aliases de imagens e SVGs devem ser únicos.');
