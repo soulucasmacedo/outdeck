@@ -124,6 +124,10 @@ jobs:
       - run: cargo build --locked --manifest-path ../../../design-export/Cargo.toml
       - run: npm install --prefix "$RUNNER_TEMP/design-browser" --no-audit --no-fund playwright@1.56.1
       - run: '"$RUNNER_TEMP/design-browser/node_modules/.bin/playwright" install --with-deps chromium'
+      - name: Agent-first entry without AI
+        run: node scripts/agent-home-smoke.mjs
+        env:
+          DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
       - name: Native editor browser smoke without AI
         run: node scripts/design-smoke.mjs
         env:

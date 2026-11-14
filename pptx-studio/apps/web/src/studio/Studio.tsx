@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, ChevronRight, Download, Layers3, LayoutDashboard, LoaderCircle, MousePointer2, PanelLeftClose, PanelLeftOpen, Redo2, SlidersHorizontal, Sparkles, Undo2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Download, Layers3, MessageSquareText, LoaderCircle, MousePointer2, PanelLeftClose, PanelLeftOpen, Redo2, SlidersHorizontal, Sparkles, Undo2, X } from 'lucide-react';
 import BrandMark from '../BrandMark';
 import Canvas from './Canvas';
 import ChatPanel from './ChatPanel';
@@ -46,9 +46,9 @@ export default function Studio({ presentationId }: { presentationId: string }) {
   return (
     <div className="studio-shell">
       <aside className="studio-rail" aria-label="Ferramentas do estúdio">
-        <a className="studio-rail-brand" href="#/overview" aria-label="OutDeck — visão geral" title="OutDeck"><BrandMark /></a>
+        <a className="studio-rail-brand" href="#/agent" aria-label="OutDeck — agente" title="OutDeck"><BrandMark /></a>
         <div className="studio-rail-nav">
-          <a href="#/overview" title="Visão geral" aria-label="Visão geral"><LayoutDashboard size={20} /></a>
+          <a href="#/agent" title="Agente" aria-label="Agente"><MessageSquareText size={20} /></a>
           <span className="studio-rail-divider" />
           <button className={chatOpen ? 'active' : ''} onClick={() => { setChatOpen(!chatOpen); setActivePanel(chatOpen ? 'canvas' : 'chat'); }} title={chatOpen ? 'Ocultar agente' : 'Abrir agente'} aria-label={chatOpen ? 'Ocultar agente' : 'Abrir agente'} aria-pressed={chatOpen}><Sparkles size={21} /></button>
           <button className={activePanel === 'canvas' ? 'current' : ''} onClick={() => setActivePanel('canvas')} aria-label="Ver canvas" title="Canvas"><MousePointer2 size={21} /></button>
