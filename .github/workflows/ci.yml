@@ -131,6 +131,7 @@ jobs:
           DESIGN_SMOKE_EXPORT: '1'
           DESIGN_SMOKE_TEXTURE: '1'
           DESIGN_SMOKE_SKIP_AGENT: '1'
+          DESIGN_SMOKE_SNAPPING: '1'
       - name: Compile controller for conversation regression
         run: |
           cd ../../../packages/deck-model && npm ci && npm run build
