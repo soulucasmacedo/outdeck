@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Database, Folder, Layers3, LayoutDashboard, LoaderCircle, LogOut, MessageSquareText, PanelLeftClose, PanelLeftOpen, PenTool, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react';
 import { api, ApiError, currentUserLabel, getApiToken, refreshSession, signInWithGoogle, signOut } from './api';
 import Files, { PrivateImage } from './Files';
@@ -7,6 +7,9 @@ import Studio from './studio/Studio';
 import BrandMark from './BrandMark';
 import DesignWorkspace from './design/DesignWorkspace';
 import ReferenceLibrary from './references/ReferenceLibrary';
+import Home from './home/Home';
+import type { HomeDesign } from './home/Home';
+import { rgb, uid } from './design/types';
 import type { WizardInitial } from './Wizard';
 import { activeStatuses, bytesLabel, dateLabel, generationErrorMessage, progress, statusLabels } from './studio';
 import type { Job, JobDetail, Overview, Page, Presentation, PresentationDetail, Project, StudioConfig } from './types';
@@ -17,6 +20,8 @@ const names:Record<View,string>={overview:'Visão geral',presentations:'Apresent
 const navIcons={overview:LayoutDashboard,presentations:Layers3,projects:Folder,jobs:Activity,references:Sparkles};
 function readRoute():Route {const [view,id]=location.hash.replace(/^#\/?/,'').split('/');return Object.prototype.hasOwnProperty.call(names,view)?{view:view as View,id}: {view:'overview'};}
 function readDesign(){const match=/^#\/design(?:\/([0-9a-f-]{36}))?$/i.exec(location.hash);return match ? {id:match[1]} : null;}
+/** The agent prompt is the front door; the classic dashboard lives at #/overview. */
+function readHome(){return /^(?:#\/?|#\/inicio)?$/.test(location.hash);}
 function readStudio(){return /^#\/studio\/([0-9a-f-]{36})$/i.exec(location.hash)?.[1]??null;}
 function navigate(view:View,id?:string){location.hash=`/${view}${id?`/${id}`:''}`;}
 function emptyPage<T>():Page<T>{return {items:[],meta:{limit:24,offset:0,total:0}};}
@@ -31,6 +36,7 @@ export default function App(){
   const [route,setRoute]=useState<Route>(readRoute);
   const [designRoute,setDesignRoute]=useState(readDesign);
   const [studioId,setStudioId]=useState<string|null>(readStudio);
+  const [homeRoute,setHomeRoute]=useState(readHome);
   const [config,setConfig]=useState<StudioConfig|null>(null);
   const [isReferenceAdmin,setReferenceAdmin]=useState(false);
   useEffect(()=>{const c=new AbortController();setReferenceAdmin(false);if(authorized&&config?.designReferencesEnabled)void api<{role:string}>('/me',{signal:c.signal}).then(me=>{if(!c.signal.aborted)setReferenceAdmin(me.role==='admin');}).catch(()=>{});return()=>c.abort();},[authorized,config?.designReferencesEnabled]);
@@ -60,10 +66,10 @@ export default function App(){
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{try{localStorage.setItem('outdeck-sidebar-collapsed',navCollapsed?'1':'0');}catch{/* Navigation remains usable without browser storage. */}},[navCollapsed]);
 
-  useEffect(()=>{const handler=()=>{setDesignRoute(readDesign());setStudioId(readStudio());setRoute(readRoute());setSearchInput('');setSearch('');setFilter('');setPage(0);setError('');};window.addEventListener('hashchange',handler);return()=>window.removeEventListener('hashchange',handler);},[]);
+  useEffect(()=>{const handler=()=>{setHomeRoute(readHome());setDesignRoute(readDesign());setStudioId(readStudio());setRoute(readRoute());setSearchInput('');setSearch('');setFilter('');setPage(0);setError('');};window.addEventListener('hashchange',handler);return()=>window.removeEventListener('hashchange',handler);},[]);
   useEffect(()=>{const timeout=window.setTimeout(()=>{setSearch(searchInput);setPage(0);},300);return()=>window.clearTimeout(timeout);},[searchInput]);
   useEffect(()=>{
-    if(!authorized)return;
+    if(!authorized||homeRoute)return;
     const abort=new AbortController();const options={signal:abort.signal};
     const key=`${route.view}/${route.id||''}/${search}/${filter}/${page}/${overviewProject}`;
     const routeChanged=!loadedKey.current.startsWith(`${route.view}/${route.id||''}/`);
@@ -99,13 +105,20 @@ export default function App(){
       }
     }
     void load();return()=>abort.abort();
-  },[authorized,route.view,route.id,search,filter,page,refresh,overviewProject]);
+  },[authorized,homeRoute,route.view,route.id,search,filter,page,refresh,overviewProject]);
   const active=Boolean(overview?.totals.activeJobs||(job&&activeStatuses.has(job.job.status))||presentation?.presentation.activeJobId);
   useEffect(()=>{if(!authorized||!active)return;const timer=window.setInterval(()=>{if(!document.hidden)setRefresh(value=>value+1);},5000);const visible=()=>{if(!document.hidden)setRefresh(value=>value+1);};document.addEventListener('visibilitychange',visible);return()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',visible);};},[authorized,active]);
 
   useEffect(()=>{refreshSession().then(valid=>{if(!valid)setAuthorized(false);});},[]);
   async function login(){setSigningIn(true);setError('');try{await signInWithGoogle();setAuthorized(true);setConnection('checking');setLoading(true);}catch(err){setError(err instanceof Error?err.message:'Não foi possível entrar.');}finally{setSigningIn(false);}}
-  async function startWithAgent(projectId?:string){setStarting(true);setError('');try{if(config?.designStudioEnabled){const created=await api<{document:{id:string}}>('/designs',{method:'POST',body:JSON.stringify({title:'Nova ideia',project_id:projectId})});location.hash=`/design/${created.document.id}`;return;}let target=projectId||projects.items[0]?.id;if(!target){const list=await api<Page<Project>>('/projects?limit=1');target=list.items[0]?.id;}if(!target){const created=await api<Project>('/projects',{method:'POST',body:JSON.stringify({name:'Meus decks',description:'Decks criados conversando com o agente.'})});target=created.id;}const presentation=await api<Presentation>(`/projects/${target}/presentations`,{method:'POST',body:JSON.stringify({title:'Nova apresentação'})});location.hash=`/studio/${presentation.id}`;}catch(err){setError(err instanceof Error?err.message:'Não foi possível iniciar a criação.');}finally{setStarting(false);}}
+  async function startWithAgent(projectId?:string){setStarting(true);setError('');try{if(config?.designStudioEnabled){location.hash='/';return;}let target=projectId||projects.items[0]?.id;if(!target){const list=await api<Page<Project>>('/projects?limit=1');target=list.items[0]?.id;}if(!target){const created=await api<Project>('/projects',{method:'POST',body:JSON.stringify({name:'Meus decks',description:'Decks criados conversando com o agente.'})});target=created.id;}const presentation=await api<Presentation>(`/projects/${target}/presentations`,{method:'POST',body:JSON.stringify({title:'Nova apresentação'})});location.hash=`/studio/${presentation.id}`;}catch(err){setError(err instanceof Error?err.message:'Não foi possível iniciar a criação.');}finally{setStarting(false);}}
+  const loadDesigns=useCallback((signal:AbortSignal)=>api<{items:HomeDesign[]}>('/designs',{signal}).then(value=>value.items),[]);
+  const createDesign=useCallback(async(title:string,size:[number,number]=[1600,900])=>{
+    const value=await api<{document:{id:string}}>('/designs',{method:'POST',body:JSON.stringify({title})});
+    const artboard={id:uid('artboard'),name:'Página 1',frame:{x:0,y:0,w:size[0],h:size[1]},background:{type:'solid',color:rgb('#F4F0E6')}};
+    await api(`/designs/${value.document.id}/ops`,{method:'POST',body:JSON.stringify({operation_id:crypto.randomUUID(),base_version:0,operations:[{op:'artboard.add',artboard}],summary:'Criar primeira prancheta'})});
+    return value.document.id;
+  },[]);
   function logout(){signOut();setAuthorized(false);setConfig(null);setOverview(null);setProjects(emptyPage());setLibrary(emptyPage());setJobs(emptyPage());setPresentation(null);setJob(null);setError('');loadedKey.current='';}
   function start(projectId?:string){if(!config)return;setWizard({projectId});}
   async function importDesign(id:string){setStarting(true);setError('');try{const value=await api<{document:{id:string}}>(`/designs/import-presentation/${id}`,{method:'POST'});location.hash=`/design/${value.document.id}`;}catch(err){setError(err instanceof Error?err.message:'N?o foi poss?vel importar.');}finally{setStarting(false);}}
@@ -135,13 +148,14 @@ export default function App(){
     <section className="login-card"><div className="login-card-top"><BrandMark/><span>SEU WORKSPACE DE CRIAÇÃO</span></div><div className="login-form-content"><span className="eyebrow">BEM-VINDO AO OUTDECK</span><h1>Boas ideias.<br/>Novas possibilidades.</h1><p>Entre para criar, organizar e refinar suas apresentações — do briefing ao último slide.</p><div className="login-actions">{error&&<p className="error" role="alert">{error}</p>}<button className="button primary google-signin" type="button" onClick={login} disabled={signingIn} aria-busy={signingIn}>{signingIn?<LoaderCircle className="spin" size={18}/>:<span className="google-signin-mark" aria-hidden="true">G</span>}{signingIn?'Aguardando o Google…':'Entrar com Google'}{!signingIn&&<ArrowRight size={18}/>}</button><p className="login-note"><ShieldCheck size={14}/>Acesso para contas convidadas da equipe.</p></div></div><div className="login-foot">UM ESPAÇO PARA IDEIAS COM INTENÇÃO.</div></section>
   </div>;
   if(designRoute)return <DesignWorkspace id={designRoute.id}/>;
+  if(homeRoute)return <Home userLabel={currentUserLabel()||''} loadDesigns={loadDesigns} createDesign={createDesign} onLogout={logout}/>;
   if(studioId)return <Studio presentationId={studioId}/>;
 
   return <div className={`app-shell${navCollapsed?' nav-collapsed':''}`}>
     <aside className="sidebar" aria-label="Workspace">
       <div className="sidebar-brand-row"><button className="logo" onClick={()=>navigate('overview')} aria-label="OutDeck · Visão geral"><BrandMark/><span className="logo-word">outdeck<small>STUDIO</small></span></button><button className="sidebar-toggle" onClick={()=>setNavCollapsed(value=>!value)} aria-label={navCollapsed?'Expandir navegação':'Recolher navegação'} title={navCollapsed?'Expandir navegação':'Recolher navegação'}>{navCollapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}</button></div>
       <div className="sidebar-workspace"><span className="nav-caption">SEU WORKSPACE</span><span className="workspace-live">Equipe</span></div>
-      <nav aria-label="Navegação principal">{config?.designStudioEnabled&&<a className="nav-link" href="#/design"><PenTool size={20}/><span>Design Studio</span></a>}{(Object.keys(names) as View[]).filter(view=>view!=='references'||(config?.designReferencesEnabled&&isReferenceAdmin)).map(view=>{const Icon=navIcons[view];return <button key={view} className={route.view===view?'active':''} onClick={()=>navigate(view)} title={names[view]} aria-label={names[view]} aria-current={route.view===view?'page':undefined}><Icon size={21}/><span className="nav-label">{names[view]}</span>{view==='jobs'&&Boolean(overview?.totals.activeJobs)&&<span className="nav-count">{overview?.totals.activeJobs}</span>}</button>;})}</nav>
+      <nav aria-label="Navegação principal"><a className="nav-link" href="#/"><Sparkles size={20}/><span>Início</span></a>{config?.designStudioEnabled&&<a className="nav-link" href="#/design"><PenTool size={20}/><span>Design Studio</span></a>}{(Object.keys(names) as View[]).filter(view=>view!=='references'||(config?.designReferencesEnabled&&isReferenceAdmin)).map(view=>{const Icon=navIcons[view];return <button key={view} className={route.view===view?'active':''} onClick={()=>navigate(view)} title={names[view]} aria-label={names[view]} aria-current={route.view===view?'page':undefined}><Icon size={21}/><span className="nav-label">{names[view]}</span>{view==='jobs'&&Boolean(overview?.totals.activeJobs)&&<span className="nav-count">{overview?.totals.activeJobs}</span>}</button>;})}</nav>
       <button className="sidebar-create" onClick={()=>void startWithAgent()} disabled={!config||starting} title="Criar com o agente"><span className="sidebar-create-icon"><Plus size={20}/></span><span><strong>Uma nova ideia?</strong><small>Crie com o agente</small></span><ArrowUpRight size={17}/></button>
       <div className="sidebar-bottom"><div className="sidebar-caption"><Sparkles size={15}/><span>Ideias com intenção.</span></div><div className="sidebar-profile"><span className="profile-avatar">{userInitials}</span><div className="profile-copy"><strong title={userLabel}>{userLabel}</strong><small>Workspace da equipe</small></div><button className="sidebar-logout" onClick={logout} aria-label="Sair do estúdio" title="Sair do estúdio"><LogOut size={18}/></button></div></div>
     </aside>
