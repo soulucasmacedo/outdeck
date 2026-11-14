@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import type { DesignDocument, Operation } from "@outdeck/design-model";
+import type { DesignDocument, Node, Operation } from "@outdeck/design-model";
 import { createDesignRenderer, visibleResourceIds } from "@outdeck/design-renderer";
 import { downloadBlob } from "../api";
 import type { DesignDispatch } from "./types";
-import { nodeWorldTransform, selectionBounds } from "./geometry";
+import { movableSelection, nodeWorldTransform, selectionBounds } from "./geometry";
 import { snapMove } from "./snapping";
 import type { SnapGuide } from "./snapping";
+import { isDuplicateClosingAnchor, movePathHandle, pathFromAnchors } from "./vector-path";
+import type { Anchor, PointHandle, VectorTool } from "./vector-path";
+import { rgb, uid } from "./types";
 
 type Camera = { x: number; y: number; scale: number };
 type Renderer = Awaited<ReturnType<typeof createDesignRenderer>>;
@@ -60,6 +63,8 @@ export default function DesignCanvas({
   selected,
   activeArtboard,
   overview = false,
+  tool,
+  onToolChange,
   onSelect,
   dispatch,
 }: {
@@ -67,6 +72,8 @@ export default function DesignCanvas({
   selected: string[];
   activeArtboard?: string;
   overview?: boolean;
+  tool: VectorTool;
+  onToolChange: (tool: VectorTool) => void;
   onSelect: (ids: string[]) => void;
   dispatch: DesignDispatch;
 }) {
@@ -89,6 +96,10 @@ export default function DesignCanvas({
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [, paint] = useState(0);
   const request = useRef<() => void>(() => undefined);
+  const pen = useRef<{ boardId: string; anchors: Anchor[]; hover?: { x: number; y: number } } | null>(null);
+  const penDrag = useRef<number | null>(null);
+  const penCommitting = useRef(false);
+  const pointDrag = useRef<{ id: string; index: number; handle: PointHandle; before: DesignDocument; moved: boolean } | null>(null);
   const drag = useRef<{
     x: number;
     y: number;
@@ -99,7 +110,7 @@ export default function DesignCanvas({
     ids: string[];
     startCamera: Camera;
   } | null>(null);
-  if (!drag.current) latest.current = document;
+  if (!drag.current && !pointDrag.current) latest.current = document;
   function transform(
     id: string,
     doc = latest.current,
@@ -236,9 +247,105 @@ export default function DesignCanvas({
       y: c.y + (event.clientY - bounds.top) / c.scale,
     };
   };
+  function cancelPen() {
+    pen.current = null; penDrag.current = null; paint((value) => value + 1); onToolChange("select");
+  }
+  function finishPen(closed: boolean) {
+    const draft = pen.current, currentDoc = authoritative.current;
+    if (!draft || penCommitting.current) return;
+    const board = currentDoc.artboards.find((item) => item.id === draft.boardId);
+    if (!board || board.locked) { setError("A prancheta não está disponível para edição."); return; }
+    const anchors = [...draft.anchors];
+    if (anchors.length > 2 && Math.hypot(anchors[anchors.length - 1].x - anchors[anchors.length - 2].x, anchors[anchors.length - 1].y - anchors[anchors.length - 2].y) * camera.current.scale < 3) anchors.pop();
+    let geometry: ReturnType<typeof pathFromAnchors>;
+    try { geometry = pathFromAnchors(anchors, closed); }
+    catch (err) { setError(err instanceof Error ? err.message : "Não foi possível concluir o caminho."); return; }
+    const z = Math.max(0, ...Object.values(currentDoc.nodes).filter((n) => n.artboard_id === board.id && !n.parent_id).map((n) => n.z_index ?? 0));
+    const node: Node = { id: uid("path"), kind: "path", name: "Caminho Bézier", artboard_id: board.id,
+      frame: geometry.frame, path: geometry.path, z_index: Math.min(2147483647, z + 1),
+      style: { fills: closed ? [{ type: "solid", color: rgb("#A7B885") }] : [], stroke: { width: 3, paint: { type: "solid", color: rgb("#405232") }, cap: "round", join: "round" } } };
+    penCommitting.current = true;
+    void dispatch([{ op: "node.add", node }], "Desenhar caminho")
+      .then(() => { pen.current = null; penDrag.current = null; onSelect([node.id]); onToolChange("select"); paint((value) => value + 1); })
+      .catch(() => undefined)
+      .finally(() => { penCommitting.current = false; });
+  }
+  function beginPoint(event: React.PointerEvent<SVGCircleElement>, id: string, index: number, handle: PointHandle) {
+    event.preventDefault(); event.stopPropagation();
+    if (movableSelection(authoritative.current, [id]).length !== 1) { setError("Desbloqueie o caminho e seus grupos antes de editar os pontos."); return; }
+    canvas.current?.focus();
+    pointDrag.current = { id, index, handle, before: authoritative.current, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function movePoint(event: React.PointerEvent<SVGCircleElement>) {
+    const active = pointDrag.current;
+    if (!active) return;
+    const original = active.before.nodes[active.id];
+    if (!original || original.kind !== "path") return;
+    const m = nodeWorldTransform(active.before, active.id), point = world(event), det = m[0] * m[3] - m[1] * m[2];
+    if (Math.abs(det) < 1e-9) return;
+    const x = point.x - m[4], y = point.y - m[5];
+    const localX = (m[3] * x - m[2] * y) / det, localY = (-m[1] * x + m[0] * y) / det;
+    try {
+      const value = movePathHandle(original, active.index, active.handle, localX, localY);
+      const next = structuredClone(active.before), node = next.nodes[active.id];
+      if (node.kind !== "path") return;
+      node.frame = value.frame; node.path = value.path;
+      active.moved = true; latest.current = next; request.current(); paint((value) => value + 1);
+    } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível editar o ponto."); }
+  }
+  function endPoint() {
+    const active = pointDrag.current;
+    pointDrag.current = null;
+    if (!active || !active.moved) return;
+    if (authoritative.current.version !== active.before.version) {
+      latest.current = authoritative.current; request.current();
+      setError("O documento mudou durante a edição. Tente mover o ponto novamente."); return;
+    }
+    const node = latest.current.nodes[active.id];
+    if (!node || node.kind !== "path") return;
+    void dispatch([{ op: "node.update", id: node.id, patch: { frame: node.frame, path: node.path } }], "Editar ponto do caminho")
+      .catch(() => { latest.current = authoritative.current; request.current(); });
+  }
+  function nudgePoint(event: React.KeyboardEvent<SVGCircleElement>, id: string, index: number, handle: PointHandle) {
+    const amount = event.shiftKey ? 10 : 1;
+    const vector = event.key === "ArrowLeft" ? [-amount, 0] : event.key === "ArrowRight" ? [amount, 0]
+      : event.key === "ArrowUp" ? [0, -amount] : event.key === "ArrowDown" ? [0, amount] : undefined;
+    if (!vector || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    event.preventDefault(); event.stopPropagation();
+    const currentDoc = authoritative.current, node = currentDoc.nodes[id];
+    if (!node || node.kind !== "path" || movableSelection(currentDoc, [id]).length !== 1) { setError("Desbloqueie o caminho para editar os pontos."); return; }
+    const command = node.path.commands[index];
+    if (!command || command.op === "close") return;
+    let x = command.x, y = command.y;
+    if (handle === "control1" && (command.op === "cubic" || command.op === "quadratic")) { x = command.x1; y = command.y1; }
+    if (handle === "control2" && command.op === "cubic") { x = command.x2; y = command.y2; }
+    const m = nodeWorldTransform(currentDoc, id), det = m[0] * m[3] - m[1] * m[2];
+    if (Math.abs(det) < 1e-9) return;
+    const dx = (m[3] * vector[0] - m[2] * vector[1]) / det, dy = (-m[1] * vector[0] + m[0] * vector[1]) / det;
+    try {
+      const value = movePathHandle(node, index, handle, x + dx, y + dy);
+      void dispatch([{ op: "node.update", id, patch: { frame: value.frame, path: value.path } }], "Mover ponto pelo teclado").catch(() => undefined);
+    } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível mover o ponto."); }
+  }
   const onDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (!ready || !renderer.current) return;
     event.currentTarget.focus();
+    if (tool === "pen") {
+      if (event.button !== 0 || penCommitting.current) return;
+      const board = latest.current.artboards.find((item) => item.id === activeArtboard);
+      if (!board || board.locked) { setError("Selecione uma prancheta desbloqueada."); return; }
+      const position = world(event), x = position.x - board.frame.x, y = position.y - board.frame.y;
+      if (x < 0 || y < 0 || x > board.frame.w || y > board.frame.h) { setError("Desenhe dentro da prancheta ativa."); return; }
+      let draft = pen.current;
+      if (!draft || draft.boardId !== board.id) draft = pen.current = { boardId: board.id, anchors: [] };
+      if (event.detail >= 2 && draft.anchors.length >= 2) { finishPen(false); return; }
+      if (draft.anchors.length >= 3 && Math.hypot(x - draft.anchors[0].x, y - draft.anchors[0].y) * camera.current.scale < 10) { finishPen(true); return; }
+      draft.anchors.push({ x, y, inX: 0, inY: 0, outX: 0, outY: 0 });
+      penDrag.current = draft.anchors.length - 1; draft.hover = { x, y }; setError("");
+      event.currentTarget.setPointerCapture(event.pointerId); paint((value) => value + 1); return;
+    }
+    if (tool === "points") return;
     const point = world(event),
       hit = renderer.current.hitTest(point.x, point.y);
     const corner =
@@ -281,6 +388,19 @@ export default function DesignCanvas({
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (tool === "pen" && pen.current) {
+      const board = latest.current.artboards.find((item) => item.id === pen.current!.boardId);
+      if (!board) return;
+      const point = world(event), x = point.x - board.frame.x, y = point.y - board.frame.y;
+      pen.current.hover = { x, y };
+      if (penDrag.current !== null) {
+        const anchor = pen.current.anchors[penDrag.current], dx = x - anchor.x, dy = y - anchor.y;
+        const moved = Math.hypot(dx, dy) * camera.current.scale >= 3;
+        anchor.outX = moved ? dx : 0; anchor.outY = moved ? dy : 0;
+        anchor.inX = -anchor.outX; anchor.inY = -anchor.outY;
+      }
+      paint((value) => value + 1); return;
+    }
     const active = drag.current;
     if (!active || !host.current) return;
     const point = world(event);
@@ -350,6 +470,7 @@ export default function DesignCanvas({
     paint((v) => v + 1);
   };
   const onUp = () => {
+    if (tool === "pen") { penDrag.current = null; return; }
     const active = drag.current;
     drag.current = null;
     setGuides([]);
@@ -379,8 +500,41 @@ export default function DesignCanvas({
         request.current();
       });
   };
+  useEffect(() => {
+    if (tool !== "pen") {
+      pen.current = null; penDrag.current = null;
+      if (tool !== "points") return;
+      const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); onToolChange("select"); } };
+      window.addEventListener("keydown", escape);
+      return () => window.removeEventListener("keydown", escape);
+    }
+    const handle = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return;
+      if (event.key === "Enter") { event.preventDefault(); finishPen(false); }
+      else if (event.key === "Escape") { event.preventDefault(); cancelPen(); }
+    };
+    window.addEventListener("keydown", handle);
+    return () => window.removeEventListener("keydown", handle);
+  }, [tool, document, activeArtboard]);
+  const draft = tool === "pen" ? pen.current : null;
+  const draftBoard = draft && latest.current.artboards.find((board) => board.id === draft.boardId);
+  const screen = (x: number, y: number) => ({ x: (x - camera.current.x) * camera.current.scale, y: (y - camera.current.y) * camera.current.scale });
+  let draftPath = "";
+  if (draft && draftBoard && draft.anchors.length) {
+    const point = (a: Anchor, dx = 0, dy = 0) => screen(draftBoard.frame.x + a.x + dx, draftBoard.frame.y + a.y + dy);
+    const start = point(draft.anchors[0]); draftPath = `M ${start.x} ${start.y}`;
+    for (let i = 1; i < draft.anchors.length; i++) {
+      const previous = draft.anchors[i - 1], next = draft.anchors[i], end = point(next);
+      if (previous.outX || previous.outY || next.inX || next.inY) {
+        const a = point(previous, previous.outX, previous.outY), b = point(next, next.inX, next.inY);
+        draftPath += ` C ${a.x} ${a.y} ${b.x} ${b.y} ${end.x} ${end.y}`;
+      } else draftPath += ` L ${end.x} ${end.y}`;
+    }
+  }
+  const vectorNode = tool === "points" && selected.length === 1 ? latest.current.nodes[selected[0]] : undefined;
   return (
-    <div className="design-canvas-shell" ref={host}>
+    <div className="design-canvas-shell" ref={host} data-tool={tool}>
       <canvas
         ref={canvas}
         aria-label="Canvas de design"
@@ -390,10 +544,12 @@ export default function DesignCanvas({
         onPointerUp={onUp}
         onPointerCancel={() => {
           drag.current = null;
+          penDrag.current = null;
           setGuides([]);
           latest.current = document;
           request.current();
         }}
+        onDoubleClick={(event) => { if (tool === "pen") { event.preventDefault(); finishPen(false); } }}
         onWheel={(event) => {
           event.preventDefault();
           const point = world(event),
@@ -412,6 +568,48 @@ export default function DesignCanvas({
           request.current();
         }}
       />
+      {draft && draftBoard && (
+        <svg className="design-vector-overlay" aria-hidden="true">
+          <path d={draftPath} className="design-vector-preview" />
+          {draft.hover && draft.anchors.length > 0 && (() => {
+            const last = draft.anchors[draft.anchors.length - 1], a = screen(draftBoard.frame.x + last.x, draftBoard.frame.y + last.y), b = screen(draftBoard.frame.x + draft.hover!.x, draftBoard.frame.y + draft.hover!.y);
+            return <line className="design-vector-preview-next" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
+          })()}
+          {draft.anchors.map((anchor, index) => {
+            const p = screen(draftBoard.frame.x + anchor.x, draftBoard.frame.y + anchor.y);
+            const h = screen(draftBoard.frame.x + anchor.x + anchor.outX, draftBoard.frame.y + anchor.y + anchor.outY);
+            return <g key={index}>{(anchor.outX || anchor.outY) ? <line className="design-vector-control-line" x1={p.x} y1={p.y} x2={h.x} y2={h.y} /> : null}<circle className="design-vector-anchor" cx={p.x} cy={p.y} r={index === 0 ? 5 : 4} /></g>;
+          })}
+        </svg>
+      )}
+      {vectorNode?.kind === "path" && (() => {
+        const matrix = nodeWorldTransform(latest.current, vectorNode.id);
+        const toScreen = (x: number, y: number) => screen(matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]);
+        const commands = vectorNode.path.commands;
+        const marker = (index: number, handle: PointHandle, x: number, y: number, label: string) => {
+          const p = toScreen(x, y);
+          return <circle key={`${index}-${handle}`} className={handle === "anchor" ? "design-vector-anchor interactive" : "design-vector-control interactive"}
+            cx={p.x} cy={p.y} r={handle === "anchor" ? 5 : 4} role="button" aria-label={label} tabIndex={0}
+            onPointerDown={(event) => beginPoint(event, vectorNode.id, index, handle)} onPointerMove={movePoint} onPointerUp={endPoint}
+            onKeyDown={(event) => nudgePoint(event, vectorNode.id, index, handle)}
+            onPointerCancel={() => { pointDrag.current = null; latest.current = authoritative.current; request.current(); paint((value) => value + 1); }} />;
+        };
+        return <svg className="design-vector-overlay" aria-label="Pontos do caminho">
+          {commands.map((command, index) => {
+            if (command.op === "close") return null;
+            const end = toScreen(command.x, command.y), previous = commands[index - 1];
+            const start = previous && previous.op !== "close" ? toScreen(previous.x, previous.y) : end;
+            const duplicateClose = isDuplicateClosingAnchor(commands, index);
+            return <g key={index}>
+              {(command.op === "cubic" || command.op === "quadratic") && (() => { const p = toScreen(command.x1, command.y1); return <><line className="design-vector-control-line" x1={start.x} y1={start.y} x2={p.x} y2={p.y} />{marker(index, "control1", command.x1, command.y1, `Controle inicial ${index + 1}`)}</>; })()}
+              {command.op === "cubic" && (() => { const p = toScreen(command.x2, command.y2); return <><line className="design-vector-control-line" x1={end.x} y1={end.y} x2={p.x} y2={p.y} />{marker(index, "control2", command.x2, command.y2, `Controle final ${index + 1}`)}</>; })()}
+              {!duplicateClose && marker(index, "anchor", command.x, command.y, `Ponto ${index + 1}`)}
+            </g>;
+          })}
+        </svg>;
+      })()}
+      {tool === "pen" && <div className="design-vector-hint">Clique para adicionar pontos; arraste para criar curvas.<button onClick={() => finishPen(false)}>Concluir aberto</button><button onClick={() => finishPen(true)}>Fechar forma</button><button onClick={cancelPen}>Cancelar</button><small>Enter conclui · Esc cancela</small></div>}
+      {tool === "points" && <div className="design-vector-hint">Arraste pontos ou controles para editar.<button onClick={() => onToolChange("select")}>Concluir</button></div>}
       {guides.map((guide, index) => {
         const c = camera.current;
         return <div key={`${guide.axis}-${index}`} aria-hidden="true" className={`design-snap-guide ${guide.axis}`}

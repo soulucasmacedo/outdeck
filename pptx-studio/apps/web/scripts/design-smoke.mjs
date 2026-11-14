@@ -192,6 +192,74 @@ try{
     await page.keyboard.press('ArrowRight');await delay(200);
     assert.equal(document.nodes[nodeId].frame.x,afterDrag.x,'Text inputs must retain their keyboard behavior');
   }
+  let vectorResult;
+  if(process.env.DESIGN_SMOKE_VECTOR==='1'){
+    const box=await page.locator('.design-selection-box').boundingBox();assert.ok(box);
+    const frame=document.nodes[nodeId].frame,scale=box.width/frame.w;
+    const origin={x:box.x-frame.x*scale,y:box.y-frame.y*scale};
+    const point=(x,y)=>({x:origin.x+x*scale,y:origin.y+y*scale});
+    const a=point(100,70),b=point(400,70),c=point(350,250);
+    await page.getByRole('button',{name:'Caneta Bézier',exact:true}).click();
+    await page.mouse.click(a.x,a.y);
+    await page.mouse.move(b.x,b.y);await page.mouse.down();await page.mouse.move(b.x+20,b.y+12,{steps:4});await page.mouse.up();
+    await page.mouse.click(c.x,c.y);
+    await page.screenshot({path:path.join(output,'design-pen.png'),fullPage:true});
+    await page.mouse.click(a.x,a.y);
+    await eventually(()=>Object.values(document.nodes).some((n)=>n.kind==='path'),'Pen should commit a path');
+    const pathNode=Object.values(document.nodes).find((n)=>n.kind==='path');
+    assert.ok(pathNode.path.commands.some((cmd)=>cmd.op==='cubic'));assert.equal(pathNode.path.commands.at(-1).op,'close');
+    await page.getByRole('button',{name:'Editar pontos',exact:true}).click();
+    await page.screenshot({path:path.join(output,'design-points.png'),fullPage:true});
+    const anchor=page.locator('circle[aria-label="Ponto 2"]'),anchorBox=await anchor.boundingBox();assert.ok(anchorBox);
+    const before=JSON.stringify(document.nodes[pathNode.id].path);
+    await page.mouse.move(anchorBox.x+anchorBox.width/2,anchorBox.y+anchorBox.height/2);await page.mouse.down();
+    await page.mouse.move(anchorBox.x+anchorBox.width/2+16,anchorBox.y+anchorBox.height/2+8,{steps:4});await page.mouse.up();
+    await eventually(()=>JSON.stringify(document.nodes[pathNode.id].path)!==before,'Dragging an anchor should commit an editable path');
+    await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+    await eventually(()=>JSON.stringify(document.nodes[pathNode.id].path)===before,'Undo should restore the path');
+    await anchor.focus();await page.keyboard.press('ArrowRight');
+    await eventually(()=>JSON.stringify(document.nodes[pathNode.id].path)!==before,'Arrow keys should move a focused anchor');
+    await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+    await eventually(()=>JSON.stringify(document.nodes[pathNode.id].path)===before,'Undo should restore the keyboard edit');
+    await page.getByRole('button',{name:'Seleção',exact:true}).click();
+    await page.getByTitle('Elipse',{exact:true}).click();
+    await eventually(()=>Object.values(document.nodes).some((n)=>n.kind==='ellipse'),'An ellipse should be inserted');
+    const ellipse=Object.values(document.nodes).find((n)=>n.kind==='ellipse');
+    await page.getByRole('button',{name:'Camadas',exact:true}).click();
+    const rows=page.locator('.design-layer');
+    await rows.filter({hasText:'Elipse'}).locator('button').first().click();
+    await rows.filter({hasText:'Caminho Bézier'}).locator('button').first().click({modifiers:['Shift']});
+    await page.getByLabel('Operações booleanas').selectOption('union');
+    await eventually(()=>!document.nodes[ellipse.id]&&document.nodes[pathNode.id]?.kind==='path'&&document.nodes[pathNode.id].name.includes('união'),'Union should commit one editable result');
+    const vectorFormats=[];
+    if(testExport){
+      for(const format of ['png','svg','pdf','pptx']){
+        const directory=mkdtempSync(path.join(output,'vector-format-')),artifact=path.join(directory,`artifact.${format}`);
+        try{
+          const native=spawnSync(exportBinary,['--output',artifact],{input:JSON.stringify({document,format,artboard_ids:['artboard-1'],assets:{}}),encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024});
+          if(native.error)throw native.error;
+          const result=JSON.parse(native.stdout);assert.equal(result.ok,true,JSON.stringify(result.error));
+          const bytes=readFileSync(artifact);
+          if(format==='png'){
+            const pixels=await page.evaluate(async(base64)=>{const image=new Image();image.src=`data:image/png;base64,${base64}`;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);return [Array.from(ctx.getImageData(5,5,1,1).data),Array.from(ctx.getImageData(250,100,1,1).data)];},bytes.toString('base64'));
+            assert.notDeepEqual(pixels[0],pixels[1],'The exported PNG must contain the combined vector');
+          }
+          if(format==='svg')assert.match(bytes.toString('utf8'),/<path\b/);
+          if(format==='pdf')assert.equal(bytes.subarray(0,4).toString(),'%PDF');
+          if(format==='pptx')assert.equal(bytes.subarray(0,2).toString(),'PK');
+          assert.equal(result.receipt.source_version,document.version);vectorFormats.push(format);
+        }finally{if(existsSync(artifact))unlinkSync(artifact);rmdirSync(directory);}
+      }
+    }
+    vectorResult={editable:true,formats:vectorFormats};
+    await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+    await eventually(()=>!!document.nodes[ellipse.id],'Undo should restore both boolean operands');
+    await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+    await eventually(()=>!document.nodes[ellipse.id],'Undo should remove the ellipse');
+    await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+    await eventually(()=>!document.nodes[pathNode.id],'Undo should remove the drawn path');
+    await rows.filter({hasText:'Retângulo'}).locator('button').first().click();
+  }
   assert.equal(document.nodes[nodeId].user_edited,true,'History must preserve manual protection');
   const rendered=await page.getByLabel('Canvas de design',{exact:true}).evaluate((canvas)=>({width:canvas.width,height:canvas.height,png:canvas.toDataURL('image/png').length}));
   assert.ok(rendered.width>100&&rendered.height>100&&rendered.png>2000,'The actual Rust/WASM renderer must draw a bitmap');
@@ -365,7 +433,7 @@ try{
   }
   await page.screenshot({path:path.join(output,'design-smoke.png'),fullPage:true});
   assert.deepEqual(errors,[],'No uncaught errors in the browser');
-  console.log(JSON.stringify({status:'passed',renderer:'rust-wasm-cpu',nativeCore:true,inspector:true,drag:true,history:true,agentSSECommits:agentCommits,version:document.version,...(exported?{export:exported}:{}),...(textureResult?{texture:textureResult}:{}),screenshot:path.join(output,'design-smoke.png')}));
+  console.log(JSON.stringify({status:'passed',renderer:'rust-wasm-cpu',nativeCore:true,inspector:true,drag:true,history:true,agentSSECommits:agentCommits,version:document.version,...(exported?{export:exported}:{}),...(textureResult?{texture:textureResult}:{}),...(vectorResult?{vector:vectorResult}:{}),screenshot:path.join(output,'design-smoke.png')}));
 }catch(error){
   if(page){
     await page.screenshot({path:path.join(output,'design-smoke-failure.png'),fullPage:true}).catch(()=>{});
