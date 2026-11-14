@@ -164,6 +164,18 @@ try{
   await eventually(()=>document.nodes[nodeId].frame.x===beforeDrag.x,'Undo did not restore geometry');
   await page.getByRole('button',{name:'Refazer',exact:true}).click();
   await eventually(()=>document.nodes[nodeId].frame.x===afterDrag.x,'Redo did not restore geometry');
+  if(process.env.DESIGN_SMOKE_SNAPPING==='1'){
+    const box=await page.locator('.design-selection-box').boundingBox();assert.ok(box);
+    const scale=box.width/document.nodes[nodeId].frame.w;
+    const delta=-document.nodes[nodeId].frame.x*scale+4;
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
+    await page.mouse.move(box.x+box.width/2+delta,box.y+box.height/2,{steps:6});
+    await page.locator('.design-snap-guide.x').waitFor();
+    await page.mouse.up();
+    await eventually(()=>Math.abs(document.nodes[nodeId].frame.x)<.001,'Dragging near the board edge should snap to it');
+    await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+    await eventually(()=>Math.abs(document.nodes[nodeId].frame.x-afterDrag.x)<.001,'Undo must restore the pre-snap position');
+  }
   assert.equal(document.nodes[nodeId].user_edited,true,'History must preserve manual protection');
   const rendered=await page.getByLabel('Canvas de design',{exact:true}).evaluate((canvas)=>({width:canvas.width,height:canvas.height,png:canvas.toDataURL('image/png').length}));
   assert.ok(rendered.width>100&&rendered.height>100&&rendered.png>2000,'The actual Rust/WASM renderer must draw a bitmap');

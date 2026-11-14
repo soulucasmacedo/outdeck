@@ -3,6 +3,9 @@ import type { DesignDocument, Operation } from "@outdeck/design-model";
 import { createDesignRenderer, visibleResourceIds } from "@outdeck/design-renderer";
 import { downloadBlob } from "../api";
 import type { DesignDispatch } from "./types";
+import { nodeWorldTransform, selectionBounds } from "./geometry";
+import { snapMove } from "./snapping";
+import type { SnapGuide } from "./snapping";
 
 type Camera = { x: number; y: number; scale: number };
 type Renderer = Awaited<ReturnType<typeof createDesignRenderer>>;
@@ -82,6 +85,8 @@ export default function DesignCanvas({
     [resourceError, setResourceError] = useState("");
   const [size, setSize] = useState({ width: 1, height: 1 });
   const [zoom, setZoom] = useState(50);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [, paint] = useState(0);
   const request = useRef<() => void>(() => undefined);
   const drag = useRef<{
@@ -99,35 +104,7 @@ export default function DesignCanvas({
     id: string,
     doc = latest.current,
   ): [number, number, number, number, number, number] {
-    const n = doc.nodes[id],
-      t = ((n.rotation ?? 0) * Math.PI) / 180,
-      c = Math.cos(t),
-      s = Math.sin(t),
-      { x, y, w, h } = n.frame;
-    const local: [number, number, number, number, number, number] = [
-      c,
-      s,
-      -s,
-      c,
-      x + w / 2 - (c * w) / 2 + (s * h) / 2,
-      y + h / 2 - (s * w) / 2 - (c * h) / 2,
-    ];
-    if (!n.parent_id) {
-      const b = doc.artboards.find((a) => a.id === n.artboard_id)!;
-      local[4] += b.frame.x;
-      local[5] += b.frame.y;
-      return local;
-    }
-    const a = transform(n.parent_id, doc),
-      b = local;
-    return [
-      a[0] * b[0] + a[2] * b[1],
-      a[1] * b[0] + a[3] * b[1],
-      a[0] * b[2] + a[2] * b[3],
-      a[1] * b[2] + a[3] * b[3],
-      a[0] * b[4] + a[2] * b[5] + a[4],
-      a[1] * b[4] + a[3] * b[5] + a[5],
-    ];
+    return nodeWorldTransform(doc, id);
   }
   const fit = () => {
     const boards = activeView.current
@@ -305,12 +282,17 @@ export default function DesignCanvas({
   const onMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const active = drag.current;
     if (!active || !host.current) return;
-    const point = world(event),
-      dx = point.x - active.x,
-      dy = point.y - active.y;
+    const point = world(event);
+    let dx = point.x - active.x, dy = point.y - active.y;
     if (Math.abs(dx) + Math.abs(dy) < 2 / camera.current.scale && !active.moved)
       return;
     active.moved = true;
+    if (!active.pan && !active.resize && snapEnabled) {
+      const snapped = snapMove(active.before, active.ids, dx, dy, camera.current.scale);
+      dx = snapped.dx;
+      dy = snapped.dy;
+      setGuides(snapped.guides);
+    } else setGuides([]);
     if (active.pan) {
       camera.current = {
         ...camera.current,
@@ -369,6 +351,7 @@ export default function DesignCanvas({
   const onUp = () => {
     const active = drag.current;
     drag.current = null;
+    setGuides([]);
     if (!active || active.pan || !active.moved) return;
     if (authoritative.current.version !== active.before.version) {
       latest.current = authoritative.current;
@@ -405,6 +388,7 @@ export default function DesignCanvas({
         onPointerUp={onUp}
         onPointerCancel={() => {
           drag.current = null;
+          setGuides([]);
           latest.current = document;
           request.current();
         }}
@@ -426,6 +410,11 @@ export default function DesignCanvas({
           request.current();
         }}
       />
+      {guides.map((guide, index) => {
+        const c = camera.current;
+        return <div key={`${guide.axis}-${index}`} aria-hidden="true" className={`design-snap-guide ${guide.axis}`}
+          style={guide.axis === "x" ? { left: (guide.position - c.x) * c.scale } : { top: (guide.position - c.y) * c.scale }} />;
+      })}
       {selected
         .filter((id) => latest.current.nodes[id])
         .map((id) => {
@@ -450,6 +439,8 @@ export default function DesignCanvas({
       <div className="design-canvas-status">
         <span>{backend}</span>
         <button onClick={fit}>Enquadrar</button>
+        <button aria-pressed={snapEnabled} onClick={() => setSnapEnabled((value) => !value)} title="Guias e ajuste automático">{snapEnabled ? "Ajuste ligado" : "Ajuste desligado"}</button>
+        {(() => { const b = selectionBounds(latest.current, selected); return b ? <span>{Math.round(b.w)} × {Math.round(b.h)} px</span> : null; })()}
         <span>{zoom}%</span>
       </div>
       {(error || resourceError) && (

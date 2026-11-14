@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "test:chat": "node --experimental-strip-types scripts/chat-stream.test.mjs",
-    "test:layers": "node --experimental-strip-types --test scripts/layer-order.test.mjs scripts/resource-visibility.test.mjs",
+    "test:layers": "node --experimental-strip-types --test scripts/layer-order.test.mjs scripts/resource-visibility.test.mjs scripts/snapping.test.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0"
   },

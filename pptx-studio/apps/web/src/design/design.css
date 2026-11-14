@@ -617,6 +617,9 @@
   pointer-events: none;
   box-sizing: border-box;
 }
+.design-snap-guide { position: absolute; pointer-events: none; z-index: 3; background: #d07a53; }
+.design-snap-guide.x { top: 0; bottom: 0; width: 1px; }
+.design-snap-guide.y { left: 0; right: 0; height: 1px; }
 .design-selection-box:after {
   content: "";
   position: absolute;
