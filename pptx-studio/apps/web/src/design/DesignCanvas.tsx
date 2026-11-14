@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { DesignDocument, Node, Operation } from "@outdeck/design-model";
+import type { DesignDocument, Node, Operation, Frame } from "@outdeck/design-model";
 import { createDesignRenderer, visibleResourceIds } from "@outdeck/design-renderer";
 import { downloadBlob } from "../api";
 import type { DesignDispatch } from "./types";
@@ -78,6 +78,7 @@ export default function DesignCanvas({
   onReorder,
   onGroup,
   busy,
+  onCreateShape,
 }: {
   document: DesignDocument;
   selected: string[];
@@ -95,6 +96,7 @@ export default function DesignCanvas({
   onReorder: (move: "forward" | "backward") => void;
   onGroup: () => void;
   busy: boolean;
+  onCreateShape: (kind: "rect" | "ellipse" | "text", frame: Frame) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     host = useRef<HTMLDivElement>(null),
@@ -121,6 +123,7 @@ export default function DesignCanvas({
   const penDrag = useRef<number | null>(null);
   const penCommitting = useRef(false);
   const pointDrag = useRef<{ id: string; index: number; handle: PointHandle; before: DesignDocument; moved: boolean } | null>(null);
+  const shapeDrag = useRef<{ kind: "rect" | "ellipse" | "text"; boardId: string; version: number; startX: number; startY: number; frame: Frame; moved: boolean } | null>(null);
   const drag = useRef<{
     x: number;
     y: number;
@@ -376,6 +379,16 @@ export default function DesignCanvas({
   const onDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (!ready || !renderer.current) return;
     event.currentTarget.focus();
+    if (tool === "rect" || tool === "ellipse" || tool === "text") {
+      if (event.button !== 0 || busy) return;
+      const board = authoritative.current.artboards.find(item => item.id === activeArtboard);
+      if (!board || board.locked) { setError("Selecione uma prancheta desbloqueada."); return; }
+      const point = world(event), x = point.x - board.frame.x, y = point.y - board.frame.y;
+      if (x < 0 || y < 0 || x > board.frame.w || y > board.frame.h) { setError("Desenhe dentro da prancheta ativa."); return; }
+      setError("");
+      shapeDrag.current = { kind: tool, boardId: board.id, version: authoritative.current.version, startX:x, startY:y, frame:{x,y,w:0,h:0}, moved:false };
+      event.currentTarget.setPointerCapture(event.pointerId); paint(value => value + 1); return;
+    }
     if (tool === "pen") {
       if (event.button !== 0 || penCommitting.current) return;
       const board = latest.current.artboards.find((item) => item.id === activeArtboard);
@@ -429,11 +442,28 @@ export default function DesignCanvas({
       before: document,
       ids: targets,
       startCamera: { ...camera.current },
-      snap: prepareSnap(document, targets, camera.current.scale),
+      snap: !pan && !resize && targets.length ? prepareSnap(document, targets, camera.current.scale) : (dx, dy) => ({ dx, dy, guides: [] }),
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const shape = shapeDrag.current;
+    if (shape) {
+      const board = authoritative.current.artboards.find(item => item.id === shape.boardId);
+      if (!board) return;
+      const point = world(event);
+      let dx = Math.max(0, Math.min(board.frame.w, point.x - board.frame.x)) - shape.startX;
+      let dy = Math.max(0, Math.min(board.frame.h, point.y - board.frame.y)) - shape.startY;
+      if (event.shiftKey && shape.kind !== "text") {
+        const availableX = dx < 0 ? shape.startX : board.frame.w - shape.startX;
+        const availableY = dy < 0 ? shape.startY : board.frame.h - shape.startY;
+        const side = Math.min(Math.max(Math.abs(dx), Math.abs(dy)), availableX, availableY);
+        dx = (dx < 0 ? -1 : 1) * side; dy = (dy < 0 ? -1 : 1) * side;
+      }
+      shape.moved ||= Math.hypot(dx, dy) * camera.current.scale >= 4;
+      shape.frame = { x: Math.min(shape.startX, shape.startX + dx), y: Math.min(shape.startY, shape.startY + dy), w:Math.abs(dx), h:Math.abs(dy) };
+      paint(value => value + 1); return;
+    }
     if (tool === "pen" && pen.current) {
       const board = latest.current.artboards.find((item) => item.id === pen.current!.boardId);
       if (!board) return;
@@ -518,6 +548,19 @@ export default function DesignCanvas({
     paint((v) => v + 1);
   };
   const onUp = () => {
+    const shape = shapeDrag.current;
+    if (shape) {
+      shapeDrag.current = null;
+      const current = authoritative.current, board = current.artboards.find(item => item.id === shape.boardId);
+      if (!board || board.locked || current.version !== shape.version) { setError("A prancheta mudou durante o desenho. Tente novamente."); paint(value => value + 1); return; }
+      let frame = shape.frame;
+      if (!shape.moved) {
+        const w = Math.min(board.frame.w, shape.kind === "text" ? 400 : 240), h = Math.min(board.frame.h, shape.kind === "text" ? 120 : 180);
+        frame = { x: Math.max(0, Math.min(shape.startX, board.frame.w-w)), y:Math.max(0, Math.min(shape.startY, board.frame.h-h)), w, h };
+      }
+      if (frame.w >= 1 && frame.h >= 1) { onCreateShape(shape.kind, frame); onToolChange("select"); }
+      paint(value => value + 1); return;
+    }
     if (tool === "pen") { penDrag.current = null; return; }
     const active = drag.current;
     drag.current = null;
@@ -551,8 +594,8 @@ export default function DesignCanvas({
   useEffect(() => {
     if (tool !== "pen") {
       pen.current = null; penDrag.current = null;
-      if (tool !== "points") return;
-      const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); onToolChange("select"); } };
+      if (tool === "select") return;
+      const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); shapeDrag.current = null; paint(value => value + 1); onToolChange("select"); } };
       window.addEventListener("keydown", escape);
       return () => window.removeEventListener("keydown", escape);
     }
@@ -593,6 +636,8 @@ export default function DesignCanvas({
         onPointerCancel={() => {
           drag.current = null;
           penDrag.current = null;
+          shapeDrag.current = null;
+          paint(value => value + 1);
           setGuides([]);
           latest.current = document;
           request.current();
@@ -621,6 +666,13 @@ export default function DesignCanvas({
           request.current();
         }}
       />
+      {shapeDrag.current && (() => {
+        const shape=shapeDrag.current, board=latest.current.artboards.find(item => item.id === shape.boardId);
+        if (!board || !shape.moved) return null;
+        const c=camera.current, f=shape.frame;
+        return <div className={`design-shape-preview ${shape.kind}`} style={{left:(board.frame.x+f.x-c.x)*c.scale,top:(board.frame.y+f.y-c.y)*c.scale,width:f.w*c.scale,height:f.h*c.scale}} />;
+      })()}
+      {(tool === "rect" || tool === "ellipse" || tool === "text") && <div className="design-vector-hint">Clique ou arraste na prancheta para criar {tool === "text" ? "uma caixa de texto" : tool === "ellipse" ? "uma elipse" : "um retângulo"}. {tool !== "text" && "Segure Shift para proporções iguais."}<button onClick={() => onToolChange("select")}>Cancelar</button></div>}
       {draft && draftBoard && (
         <svg className="design-vector-overlay" aria-hidden="true">
           <path d={draftPath} className="design-vector-preview" />
@@ -712,7 +764,7 @@ export default function DesignCanvas({
         return <div className="design-floating-toolbar" role="toolbar" aria-label="Ações da seleção" style={{left:x,top:Math.max(8,y),width}} onPointerDown={event => event.stopPropagation()}>
           {node?.kind === "text" && <button disabled={busy} title="Editar texto" aria-label="Editar texto" onClick={() => onEditText(node.id)}><Type size={16}/><span>Editar</span></button>}
           {selected.length > 1 && <button disabled={busy} title="Agrupar objetos" aria-label="Agrupar objetos" onClick={onGroup}><Group size={16}/><span>Agrupar</span></button>}
-          {node && <><button disabled={busy} title="Trazer para frente" aria-label="Trazer para frente" onClick={() => onReorder("forward")}><ChevronUp size={17}/></button><button disabled={busy} title="Enviar para trás" aria-label="Enviar para trás" onClick={() => onReorder("backward")}><ChevronDown size={17}/></button></>}
+          {node && <><button disabled={busy} title="Subir uma camada" aria-label="Subir uma camada" onClick={() => onReorder("forward")}><ChevronUp size={17}/></button><button disabled={busy} title="Descer uma camada" aria-label="Descer uma camada" onClick={() => onReorder("backward")}><ChevronDown size={17}/></button></>}
           <button disabled={busy} title="Duplicar" aria-label="Duplicar seleção" onClick={onDuplicate}><Copy size={16}/></button>
           <button disabled={busy} title="Excluir" aria-label="Excluir seleção" onClick={onRemove}><Trash2 size={16}/></button>
         </div>;

@@ -571,6 +571,10 @@
 }
 .design-canvas-shell[data-tool="pen"] > canvas { cursor: crosshair; }
 .design-canvas-shell[data-tool="points"] > canvas { cursor: default; }
+.design-canvas-shell[data-tool="rect"] > canvas, .design-canvas-shell[data-tool="ellipse"] > canvas, .design-canvas-shell[data-tool="text"] > canvas { cursor: crosshair; }
+.design-shape-preview { position:absolute; z-index:4; pointer-events:none; border:1px solid #497d3e; background:#a7b88555; box-sizing:border-box; }
+.design-shape-preview.ellipse { border-radius:50%; }
+.design-shape-preview.text { background:#fffdfa55; border-style:dashed; }
 .design-canvas-shell > canvas:focus-visible { outline: 2px solid #9db67e; outline-offset: -2px; }
 .design-inline-text { position:absolute; left:0; top:0; z-index:6; display:block; box-sizing:border-box; padding:0; margin:0; border:0; outline:1px solid #638b50; resize:none; overflow:auto; background:#fffdfa24; caret-color:#234622; }
 .design-text-error { position:absolute; z-index:8; top:12px; left:12px; right:12px; padding:10px; border-radius:8px; color:#854325; background:#fff1e9; font-size:12px; pointer-events:none; }

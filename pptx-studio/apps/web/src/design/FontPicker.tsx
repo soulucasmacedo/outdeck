@@ -12,14 +12,16 @@ export default function FontPicker({ document, node, dispatch }: { document: Des
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const mounted = useRef(true);
   const latest = useRef({ document, node });
   latest.current = { document, node };
   useEffect(() => {
+    mounted.current = true;
     const controller = new AbortController();
     void api<{ families: Family[] }>("/design/fonts?limit=50", { signal: controller.signal })
       .then(result => setFamilies(result.families))
       .catch(err => { if (!controller.signal.aborted) setError(err.message || "Catálogo de fontes indisponível."); });
-    return () => controller.abort();
+    return () => { mounted.current = false; controller.abort(); };
   }, []);
   const font = document.fonts[node.text.runs[0]?.font_id];
   const currentFamily = families.find(family => family.family === font?.family);
@@ -35,7 +37,7 @@ export default function FontPicker({ document, node, dispatch }: { document: Des
     try {
       const registration = await api<{ font_id: string; operations: Operation[] }>(`/design/fonts/${encodeURIComponent(variant.id)}/registration`);
       const current = latest.current;
-      if (current.document.id !== start.document.id || current.document.version !== start.document.version || current.node.id !== start.node.id) {
+      if (!mounted.current || current.document.id !== start.document.id || current.document.version !== start.document.version || current.node.id !== start.node.id) {
         throw new Error("A seleção mudou. Escolha a fonte novamente.");
       }
       await dispatch([...registration.operations, { op: "node.update", id: current.node.id, patch: { text: { ...current.node.text, runs: current.node.text.runs.map(run => ({ ...run, font_id: registration.font_id })) } } }], "Alterar fonte");

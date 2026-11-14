@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   Artboard,
   DesignDocument,
@@ -24,7 +24,8 @@ function Field({
     typeof value === "number" ? Math.round(value * 100) / 100 : value,
   );
   const [draft, setDraft] = useState(display);
-  useEffect(() => setDraft(display), [display]);
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setDraft(display); }, [display]);
   return (
     <label className="design-field">
       <span>{label}</span>
@@ -32,8 +33,11 @@ function Field({
         type={type}
         step="any"
         value={draft}
+        onFocus={() => { focused.current = true; }}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
+          focused.current = false;
+          if (type === "number" && (!draft.trim() || !Number.isFinite(Number(draft)))) { setDraft(display); return; }
           if (draft !== display) commit(draft);
         }}
         onKeyDown={(e) => {

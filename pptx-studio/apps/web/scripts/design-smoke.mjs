@@ -13,6 +13,8 @@ const root=path.resolve(web,'../../..');
 const binary=process.env.DESIGN_CORE_BIN??path.join(root,'design-core','target','debug',`design-core${process.platform==='win32'?'.exe':''}`);
 const testExport=process.env.DESIGN_SMOKE_EXPORT==='1';
 const testTexture=process.env.DESIGN_SMOKE_TEXTURE==='1';
+const testText=process.env.DESIGN_SMOKE_TEXT==='1';
+const fontCatalog=testText?JSON.parse(readFileSync(path.join(root,'api/src/services/design-font-catalog.json'),'utf8')).families:[];
 const exportBinary=process.env.DESIGN_EXPORT_BIN??path.join(root,'design-export','target','debug',`outdeck-export${process.platform==='win32'?'.exe':''}`);
 assert.ok(existsSync(binary),'Build design-core before running the browser smoke test.');
 if(testExport)assert.ok(existsSync(exportBinary),'Build design-export before enabling DESIGN_SMOKE_EXPORT=1.');
@@ -63,6 +65,14 @@ const api=createServer(async(req,res)=>{
     }
     if(url.pathname.endsWith('/overview'))return send({totals:{activeJobs:0,presentations:0,projects:0,completedJobs:0},recentJobs:[],recentPresentations:[]});
     if(url.pathname.endsWith('/studio/config'))return send({designStudioEnabled:true,families:[],fonts:[],media:{pexels:false}});
+    if(testText&&url.pathname==='/api/v1/design/fonts')return send({families:fontCatalog.map(({id,family,category,variants})=>({id,family,category,variants:variants.map(({id,weight,style})=>({id,weight,style}))})),total_families:50});
+    if(testText&&/^\/api\/v1\/design\/fonts\/gf-[a-z0-9-]+\/(?:registration|file)$/.test(url.pathname)){
+      const variantId=url.pathname.split('/').at(-2), family=fontCatalog.find(item=>item.variants.some(variant=>variant.id===variantId));
+      assert.ok(family,'The selected font must belong to the real catalog');
+      const variant=family.variants.find(item=>item.id===variantId);
+      if(url.pathname.endsWith('/file')){const bytes=readFileSync(path.join(root,'api/assets/design-fonts',`${variantId}.ttf`));assert.equal(createHash('sha256').update(bytes).digest('hex'),variant.sha256);res.writeHead(200,{'Content-Type':'font/ttf'});res.end(bytes);return;}
+      return send({font_id:`font:${variantId}`,operations:[{op:'asset.put',asset:{id:`asset:${variantId}`,kind:'font',uri:`/api/v1/design/fonts/${variantId}/file`,media_type:'font/ttf',metadata:{sha256:variant.sha256,source:variant.url,license_url:family.license_url}}},{op:'font.put',font:{id:`font:${variantId}`,family:family.family,asset_id:`asset:${variantId}`,weight:variant.weight,style:variant.style}}]});
+    }
     if(/\/(?:projects|presentations)$/.test(url.pathname))return send({items:[],meta:{total:0,limit:24,offset:0}});
     if(url.pathname===`/api/v1/designs/${id}`)return send(state());
     if(url.pathname===`/api/v1/designs/${id}/agent/tasks`)return send({tasks,messages:[]});
@@ -130,6 +140,7 @@ const vite=spawn(process.execPath,[path.join(web,'node_modules/vite/bin/vite.js'
 let viteOutput='';for(const stream of[vite.stdout,vite.stderr])stream.on('data',(data)=>{viteOutput+=data.toString();});
 let browser,page;
 async function eventually(predicate,message){for(let n=0;n<100;n++){if(await predicate())return;await delay(100);}throw Error(message);}
+async function createShape(title){await page.getByTitle(title,{exact:true}).click();await page.getByLabel('Canvas de design',{exact:true}).click();}
 try{
   await eventually(async()=>fetch(origin).then((r)=>r.ok).catch(()=>false),`Vite did not start: ${viteOutput}`);
   browser=await chromium.launch({headless:true,...(executable?{executablePath:executable}:{}),args:['--disable-webgpu']});
@@ -148,7 +159,7 @@ try{
   await page.locator('.design-canvas-status').getByText(/CPU/).waitFor({timeout:60_000});
   assert.equal(await page.locator('.design-render-error').count(),0,'WASM renderer must initialize without an error');
   if(await page.getByRole('button',{name:'Minimizar agente',exact:true}).count())await page.getByRole('button',{name:'Minimizar agente',exact:true}).click();
-  await page.getByTitle('Retângulo',{exact:true}).click();
+  await createShape('Retângulo');
   await eventually(()=>Object.keys(document.nodes).length===1,'The shape was not committed');
   await page.getByLabel('Superior E',{exact:true}).fill('80');
   await page.getByLabel('Superior E',{exact:true}).press('Enter');
@@ -222,7 +233,7 @@ try{
     await page.getByRole('button',{name:'Desfazer',exact:true}).click();
     await eventually(()=>JSON.stringify(document.nodes[pathNode.id].path)===before,'Undo should restore the keyboard edit');
     await page.getByRole('button',{name:'Seleção',exact:true}).click();
-    await page.getByTitle('Elipse',{exact:true}).click();
+    await createShape('Elipse');
     await eventually(()=>Object.values(document.nodes).some((n)=>n.kind==='ellipse'),'An ellipse should be inserted');
     const ellipse=Object.values(document.nodes).find((n)=>n.kind==='ellipse');
     await page.getByRole('button',{name:'Camadas',exact:true}).click();
@@ -379,7 +390,7 @@ try{
     await eventually(()=>!document.nodes[local.id]&&!document.assets[localAsset.id],'Undo must remove the local texture');
     textureResult.localUpload=true;
     // A group cannot represent interleaved siblings without changing their visual stack.
-    await page.getByTitle('Retângulo',{exact:true}).click();
+    await createShape('Retângulo');
     await eventually(()=>Object.keys(document.nodes).length===3,'A third layer was not added');
     await page.getByRole('button',{name:'Camadas',exact:true}).click();
     const rows=page.locator('.design-layer');
@@ -431,9 +442,58 @@ try{
       textureResult.lockedHitTest=true;
     }
   }
+  let textResult;
+  if(testText){
+    const previousIds=new Set(Object.keys(document.nodes));
+    await page.getByTitle('Retângulo',{exact:true}).click();
+    const canvasArea=await page.getByLabel('Canvas de design',{exact:true}).boundingBox();
+    const start={x:canvasArea.x+canvasArea.width/2-60,y:canvasArea.y+canvasArea.height/2-60};
+    await page.mouse.move(start.x,start.y);await page.mouse.down();await page.keyboard.down('Shift');
+    await page.mouse.move(start.x+90,start.y+55,{steps:5});
+    await page.locator('.design-shape-preview.rect').waitFor();
+    await page.keyboard.up('Shift');await page.mouse.up();
+    await eventually(()=>Object.keys(document.nodes).some(id=>!previousIds.has(id)),'Drawing on the canvas must create a shape');
+    const square=Object.values(document.nodes).find(node=>!previousIds.has(node.id));
+    assert.ok(Math.abs(square.frame.w-square.frame.h)<.01,'Shift must constrain the proportions while drawing');
+    await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+    await eventually(()=>!document.nodes[square.id],'Undo must remove the drawn shape');
+    await createShape('Texto');
+    const editor=page.getByRole('textbox',{name:'Editar texto no canvas'});
+    await editor.waitFor();
+    await editor.fill('Olá\nsegunda linha');
+    await editor.press('Control+Enter');
+    await eventually(()=>Object.values(document.nodes).some(n=>n.kind==='text'&&n.text.runs.map(r=>r.text).join('')==='Olá\nsegunda linha'),'Multiline text was not saved');
+    const textNode=Object.values(document.nodes).find(n=>n.kind==='text');
+    await page.getByLabel('Buscar fonte',{exact:true}).fill('Inter');
+    await page.getByLabel('Família da fonte',{exact:true}).selectOption('inter');
+    await eventually(()=>document.nodes[textNode.id].text.runs[0].font_id==='font:gf-inter-400-normal','The selected font was not registered and applied');
+    await page.getByLabel('Estilo e peso da fonte',{exact:true}).selectOption('gf-inter-700-normal');
+    await eventually(()=>document.nodes[textNode.id].text.runs[0].font_id==='font:gf-inter-700-normal','The selected font weight was not applied');
+    const weighted=structuredClone(document.nodes[textNode.id]);
+    apply([{op:'node.replace',node:{...weighted,text:{...weighted.text,runs:[{...weighted.text.runs[0],text:'Olá '},{text:'mundo 🌟',font_id:'font:manrope',font_size:36}]}}}]);
+    await page.reload();
+    await page.locator('.design-canvas-status').getByText(/CPU/).waitFor({timeout:60_000});
+    await page.getByRole('button',{name:'Camadas',exact:true}).click();
+    await page.locator('.design-layer').filter({hasText:'Texto'}).locator('button').first().click();
+    const floating=page.getByRole('toolbar',{name:'Ações da seleção'});
+    await floating.waitFor();
+    const toolbarBox=await floating.boundingBox(),canvasBox=await page.locator('.design-canvas-shell').boundingBox();
+    assert.ok(toolbarBox.x>=canvasBox.x&&toolbarBox.x+toolbarBox.width<=canvasBox.x+canvasBox.width,'The contextual toolbar must stay inside the canvas');
+    await floating.getByRole('button',{name:'Editar texto',exact:true}).click();
+    await editor.fill('Olá novo mundo 🌟');
+    await editor.press('Control+Enter');
+    await eventually(()=>document.nodes[textNode.id].text.runs.map(r=>r.text).join('')==='Olá novo mundo 🌟','Existing text was not saved');
+    assert.equal(document.nodes[textNode.id].text.runs.at(-1).font_id,'font:manrope','Unchanged text must keep its own font');
+    const selection=await page.locator('.design-selection-box').boundingBox();
+    await page.mouse.dblclick(selection.x+selection.width/2,selection.y+selection.height/2);
+    await editor.waitFor();await editor.fill('Esta alteração será cancelada');await editor.press('Escape');
+    await editor.waitFor({state:'detached'});
+    assert.equal(document.nodes[textNode.id].text.runs.map(r=>r.text).join(''),'Olá novo mundo 🌟','Escape must cancel text edits');
+    textResult={manualDrawing:true,multiline:true,catalog:true,weight:true,preservedRuns:true,cancel:true,floatingToolbar:true};
+  }
   await page.screenshot({path:path.join(output,'design-smoke.png'),fullPage:true});
   assert.deepEqual(errors,[],'No uncaught errors in the browser');
-  console.log(JSON.stringify({status:'passed',renderer:'rust-wasm-cpu',nativeCore:true,inspector:true,drag:true,history:true,agentSSECommits:agentCommits,version:document.version,...(exported?{export:exported}:{}),...(textureResult?{texture:textureResult}:{}),...(vectorResult?{vector:vectorResult}:{}),screenshot:path.join(output,'design-smoke.png')}));
+  console.log(JSON.stringify({status:'passed',renderer:'rust-wasm-cpu',nativeCore:true,inspector:true,drag:true,history:true,agentSSECommits:agentCommits,version:document.version,...(exported?{export:exported}:{}),...(textureResult?{texture:textureResult}:{}),...(vectorResult?{vector:vectorResult}:{}),...(textResult?{text:textResult}:{}),screenshot:path.join(output,'design-smoke.png')}));
 }catch(error){
   if(page){
     await page.screenshot({path:path.join(output,'design-smoke-failure.png'),fullPage:true}).catch(()=>{});

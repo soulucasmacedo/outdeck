@@ -1,6 +1,6 @@
 import type { Frame, Node, PathCommand, PathData } from "@outdeck/design-model";
 
-export type VectorTool = "select" | "pen" | "points";
+export type VectorTool = "select" | "pen" | "points" | "rect" | "ellipse" | "text";
 export type Anchor = { x: number; y: number; inX: number; inY: number; outX: number; outY: number };
 export type PointHandle = "anchor" | "control1" | "control2";
 type PathNode = Extract<Node, { kind: "path" }>;
