@@ -38,6 +38,9 @@ import AgentPanel from "./AgentPanel";
 import ExportPanel from "./ExportPanel";
 import ArtboardStrip from './ArtboardStrip';
 import TexturePanel from "./TexturePanel";
+import CommandPalette from "./CommandPalette";
+import type { Command } from "./direct-editing";
+import { visibleNode } from "./geometry";
 import { makeTextureImage } from "./textures";
 import type { Texture } from "./textures";
 import { compareLayers, groupingPreservesOrder, planLayerMove, ungroupingPreservesOrder } from "./layer-order";
@@ -78,6 +81,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
     [photos, setPhotos] = useState<PexelsPhoto[]>([]);
   const [textureWorking, setTextureWorking] = useState(false);
   const [tool, setTool] = useState<VectorTool>("select");
+  const [paletteOpen, setPaletteOpen] = useState(false), [fitRequest, setFitRequest] = useState(0);
   const texturePending = useRef(false);
   const nudgeQueue = useRef<Array<{ ids: string[]; dx: number; dy: number }>>([]);
   const nudgeRunning = useRef(false);
@@ -672,6 +676,48 @@ export default function DesignWorkspace({ id }: { id?: string }) {
         base_version: doc.version,
       }).catch(() => undefined);
   }
+  function selectAll() {
+    if (!doc) return;
+    const boards = new Map(doc.artboards.map((item) => [item.id, item]));
+    select(Object.values(doc.nodes)
+      .filter((n) => !n.parent_id && (overview || n.artboard_id === board?.id) && !n.locked && !boards.get(n.artboard_id)?.locked && visibleNode(doc, n) && n.kind !== "legacy")
+      .sort((a, b) => compareLayers(b, a)).map((n) => n.id));
+  }
+  const commands: Command[] = !doc ? [] : (() => {
+    const one = selected.length === 1 ? doc.nodes[selected[0]] : undefined, many = selected.length > 1;
+    const arrangements: Array<[Arrangement, string]> = [["left", "Alinhar à esquerda"], ["center-x", "Centralizar horizontalmente"], ["right", "Alinhar à direita"],
+      ["top", "Alinhar ao topo"], ["center-y", "Centralizar verticalmente"], ["bottom", "Alinhar à base"], ["distribute-x", "Distribuir horizontalmente"], ["distribute-y", "Distribuir verticalmente"]];
+    const moves: Array<[LayerMove, string, string]> = [["front", "Trazer para a frente", "topo"], ["forward", "Avançar uma camada", "subir"], ["backward", "Recuar uma camada", "descer"], ["back", "Enviar para trás", "fundo"]];
+    const booleans: Array<[BooleanOperation, string]> = [["union", "Unir formas"], ["subtract", "Subtrair a forma de cima"], ["intersect", "Interseção das formas"], ["exclude", "Excluir sobreposição"]];
+    const list: Command[] = [
+      { id: "undo", label: "Desfazer", group: "Histórico", hint: "Ctrl Z", disabled: !state?.canUndo, run: () => history("undo") },
+      { id: "redo", label: "Refazer", group: "Histórico", hint: "Ctrl Shift Z", disabled: !state?.canRedo, run: () => history("redo") },
+      { id: "select-all", label: "Selecionar tudo", group: "Seleção", hint: "Ctrl A", run: selectAll },
+      { id: "deselect", label: "Limpar seleção", group: "Seleção", hint: "Esc", disabled: !selected.length, run: () => select([]) },
+      { id: "add-rect", label: "Inserir retângulo", group: "Inserir", keywords: "forma quadrado", disabled: !board, run: () => add("rect") },
+      { id: "add-ellipse", label: "Inserir elipse", group: "Inserir", keywords: "círculo forma", disabled: !board, run: () => add("ellipse") },
+      { id: "add-text", label: "Inserir texto", group: "Inserir", keywords: "título parágrafo", disabled: !board, run: () => add("text") },
+      { id: "pen", label: "Caneta Bézier", group: "Ferramentas", keywords: "vetor caminho desenhar", disabled: !board, run: () => { setTool("pen"); select([]); } },
+      { id: "points", label: "Editar pontos do caminho", group: "Ferramentas", keywords: "vetor nós", disabled: one?.kind !== "path", run: () => setTool("points") },
+      { id: "edit-text", label: "Editar texto no canvas", group: "Editar", hint: "Enter", keywords: "escrever digitar", disabled: one?.kind !== "text", run: () => window.dispatchEvent(new CustomEvent("outdeck:edit-text", { detail: one?.id })) },
+      { id: "duplicate", label: "Duplicar", group: "Editar", hint: "Ctrl D", keywords: "copiar clonar", disabled: !selected.length, run: duplicate },
+      { id: "delete", label: "Excluir seleção", group: "Editar", hint: "Delete", keywords: "apagar remover", disabled: !selected.length, run: removeSelection },
+      { id: "group", label: "Agrupar", group: "Organizar", hint: "Ctrl G", disabled: !many, run: group },
+      { id: "ungroup", label: "Desagrupar", group: "Organizar", hint: "Ctrl Shift G", disabled: one?.kind !== "group", run: ungroup },
+      ...arrangements.map(([value, label]) => ({ id: `arrange-${value}`, label, group: "Organizar", keywords: "alinhamento distribuição", disabled: !many, run: () => arrange(value) })),
+      ...moves.map(([value, label, keywords]) => ({ id: `layer-${value}`, label, group: "Camadas", keywords: `ordem ${keywords}`, disabled: !one, run: () => reorder(value) })),
+      ...booleans.map(([value, label]) => ({ id: `bool-${value}`, label, group: "Vetor", keywords: "booleana combinar", disabled: selected.length !== 2, run: () => void combine(value) })),
+      { id: "fit", label: "Enquadrar na tela", group: "Visualizar", keywords: "zoom ajustar", run: () => setFitRequest((value) => value + 1) },
+      { id: "overview", label: overview ? "Ver só a página atual" : "Ver todas as páginas", group: "Visualizar", keywords: "visão geral pranchetas", run: () => setOverview((value) => !value) },
+      { id: "inspector", label: showInspector ? "Ocultar propriedades" : "Mostrar propriedades", group: "Visualizar", keywords: "painel inspetor", run: () => setShowInspector((value) => !value) },
+      { id: "tab-chat", label: "Abrir agente", group: "Painéis", keywords: "chat conversa ia", run: () => setTab("chat") },
+      { id: "tab-layers", label: "Abrir camadas", group: "Painéis", run: () => setTab("layers") },
+      { id: "tab-images", label: "Abrir imagens", group: "Painéis", keywords: "fotos", run: () => setTab("images") },
+      { id: "tab-textures", label: "Abrir texturas", group: "Painéis", keywords: "padrões materiais", run: () => setTab("textures") },
+      ...presets.map((preset) => ({ id: `board-${preset.name}`, label: `Nova prancheta: ${preset.name}`, group: "Pranchetas", hint: `${preset.w} × ${preset.h}`, keywords: "página slide", run: () => addBoard(preset) })),
+    ];
+    return list.map((command) => ({ ...command, disabled: command.disabled || busy }));
+  })();
   const layers = (
     document: DesignDocument,
     parent: string | null = null,
@@ -743,9 +789,13 @@ export default function DesignWorkspace({ id }: { id?: string }) {
   useEffect(() => {
     if (!id || !doc) return;
     const handle = (event: KeyboardEvent) => {
-      if (tool !== "select") return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k" && !event.isComposing) {
+        event.preventDefault(); setPaletteOpen((value) => !value); return;
+      }
+      if (tool !== "select" || paletteOpen) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "a") { event.preventDefault(); selectAll(); return; }
       const shortcut = resolveShortcut(event);
       if (!shortcut) return;
       if (shortcut.action === "delete" && target?.closest('button,a,[role="button"]') && !target.closest('.design-layer')) return;
@@ -767,7 +817,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [doc, id, selected, state?.canUndo, state?.canRedo, tool]);
+  }, [doc, id, selected, state?.canUndo, state?.canRedo, tool, paletteOpen, overview, board?.id]);
   useEffect(() => () => { nudgeQueue.current = []; }, [id]);
   useEffect(() => {
     if (tool === "points" && (selected.length !== 1 || doc?.nodes[selected[0]]?.kind !== "path")) setTool("select");
@@ -826,6 +876,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
           </>
         )}
       </header>
+      {paletteOpen && doc && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
       {error && (
         <div className="design-error" role="alert">
           {error}
@@ -968,7 +1019,8 @@ export default function DesignWorkspace({ id }: { id?: string }) {
             >
               <Trash2 size={18} />
             </button>
-            <details className="design-shortcut-help"><summary>Atalhos</summary><div>Ctrl/⌘ Z · desfazer<br />Ctrl/⌘ Shift Z · refazer<br />Ctrl/⌘ D · duplicar<br />Ctrl/⌘ G · agrupar<br />Setas · mover 1 px<br />Shift + setas · mover 10 px<br />Delete · excluir</div></details>
+            <button className="design-palette-trigger" onClick={() => setPaletteOpen(true)} title="Paleta de comandos (Ctrl/⌘ K)" aria-label="Abrir paleta de comandos">⌘K</button>
+            <details className="design-shortcut-help"><summary>Atalhos</summary><div>Ctrl/⌘ K · paleta de comandos<br />Duplo clique · editar texto<br />Enter · editar texto selecionado<br />Arrastar no vazio · selecionar área<br />Espaço + arrastar · mover a tela<br />Ctrl/⌘ A · selecionar tudo<br />Esc · limpar seleção<br />Ctrl/⌘ Z · desfazer<br />Ctrl/⌘ Shift Z · refazer<br />Ctrl/⌘ D · duplicar<br />Ctrl/⌘ G · agrupar<br />Setas · mover 1 px<br />Shift + setas · mover 10 px<br />Delete · excluir</div></details>
             <span className="design-toolbar-spacer" />
             <button aria-label="Mostrar propriedades" aria-pressed={showInspector} onClick={()=>setShowInspector(v=>!v)}>Propriedades</button>
             <select
@@ -1142,6 +1194,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
                 if (ids[0]) setActive(doc.nodes[ids[0]].artboard_id);
               }}
               dispatch={dispatch}
+              fitRequest={fitRequest}
             />
             <ArtboardStrip document={doc} active={board?.id} onSelect={(id)=>{setActive(id);select([]);setOverview(false);}}/>
             </main>

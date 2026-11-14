@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DesignDocument, Node, Operation } from "@outdeck/design-model";
 import { createDesignRenderer, visibleResourceIds } from "@outdeck/design-renderer";
 import { downloadBlob } from "../api";
 import type { DesignDispatch } from "./types";
 import { movableSelection, nodeWorldTransform, selectionBounds } from "./geometry";
 import { snapMove } from "./snapping";
+import { marqueeSelection, normalizedRect, replaceRunText } from "./direct-editing";
 import type { SnapGuide } from "./snapping";
 import { isDuplicateClosingAnchor, movePathHandle, pathFromAnchors } from "./vector-path";
 import type { Anchor, PointHandle, VectorTool } from "./vector-path";
-import { rgb, uid } from "./types";
+import { colorHex, rgb, uid } from "./types";
 
 type Camera = { x: number; y: number; scale: number };
 type Renderer = Awaited<ReturnType<typeof createDesignRenderer>>;
@@ -67,6 +68,7 @@ export default function DesignCanvas({
   onToolChange,
   onSelect,
   dispatch,
+  fitRequest = 0,
 }: {
   document: DesignDocument;
   selected: string[];
@@ -76,6 +78,7 @@ export default function DesignCanvas({
   onToolChange: (tool: VectorTool) => void;
   onSelect: (ids: string[]) => void;
   dispatch: DesignDispatch;
+  fitRequest?: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     host = useRef<HTMLDivElement>(null),
@@ -100,17 +103,28 @@ export default function DesignCanvas({
   const penDrag = useRef<number | null>(null);
   const penCommitting = useRef(false);
   const pointDrag = useRef<{ id: string; index: number; handle: PointHandle; before: DesignDocument; moved: boolean } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; value: string; original: string } | null>(null);
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const marqueeRect = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  const spaceHeld = useRef(false);
+  // While a text is edited in place, the canvas hides it so only the editor shows it.
+  const shown = useMemo(() => {
+    const node = editing ? document.nodes[editing.id] : undefined;
+    return node ? { ...document, nodes: { ...document.nodes, [node.id]: { ...node, visible: false } } } : document;
+  }, [document, editing?.id]);
   const drag = useRef<{
     x: number;
     y: number;
     pan: boolean;
+    marquee: boolean;
+    additive: boolean;
     resize: boolean;
     moved: boolean;
     before: DesignDocument;
     ids: string[];
     startCamera: Camera;
   } | null>(null);
-  if (!drag.current && !pointDrag.current) latest.current = document;
+  if (!drag.current && !pointDrag.current) latest.current = shown;
   function transform(
     id: string,
     doc = latest.current,
@@ -235,7 +249,23 @@ export default function DesignCanvas({
   }, []);
   useEffect(() => {
     request.current();
-  }, [document, size]);
+  }, [shown, size]);
+  useEffect(() => {
+    if (ready && fitRequest) fit();
+  }, [fitRequest]);
+  useEffect(() => {
+    // Space + drag pans, as in other design tools; a plain drag on empty canvas selects.
+    const typing = (event: KeyboardEvent) => event.target instanceof Element && !!event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
+    const release = () => { spaceHeld.current = false; host.current?.removeAttribute("data-panning"); };
+    const down = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || typing(event)) return;
+      spaceHeld.current = true; host.current?.setAttribute("data-panning", "");
+      if (event.target === canvas.current) event.preventDefault();
+    };
+    const up = (event: KeyboardEvent) => { if (event.code === "Space") release(); };
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", release);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", release); };
+  }, []);
   useEffect(() => {
     if (ready) fit();
   }, [activeArtboard, overview, ready, size.width, size.height]);
@@ -328,6 +358,53 @@ export default function DesignCanvas({
       void dispatch([{ op: "node.update", id, patch: { frame: value.frame, path: value.path } }], "Mover ponto pelo teclado").catch(() => undefined);
     } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível mover o ponto."); }
   }
+  function beginTextEdit(id: string) {
+    const currentDoc = authoritative.current, node = currentDoc.nodes[id];
+    if (!node || node.kind !== "text") return;
+    if (movableSelection(currentDoc, [id]).length !== 1) { setError("Desbloqueie o texto e seus grupos para editá-lo."); return; }
+    const value = node.text.runs.map((run) => run.text).join("");
+    setError(""); onSelect([id]);
+    void loadEditingFont(currentDoc, node.text.runs[0]?.font_id);
+    setEditing({ id, value, original: value });
+  }
+  async function loadEditingFont(doc: DesignDocument, fontId?: string) {
+    const font = fontId ? doc.fonts[fontId] : undefined, asset = font ? doc.assets[font.asset_id] : undefined;
+    const data = asset ? resourceCache.current.get(`${asset.id}:${asset.uri}`) : undefined;
+    if (!font || !data || !("FontFace" in window)) return;
+    const family = `outdeck-edit-${font.id}`;
+    if ([...window.document.fonts].some((face) => face.family === family)) return;
+    try {
+      const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+      const face = new FontFace(family, bytes, { weight: String(font.weight ?? 400), style: font.style ?? "normal" });
+      window.document.fonts.add(await face.load());
+      paint((value) => value + 1);
+    } catch { /* The editor falls back to the family name. */ }
+  }
+  function finishTextEdit() {
+    const active = editing;
+    if (!active) return;
+    setEditing(null);
+    const currentDoc = authoritative.current, node = currentDoc.nodes[active.id];
+    if (active.value === active.original || !node || node.kind !== "text") return;
+    if (node.text.runs.map((run) => run.text).join("") !== active.original) {
+      setError("Este texto mudou enquanto você editava. A versão mais recente foi mantida; edite novamente.");
+      return;
+    }
+    const empty = !active.value.trim();
+    const operation: Operation = empty
+      ? { op: "node.remove", id: node.id }
+      : { op: "node.update", id: node.id, patch: { text: { ...node.text, runs: replaceRunText(node.text.runs, active.value) } } };
+    void dispatch([operation], empty ? "Remover texto vazio" : "Editar texto no canvas")
+      .then(() => { if (empty) onSelect([]); })
+      .catch(() => undefined);
+  }
+  const beginTextEditRef = useRef(beginTextEdit);
+  beginTextEditRef.current = beginTextEdit;
+  useEffect(() => {
+    const handle = (event: Event) => { const id = (event as CustomEvent<string>).detail; if (id) beginTextEditRef.current(id); };
+    window.addEventListener("outdeck:edit-text", handle);
+    return () => window.removeEventListener("outdeck:edit-text", handle);
+  }, []);
   const onDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (!ready || !renderer.current) return;
     event.currentTarget.focus();
@@ -364,8 +441,9 @@ export default function DesignCanvas({
       Math.hypot(point.x - corner.x, point.y - corner.y) *
         camera.current.scale <
         12;
-    const pan = event.button === 1 || event.altKey || (!hit && !resize);
-    const ids = hit
+    const pan = event.button === 1 || event.altKey || spaceHeld.current || (!hit && !resize && event.pointerType === "touch");
+    const marqueeStart = !pan && !hit && !resize && event.button === 0;
+    const ids = pan || marqueeStart ? (event.shiftKey ? selected : []) : hit
       ? event.shiftKey
         ? selected.includes(hit.nodeId)
           ? selected.filter((id) => id !== hit.nodeId)
@@ -375,10 +453,13 @@ export default function DesignCanvas({
           : [hit.nodeId]
       : [];
     const targets = resize ? selected : ids;
-    onSelect(targets);
+    if (!pan) onSelect(targets);
+    marqueeRect.current = null;
     drag.current = {
       ...point,
       pan,
+      marquee: marqueeStart,
+      additive: event.shiftKey,
       resize,
       moved: false,
       before: document,
@@ -408,6 +489,11 @@ export default function DesignCanvas({
     if (Math.abs(dx) + Math.abs(dy) < 2 / camera.current.scale && !active.moved)
       return;
     active.moved = true;
+    if (active.marquee) {
+      marqueeRect.current = normalizedRect(active, point);
+      setMarquee(marqueeRect.current);
+      return;
+    }
     if (!active.pan && !active.resize && snapEnabled) {
       const snapped = snapMove(active.before, active.ids, dx, dy, camera.current.scale);
       dx = snapped.dx;
@@ -474,6 +560,14 @@ export default function DesignCanvas({
     const active = drag.current;
     drag.current = null;
     setGuides([]);
+    if (active?.marquee) {
+      const box = marqueeRect.current;
+      marqueeRect.current = null; setMarquee(null);
+      if (!active.moved || !box) return;
+      const picked = marqueeSelection(latest.current, box, overview ? undefined : activeArtboard);
+      onSelect(active.additive ? [...new Set([...active.ids, ...picked])] : picked);
+      return;
+    }
     if (!active || active.pan || !active.moved) return;
     if (authoritative.current.version !== active.before.version) {
       latest.current = authoritative.current;
@@ -544,12 +638,24 @@ export default function DesignCanvas({
         onPointerUp={onUp}
         onPointerCancel={() => {
           drag.current = null;
+          marqueeRect.current = null;
+          setMarquee(null);
           penDrag.current = null;
           setGuides([]);
           latest.current = document;
           request.current();
         }}
-        onDoubleClick={(event) => { if (tool === "pen") { event.preventDefault(); finishPen(false); } }}
+        onDoubleClick={(event) => {
+          if (tool === "pen") { event.preventDefault(); finishPen(false); return; }
+          if (tool !== "select" || !renderer.current) return;
+          const point = world(event), hit = renderer.current.hitTest(point.x, point.y);
+          if (hit && authoritative.current.nodes[hit.nodeId]?.kind === "text") { event.preventDefault(); beginTextEdit(hit.nodeId); }
+        }}
+        onKeyDown={(event) => {
+          const node = selected.length === 1 ? authoritative.current.nodes[selected[0]] : undefined;
+          if (tool === "select" && event.key === "Enter" && !event.nativeEvent.isComposing && node?.kind === "text") { event.preventDefault(); beginTextEdit(node.id); }
+          else if (tool === "select" && event.key === "Escape" && selected.length) { event.preventDefault(); onSelect([]); }
+        }}
         onWheel={(event) => {
           event.preventDefault();
           const point = world(event),
@@ -610,6 +716,34 @@ export default function DesignCanvas({
       })()}
       {tool === "pen" && <div className="design-vector-hint">Clique para adicionar pontos; arraste para criar curvas.<button onClick={() => finishPen(false)}>Concluir aberto</button><button onClick={() => finishPen(true)}>Fechar forma</button><button onClick={cancelPen}>Cancelar</button><small>Enter conclui · Esc cancela</small></div>}
       {tool === "points" && <div className="design-vector-hint">Arraste pontos ou controles para editar.<button onClick={() => onToolChange("select")}>Concluir</button></div>}
+      {marquee && (() => {
+        const c = camera.current;
+        return <div className="design-marquee" aria-hidden="true" style={{ left: (marquee.x - c.x) * c.scale, top: (marquee.y - c.y) * c.scale, width: marquee.w * c.scale, height: marquee.h * c.scale }} />;
+      })()}
+      {editing && document.nodes[editing.id]?.kind === "text" && (() => {
+        const node = document.nodes[editing.id];
+        if (node.kind !== "text") return null;
+        const m = transform(node.id, document), c = camera.current, run = node.text.runs[0];
+        const font = run ? document.fonts[run.font_id] : undefined;
+        const fill = run?.fill?.type === "solid" ? run.fill.color : undefined;
+        const loaded = font && [...window.document.fonts].some((face) => face.family === `outdeck-edit-${font.id}` && face.status === "loaded");
+        return <div className="design-text-editor" style={{ width: node.frame.w, minHeight: node.frame.h, transformOrigin: "0 0",
+          transform: `matrix(${m[0] * c.scale},${m[1] * c.scale},${m[2] * c.scale},${m[3] * c.scale},${(m[4] - c.x) * c.scale},${(m[5] - c.y) * c.scale})` }}>
+          <textarea aria-label="Editar texto" autoFocus spellCheck lang="pt-BR" value={editing.value}
+            style={{ fontFamily: loaded ? `"outdeck-edit-${font!.id}"` : font ? `"${font.family}", sans-serif` : undefined,
+              fontWeight: font?.weight, fontStyle: font?.style, fontSize: run?.font_size ?? 32, letterSpacing: run?.letter_spacing ?? undefined,
+              lineHeight: node.text.line_height ?? 1.2, textAlign: node.text.align ?? "left", color: fill ? colorHex(fill) : undefined,
+              whiteSpace: node.text.wrap === false ? "pre" : "pre-wrap" }}
+            onFocus={(event) => { const end = event.currentTarget.value.length; event.currentTarget.setSelectionRange(end, end); }}
+            onChange={(event) => setEditing((value) => value && { ...value, value: event.target.value })}
+            onBlur={finishTextEdit}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Escape" || (event.key === "Enter" && (event.ctrlKey || event.metaKey))) { event.preventDefault(); canvas.current?.focus(); }
+            }} />
+        </div>;
+      })()}
       {guides.map((guide, index) => {
         const c = camera.current;
         return <div key={`${guide.axis}-${index}`} aria-hidden="true" className={`design-snap-guide ${guide.axis}`}

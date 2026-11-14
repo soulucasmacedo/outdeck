@@ -192,6 +192,56 @@ try{
     await page.keyboard.press('ArrowRight');await delay(200);
     assert.equal(document.nodes[nodeId].frame.x,afterDrag.x,'Text inputs must retain their keyboard behavior');
   }
+  if(process.env.DESIGN_SMOKE_DIRECT==='1'){
+    const shape=await page.locator('.design-selection-box').boundingBox();assert.ok(shape);
+    const historyStart=applied.length;
+    await page.getByTitle('Texto',{exact:true}).click();
+    await eventually(()=>Object.values(document.nodes).some((n)=>n.kind==='text'),'The text was not inserted');
+    const textId=Object.values(document.nodes).find((n)=>n.kind==='text').id;
+    const original=document.nodes[textId].text.runs.map((r)=>r.text).join('');
+    // Screen box of the new text, from the shape's on-screen box and the document geometry.
+    const scale=shape.width/document.nodes[nodeId].frame.w,originX=shape.x-document.nodes[nodeId].frame.x*scale,originY=shape.y-document.nodes[nodeId].frame.y*scale;
+    const tf=document.nodes[textId].frame,textBox={x:originX+tf.x*scale,y:originY+tf.y*scale,width:tf.w*scale,height:tf.h*scale};
+    // Text is hit on its glyphs: sweep the first line until a double click lands on a letter.
+    const editor=page.getByLabel('Editar texto',{exact:true});
+    for(let dx=6;dx<textBox.width*.6&&!(await editor.count());dx+=5)await page.mouse.dblclick(textBox.x+dx,textBox.y+18*scale);
+    await editor.waitFor();
+    assert.equal(await editor.inputValue(),original,'The in-place editor must start with the current text');
+    await page.keyboard.press('Control+End');await page.keyboard.type(' — editado no canvas');
+    await page.screenshot({path:path.join(output,'design-text-editing.png'),clip:{x:textBox.x-40,y:textBox.y-40,width:textBox.width+80,height:textBox.height+80}});
+    await page.keyboard.press('Escape');
+    await eventually(()=>document.nodes[textId].text.runs.map((r)=>r.text).join('')===`${original} — editado no canvas`,'In-place text editing did not commit');
+    assert.equal(await editor.count(),0,'Escape must close the in-place editor');
+    await page.keyboard.press('Enter');await editor.waitFor();
+    await page.keyboard.press('Control+a');await page.keyboard.press('Delete');await page.keyboard.type('Novo título');
+    await page.getByLabel('Canvas de design',{exact:true}).focus();
+    await eventually(()=>document.nodes[textId].text.runs.map((r)=>r.text).join('')==='Novo título','Enter on a selected text must open the editor and commit on blur');
+    // Selection box from empty board space over both objects.
+    const left=Math.min(shape.x,textBox.x)-12,top=Math.min(shape.y,textBox.y)-12;
+    const right=Math.max(shape.x+shape.width,textBox.x+textBox.width)+12,bottom=Math.max(shape.y+shape.height,textBox.y+textBox.height)+12;
+    await page.mouse.move(right,bottom);await page.mouse.down();await page.mouse.move(left,top,{steps:8});
+    await page.locator('.design-marquee').waitFor();await page.mouse.up();
+    await eventually(async()=>await page.locator('.design-selection-box').count()===2,'The selection box should select both objects');
+    assert.equal(await page.locator('.design-marquee').count(),0);
+    // Command palette: duplicate the two selected objects by name.
+    const nodesBefore=Object.keys(document.nodes).length;
+    await page.keyboard.press('Control+k');
+    await page.getByLabel('Buscar ação',{exact:true}).fill('duplic');
+    await page.keyboard.press('Enter');
+    await eventually(()=>Object.keys(document.nodes).length===nodesBefore+2,'The palette did not run “Duplicar”');
+    assert.equal(await page.getByRole('dialog',{name:'Paleta de comandos'}).count(),0,'The palette closes after running a command');
+    await page.screenshot({path:path.join(output,'design-direct-editing.png')});
+    for(let n=applied.length;n>historyStart;n--){
+      await eventually(()=>page.getByRole('button',{name:'Desfazer',exact:true}).isEnabled(),'Undo should be available');
+      const before=applied.length;await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+      await eventually(()=>applied.length<before,'Undo did not finish');
+    }
+    assert.ok(!Object.values(document.nodes).some((n)=>n.kind==='text'),'Undo must remove the inserted text');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(shape.x+shape.width/2,shape.y+shape.height/2);
+    await eventually(async()=>await page.locator('.design-selection-box').count()===1,'The shape should be selected again');
+    assert.deepEqual(errors,[],'No page errors during direct editing');
+  }
   let vectorResult;
   if(process.env.DESIGN_SMOKE_VECTOR==='1'){
     const box=await page.locator('.design-selection-box').boundingBox();assert.ok(box);
