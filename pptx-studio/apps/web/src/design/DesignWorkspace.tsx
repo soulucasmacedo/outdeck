@@ -594,7 +594,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
   return (
     <div className="design-workspace">
       <header className="design-topbar">
-        <a href={id ? "#/design" : "#/overview"}>
+        <a href="#/" aria-label="Voltar ao início do OutDeck Studio" title="Início">
           <ArrowLeft size={18} />
           <span>
             outdeck <b>DESIGN</b>

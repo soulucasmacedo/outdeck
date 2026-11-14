@@ -3,6 +3,7 @@ import { ArrowUp, ChevronDown, Download, Paperclip, Sparkles, Square, X } from "
 import { api, apiBase, downloadBlob, getApiToken } from "../api";
 import { ChatEventParser } from "../studio/chat-stream";
 import type { DesignState } from "./types";
+import { takeFirstMessage } from "../home/first-message";
 import "./agent.css";
 
 type Attachment={id:string;name:string;mime:string;size:number;preview?:string};
@@ -132,6 +133,11 @@ export default function AgentPanel({
               : []),
           ]),
         );
+        // A prompt written on the home page starts the conversation here, once.
+        if (!value.messages.length) {
+          const first = takeFirstMessage(designId);
+          if (first) void send(first);
+        }
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message);
