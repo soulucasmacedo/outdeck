@@ -14,6 +14,8 @@ export type DesignDispatch = (
   operations: Operation[],
   summary: string,
 ) => Promise<void>;
+export type PendingReference = { name: string; data_url: string };
+export type AgentStart = { requestId: string; designId: string; message: string; references: PendingReference[] };
 export const rgb = (
   hex: string,
   alpha = 1,

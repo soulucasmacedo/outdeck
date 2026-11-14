@@ -34,7 +34,7 @@ const jobs = [
   {id:jobIds[1],presentationId:ids[1],presentationTitle:presentations[1].title,projectId:projectIds[1],projectName:projects[1].name,jobType:'rerender',status:'COMPLETED',progressPercentage:100,currentStep:'Exportação concluída',createdAt,updatedAt,revisionNumber:2},
   {id:jobIds[2],presentationId:ids[3],presentationTitle:presentations[3].title,projectId:projectIds[0],projectName:projects[0].name,jobType:'generate',status:'EXPANDING_SLIDES',progressPercentage:48,currentStep:'Construindo a narrativa',createdAt,updatedAt,revisionNumber:1},
 ];
-const config = {selectionMode:'agent',pipeline:'outdeck-synthetic',defaultFamily:'brand_mono',defaultPalette:palette,limits:{minSlides:3,maxSlides:20,maxAssets:12,maxUploadBytes:20_000_000},media:{pexels:false,textures:false},families:[
+const config = {designStudioEnabled:true,selectionMode:'agent',pipeline:'outdeck-synthetic',defaultFamily:'brand_mono',defaultPalette:palette,limits:{minSlides:3,maxSlides:20,maxAssets:12,maxUploadBytes:20_000_000},media:{pexels:false,textures:false},families:[
   {id:'brand_mono',name:'Brand Mono',description:'Clareza, estrutura e identidade.',colors:['F3EFE3','293129','596642'],fonts:['Manrope'],condensed:false,grid:'editorial'},
   {id:'rounded_brand',name:'Rounded Brand',description:'Uma linguagem expressiva para negócios.',colors:['E8D8C0','54392E'],fonts:['Poppins'],condensed:false,grid:'rounded'},
   {id:'editorial_minimal',name:'Editorial Minimal',description:'Respiro e narrativa.',colors:['E8E2F1','342C43'],fonts:['Manrope'],condensed:false,grid:'minimal'},
@@ -83,6 +83,7 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/v1/design/chart'){res.writeHead(200,{'content-type':'image/png'});res.end(chart);return;}
       if(path==='/api/v1/overview')return json({totals:{projects:3,presentations:13,activeJobs:1,completedJobs:28,failedJobs:1,storageBytes:48_200_000},statusCounts:{ready:10,draft:2,generating:1},recentJobs:jobs});
       if(path==='/api/v1/studio/config')return json(config);
+      if(path==='/api/v1/designs')return json({items:[{id:ids[0],title:'Projeto recente',artboard_count:1,version:1}]});
       if(path.endsWith('/document'))return json({status:'ready',deck,version:7,canUndo:true,canRedo:false});
       if(path.endsWith('/chat'))return json({sessionId:'44444444-2222-4333-8444-555555555551',messages:[{id:'message-1',role:'user',content:'Como podemos deixar os resultados mais claros para a diretoria?',turnId:null},{id:'message-2',role:'assistant',content:'O crescimento já conta uma boa história. Eu começaria pela decisão que queremos apoiar.\n\n**Minha sugestão**\n- Abrir com a evolução da receita.\n- Destacar o crescimento de 50% no trimestre.\n- Encerrar com o próximo movimento.\n\nQuer explorar uma direção mais editorial?',turnId:null,metadata:{activities:[{id:'context',label:'Contexto da apresentação revisado',status:'complete'},{id:'direction',label:'Direção visual preparada',status:'complete'}]}}]});
       if(path==='/api/v1/projects')return json(page(projects.filter(p=>p.name.toLowerCase().includes((url.searchParams.get('search')||'').toLowerCase())),url));
@@ -132,25 +133,23 @@ try {
   const record={id:'synthetic-design-user',email:'lucas@local.test',nome:'Lucas Macedo',verified:true,status:'ativo',collectionName:'users_copylot'};
   const token=`e30.${Buffer.from(JSON.stringify({id:record.id,type:'auth',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')}.synthetic`;
   await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('qa-login-view'))localStorage.setItem('pocketbase_auth',JSON.stringify({token:${JSON.stringify(token)},record:${JSON.stringify(record)}}));else localStorage.removeItem('pocketbase_auth');const original=window.fetch;window.fetch=(url,init)=>String(url).includes('pocketbase.figueira.cloud')?Promise.resolve(new Response(JSON.stringify({token:${JSON.stringify(token)},record:${JSON.stringify(record)}}),{headers:{'content-type':'application/json'}})):original(url,init);`});
-  await cdp('Page.navigate',{url:`http://127.0.0.1:${port}/#/overview`});
-  await wait("document.querySelectorAll('.presentation-card').length>=2 && !document.querySelector('.loading-state')");
+  await cdp('Page.navigate',{url:`http://127.0.0.1:${port}/#/agent`});
+  await wait("document.querySelector('.agent-home-composer') && document.querySelector('.agent-home-recent a')");
+  await noOverflow('agent home desktop');await snap('agent-home');
+  await route('/presentations',"document.querySelectorAll('.presentation-card').length===4 && !document.querySelector('.loading-state')");
   await wait("[...document.querySelectorAll('.presentation-cover img')].every(img=>img.complete)");
-  await noOverflow('overview desktop');await snap('overview-expanded');
+  await noOverflow('library desktop');await snap('library-expanded');
   await wait("document.querySelector('[aria-label=\"Recolher navegação\"]')");
   await evaluate("document.querySelector('[aria-label=\"Recolher navegação\"]').click()");
-  await wait("document.querySelector('.sidebar').getBoundingClientRect().width<120");await snap('overview-collapsed');
-  await cdp('Page.reload');await wait("document.querySelectorAll('.presentation-card').length>=2 && document.querySelector('.sidebar').getBoundingClientRect().width<120");
+  await wait("document.querySelector('.sidebar').getBoundingClientRect().width<120");await snap('library-collapsed');
+  await cdp('Page.reload');await wait("document.querySelectorAll('.presentation-card').length===4 && document.querySelector('.sidebar').getBoundingClientRect().width<120");
   await evaluate("document.querySelector('[aria-label=\"Expandir navegação\"]').click()");await wait("document.querySelector('.sidebar').getBoundingClientRect().width>180");
-  await evaluate(`(()=>{const select=document.querySelector('[aria-label="Filtrar apresentações recentes por projeto"]');select.value=${JSON.stringify(projectIds[1])};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-  await wait("document.querySelectorAll('.presentation-card').length===1 && document.querySelector('.presentation-card').textContent.includes('perspectiva')");
-  await evaluate("(()=>{const select=document.querySelector('[aria-label=\"Filtrar apresentações recentes por projeto\"]');select.value='';select.dispatchEvent(new Event('change',{bubbles:true}));})()");
-  await wait("document.querySelectorAll('.presentation-card').length===2");
   await nav('Apresentações');await wait("document.querySelector('[aria-label=\"Buscar apresentações\"]') && document.querySelectorAll('.presentation-card').length===4");
   await snap('library');await evaluate("document.querySelector('[aria-label=\"Buscar apresentações\"]').focus()");await cdp('Input.insertText',{text:'perspectiva'});
   await wait("document.querySelectorAll('.presentation-card').length===1 && document.querySelector('.presentation-card').textContent.includes('perspectiva')");
   assert.ok(await evaluate("document.activeElement===document.querySelector('[aria-label=\"Buscar apresentações\"]')"),'Searching must preserve keyboard focus');
   assert.ok(requests.some(r=>r.path==='/api/v1/presentations'&&r.search.includes('search=perspectiva')));
-  await route('/overview',"document.querySelectorAll('.presentation-card').length===2");
+  await route('/agent',"document.querySelector('.agent-home-composer')");
   await route('/presentations',"document.querySelectorAll('.presentation-card').length===4");
   await evaluate("document.querySelector('.presentation-card .card-title').click()");await wait("document.querySelector('.exports') && document.querySelector('.main-preview')");
   await snap('presentation-detail');
@@ -179,12 +178,12 @@ try {
   await clickText('.studio-mobile-tabs button','Canvas');await wait("document.querySelector('.studio-stage').getBoundingClientRect().height>300");await noOverflow('studio mobile');await snap('studio-mobile');
   await clickText('.studio-mobile-tabs button','Agente');await wait("document.querySelector('.studio-chat').getBoundingClientRect().height>300");await noOverflow('studio mobile agent');await snap('studio-mobile-agent');
   await clickText('.studio-mobile-tabs button','Ajustes');await wait("document.querySelector('.studio-inspector').getBoundingClientRect().height>300");await noOverflow('studio mobile inspector');await snap('studio-mobile-properties');
-  await route('/overview',"document.querySelectorAll('.presentation-card').length>=2");await noOverflow('overview mobile');await snap('overview-mobile');
+  await route('/agent',"document.querySelector('.agent-home-composer')");await noOverflow('agent home mobile');await snap('agent-home-mobile');
   await route('/presentations',"document.querySelector('[aria-label=\"Buscar apresentações\"]') && document.querySelectorAll('.presentation-card').length===4");await noOverflow('library mobile');await snap('library-mobile');
   await evaluate("sessionStorage.setItem('qa-login-view','1');localStorage.removeItem('pocketbase_auth')");await cdp('Page.reload');await wait("document.querySelector('.login-shell')");await noOverflow('login mobile');await snap('login-mobile');
   await cdp('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});await sleep(150);await snap('login');
   assert.deepEqual(errors,[]);
-  const result={status:'passed',syntheticOnly:true,sidebarCollapse:true,collapsePersisted:true,navigation:true,search:true,projectDetail:true,presentationDetail:true,deleteConfirmation:true,wizard:true,realWasmChart:true,responsive:true,loginLayout:true,screenshots:out};
+  const result={status:'passed',syntheticOnly:true,agentHome:true,sidebarCollapse:true,collapsePersisted:true,navigation:true,search:true,projectDetail:true,presentationDetail:true,deleteConfirmation:true,wizard:true,realWasmChart:true,responsive:true,loginLayout:true,screenshots:out};
   await writeFile(join(out,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
 } finally {
   ws?.close();browser?.kill();await new Promise(done=>server.close(done));await sleep(500);

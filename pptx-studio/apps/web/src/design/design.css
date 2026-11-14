@@ -618,6 +618,7 @@
   color: #b6bda9;
   text-align: center;
 }
+.design-loading button{padding:9px 14px;border:1px solid #9cac92;border-radius:8px;background:#e6ecdf;color:#334b36}
 .design-canvas-empty {
   position: absolute;
   top: 35%;

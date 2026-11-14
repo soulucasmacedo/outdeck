@@ -48,7 +48,7 @@ import { resolveShortcut } from "./shortcuts";
 import type { BooleanOperation } from "./boolean-path";
 import type { VectorTool } from "./vector-path";
 import { rgb, uid } from "./types";
-import type { DesignDispatch, DesignState } from "./types";
+import type { AgentStart, DesignDispatch, DesignState } from "./types";
 import "./design.css";
 
 const presets = [
@@ -63,9 +63,10 @@ type Listed = {
   artboard_count: number;
   version: number;
 };
-export default function DesignWorkspace({ id }: { id?: string }) {
+export default function DesignWorkspace({ id, initialRequest, onInitialConsumed }: { id?: string; initialRequest?: AgentStart | null; onInitialConsumed?: (requestId: string) => void }) {
   const [state, setState] = useState<DesignState | null>(null),
     current = useRef<DesignState | null>(null);
+  const [loadError, setLoadError] = useState(''), [loadAttempt, setLoadAttempt] = useState(0);
   const [items, setItems] = useState<Listed[]>([]),
     [selected, select] = useState<string[]>([]),
     [active, setActive] = useState("");
@@ -110,23 +111,29 @@ export default function DesignWorkspace({ id }: { id?: string }) {
   }, []);
   useEffect(() => {
     const abort = new AbortController();
+    const timeout = window.setTimeout(() => {
+      setError('A conexão demorou demais. Tente novamente.');
+      if (id) setLoadError('A conexão demorou demais.');
+      abort.abort();
+    }, 15000);
     current.current = null;
     setState(null);
     setError("");
+    setLoadError("");
     if (id)
       void api<DesignState>(`/designs/${id}`, { signal: abort.signal })
         .then(adopt)
         .catch((e) => {
-          if (!abort.signal.aborted) setError(e.message);
-        });
+          if (!abort.signal.aborted) {setError(e.message);setLoadError(e.message);}
+        }).finally(() => window.clearTimeout(timeout));
     else
       void api<{ items: Listed[] }>("/designs", { signal: abort.signal })
         .then((value) => setItems(value.items))
         .catch((e) => {
           if (!abort.signal.aborted) setError(e.message);
-        });
-    return () => abort.abort();
-  }, [id, adopt]);
+        }).finally(() => window.clearTimeout(timeout));
+    return () => {window.clearTimeout(timeout);abort.abort();};
+  }, [id, adopt, loadAttempt]);
   const perform = useCallback(
     async (path: string, payload: Record<string, unknown>) => {
       if (pending.current)
@@ -775,7 +782,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
   return (
     <div className="design-workspace">
       <header className="design-topbar">
-        <a href={id ? "#/design" : "#/overview"}>
+        <a href="#/agent" aria-label="Voltar para o agente">
           <ArrowLeft size={18} />
           <span>
             outdeck <b>DESIGN</b>
@@ -1011,6 +1018,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
               </div>
               <div className="design-chat-dock" hidden={tab!=='chat'}>
                 <AgentPanel designId={doc.id} selected={selected} activeArtboard={board?.id}
+                  initialRequest={initialRequest?.designId === doc.id ? initialRequest : null} onInitialConsumed={onInitialConsumed}
                   onComplete={()=>{if(firstCreated.current){setActive(firstCreated.current);select([]);firstCreated.current=null;}}}
                   adopt={(next)=>{
                     const previous=current.current?.document;
@@ -1159,7 +1167,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
         </>
       ) : (
         <div className="design-loading">
-          {error ? "Documento indisponível." : "Abrindo seu canvas…"}
+          {loadError ? <><p>Documento indisponível. {initialRequest ? 'Sua mensagem continua preservada.' : 'Tente abrir novamente.'}</p><button type="button" onClick={() => setLoadAttempt(value => value + 1)}>Tentar novamente</button></> : "Abrindo seu canvas…"}
         </div>
       )}
     </div>
