@@ -24,7 +24,7 @@ import {directionSchema,makeProposal,planHash,proposalReply,type ArtDirection,ty
 import {selectChatVisualReferences,type ChatVisualReference} from './design-briefing-model.js';
 import {scenePlanSchema,compileScene,type ScenePlan} from './design-scene.js';
 import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './design-formats.js';
-import {requestedDesignCount} from './design-creation-count.js';
+import {enumeratedDesignCount,requestedDesignCount} from './design-creation-count.js';
 import {extendDesignBrief} from './design-conversation.js';
 import {allowsInventedData,assertFactualClaims,assertSceneFactualClaims,correctSceneTypos,correctSourceTypos} from './design-claims.js';
 import {isDesignExtension,executeDesignExtension} from './design-tool-extensions.js';
@@ -75,6 +75,14 @@ export interface AgentContext {
   generation_plan?: {
     request_id: string;
     count: number;
+    /** Present only when the user did not fix a quantity: the model may choose
+     * any page count in this range to cover the whole request. */
+    count_min?: number;
+    count_max?: number;
+    /** Redesign: each new page replaces the existing page at the same index
+     * after the approved proposal is fully built. */
+    replace_artboard_ids?: string[];
+    redesign?: {pages:Array<{artboard_id:string;name:string;width:number;height:number;texts:Array<{role?:string;text:string}>}>};
     width: number;
     height: number;
     title: string;
@@ -333,11 +341,37 @@ function newGenerationPlan(input:AgentInput,brief:string|undefined,suggestion:Cr
   const requestText=/^(?:pode\s+)?(?:criar|crie|gere|gerar|monte|montar|faca|fazer)[.!\s]*$/.test(message)?normalize(brief??message):message;
   const requestedFormat=/\b(deck|apresentacao|presentation|slides?|post|arte|carrossel|instagram|story|stories|reels)\b/.exec(requestText)?.[1];
   const formats=requestedDesignFormats(requestText);
-  const count=requestedDesignCount(requestText) ?? (formats.length>1?formats.length:suggestion.count ?? (requestedFormat==='carrossel'?5:/^(?:apresentacao|presentation|deck|slides?)$/.test(requestedFormat??'')||suggestion.format==='presentation'?6:1));
+  const explicit=requestedDesignCount(requestText) ?? (formats.length>1?formats.length:undefined);
+  const outlined=explicit===undefined?enumeratedDesignCount(input.message)??(requestText!==message?enumeratedDesignCount(brief??''):undefined):undefined;
+  const count=explicit ?? outlined ?? suggestion.count ?? (requestedFormat==='carrossel'?5:/^(?:apresentacao|presentation|deck|slides?)$/.test(requestedFormat??'')||suggestion.format==='presentation'?6:1);
+  // A quantity the user wrote (or several formats) is exact. A numbered outline
+  // sets a minimum: the user may also ask for extra slides for tables or steps.
+  // Without either, the model sizes the piece to its content instead of a fixed default.
+  const range=explicit!==undefined?{}:{count_min:outlined??1,count_max:MAX_ARTBOARDS};
   if(count<1||count>MAX_ARTBOARDS)throw new DesignError(422,'DESIGN_PAGE_LIMIT',`Crie de 1 a ${MAX_ARTBOARDS} pranchetas por pedido; para mais, peça em partes (por exemplo, “continue com as próximas”).`);
   const portrait=/^(?:story|stories|reels)$/.test(requestedFormat??'')||/\b(?:formato|orientacao)\s+vertical\b/.test(message)||(!requestedFormat&&suggestion.format==='portrait');
   const square=/^(?:post|carrossel|instagram)$/.test(requestedFormat??'')||/\b(?:formato\s+)?quadrad[oa]\b/.test(message)||(!requestedFormat&&suggestion.format==='square');
-  return {request_id:input.message_id,count,width:formats[0]?.width??(square||portrait?1080:1600),height:formats[0]?.height??(portrait?1920:square?1080:900),formats,title:''};
+  return {request_id:input.message_id,count,...range,width:formats[0]?.width??(square||portrait?1080:1600),height:formats[0]?.height??(portrait?1920:square?1080:900),formats,title:''};
+}
+/** A redesign keeps page order, size and wording; only the visual treatment is new. */
+function redesignPlan(requestId:string,document:DesignDocument,pages:Artboard[]):NonNullable<AgentContext['generation_plan']>{
+  const ordered=(board:Artboard)=>Object.values(document.nodes).filter(node=>node.artboard_id===board.id&&node.kind==='text'&&node.visible!==false)
+    .sort((a,b)=>a.frame.y-b.frame.y||a.frame.x-b.frame.x)
+    .map(node=>({...(node.metadata?.semantic_role?{role:String(node.metadata.semantic_role)}:{}),text:node.kind==='text'?node.text.runs.map(run=>run.text).join('').slice(0,2000):''}))
+    .filter(item=>item.text.trim());
+  const sizes=new Set(pages.map(board=>`${Math.round(board.frame.w)}x${Math.round(board.frame.h)}`));
+  return {request_id:requestId,count:pages.length,width:pages[0].frame.w,height:pages[0].frame.h,title:'',
+    formats:sizes.size>1?pages.map(board=>({width:board.frame.w,height:board.frame.h,unit:'px',source:`página existente “${board.name}”`})):[],
+    replace_artboard_ids:pages.map(board=>board.id),
+    redesign:{pages:pages.map(board=>({artboard_id:board.id,name:board.name,width:board.frame.w,height:board.frame.h,texts:ordered(board)}))}};
+}
+/** Exact quantities stay exact; a flexible plan adopts the proposed count. */
+function acceptPageCount(plan:NonNullable<AgentContext['generation_plan']>,proposed:number,unit:'slides'|'pranchetas'){
+  if(plan.count_min!==undefined&&plan.count_max!==undefined){
+    if(proposed<plan.count_min||proposed>plan.count_max)throw new DesignError(422,'DESIGN_PAGE_COUNT',plan.count_min>1?`O pedido lista ${plan.count_min} tópicos de página. Prepare de ${plan.count_min} a ${plan.count_max} ${unit}, sem omitir nenhum tópico.`:`Prepare de 1 a ${plan.count_max} ${unit}, o suficiente para cobrir todo o conteúdo pedido.`);
+    plan.count=proposed;return;
+  }
+  if(proposed!==plan.count)throw new DesignError(422,'DESIGN_PAGE_COUNT',`Prepare exatamente ${plan.count} ${unit}, como solicitado no contexto.`);
 }
 export async function runDesignAgentTurn(
   turn: DesignAgentTurn,
@@ -424,6 +458,17 @@ export async function runDesignAgentTurn(
   const localScope=/\b(?:nest[ea]|dest[ea]|ness[ea]|dess[ea])\s+(?:slide|pagina|objeto|card)|\b(?:slide|pagina)\s+atual|selecionad[oa]/.test(message);
   const globalStyle=!explicitBoard&&!localScope&&!semanticTextRoles.length&&/\b(?:troque|mude|altere|ajuste|quero|use|aplique)\b/.test(message)&&/\b(?:paleta|fontes?|tipografia|identidade visual|estilo da apresentacao)\b/.test(message);
   const all = input.scope==='document'||/\b(?:todos?(?:\s+os)?\s+slides|todas?(?:\s+as)?\s+(?:paginas|pranchetas)|(?:deck|documento|apresentacao)\s+inteir[oa])\b/.test(message)||(input.scope!=='page'&&input.scope!=='selection'&&globalStyle);
+  // "Não gostei do design, deixe mais moderno" asks for a new visual treatment of
+  // existing pages, not a text edit or a new deck. Element-specific requests keep
+  // their direct tools. Only free composition can rebuild pages faithfully.
+  const elementNoun=/\b(?:titulo|subtitulo|texto|fonte|foto|imagem|icone|grafico|tabela|card|cartao|botao|logo|logotipo|cor|cores|paleta|fundo|borda|sombra|seta|linha)\b/.test(message);
+  const restyleWords=/\b(?:mais\s+)?(?:modern[oa]s?|bonit[oa]s?|profissiona(?:l|is)|elegantes?|clean|limp[oa]s?|minimalistas?|sofisticad[oa]s?|criativ[oa]s?|impactantes?|premium|arrojad[oa]s?|ousad[oa]s?|atua(?:l|is)|chamativ[oa]s?|atraentes?|dinamic[oa]s?)\b/.test(message);
+  const restyleVerb=/\b(?:nao\s+gostei|nao\s+curti|nao\s+ficou|ficou\s+(?:feio|ruim|simples|basico|sem\s+graca|apagado)|deixe|deixa|torne|torna|melhore|melhora|quero|gostaria|faca|faz)\b/.test(message);
+  const redoDesign=/\b(?:refaca|refazer|refaz|redesenhe|redesenhar|recrie|recriar|repagine|repaginar|reformule)\b/.test(message)&&/\b(?:design|visual|layout|estilo|slides?|paginas?|pranchetas?|apresentacao|deck|tudo|arte)\b/.test(message);
+  const redesign=process.env.DESIGN_FREE_COMPOSITION==='1'&&!creation&&!pendingProposal&&!input.proposal_action&&!discussionOnly&&!negatedCreation&&!historyIntent&&!deliveryIntent
+    &&!semanticTextRoles.length&&!elementNoun&&input.scope!=='selection'&&!(input.selection_ids?.length)&&Object.keys(state.document.nodes).length>0
+    &&(redoDesign||(restyleVerb&&restyleWords));
+  if(redesign){generation=true;expectedMutation=true;}
   const createdBoards = new Set<string>(
     continuation
       ? (task.context.generation_artboard_ids ?? []).filter((id) =>
@@ -597,11 +642,16 @@ export async function runDesignAgentTurn(
       if(resources.operations.length)await commit(resources.operations,'Registrar os recursos da direção aprovada');
       if(plan.deck_title&&/^(?:novo|nova|sem titulo|untitled)/.test(normalize(state.document.title)))await commit([{op:'document.title',title:plan.deck_title}],'Dar nome ao projeto');
       const compiled=plan.compiled_boards??compileScene(state.document,resources.scene,plan.request_id,task.id);
+      const replaced=plan.replace_artboard_ids??[];
       for(const [index,part]of compiled.entries()){
         cancelled(signal);
         const existing=state.document.artboards.find(b=>b.id===part.board.id);
         if(existing?.metadata?.generation_complete===true)continue;
-        if(!existing)await commit([part.operations[0]],`Preparar prancheta ${index+1}: ${part.board.name}`);
+        // A redesigned page is inserted just before the page it replaces, so the
+        // final order matches the original deck once the old page is removed.
+        const position=replaced[index]?state.document.artboards.findIndex(b=>b.id===replaced[index]):-1;
+        const add=part.operations[0].op==='artboard.add'&&position>=0?{...part.operations[0],index:position}:part.operations[0];
+        if(!existing)await commit([add],`Preparar prancheta ${index+1}: ${part.board.name}`);
         else if(existing.metadata?.generation_request_id!==plan.request_id||existing.metadata?.generation_task_id!==task.id){
           if(Object.keys(state.document.nodes).some(id=>state.document.nodes[id].artboard_id===existing.id))throw new DesignError(409,'DESIGN_SCENE_CONFLICT','A prancheta mudou durante a criação. Preservei os objetos existentes.');
           await commit([part.operations[0]],`Preparar prancheta ${index+1}`);
@@ -613,11 +663,18 @@ export async function runDesignAgentTurn(
         else for(let at=0;at<missing.length;at+=10)await commit(missing.slice(at,at+10),`Construir objetos ${at+1}–${Math.min(at+10,missing.length)} da arte ${index+1}`);
         const current=state.document.artboards.find(b=>b.id===part.board.id)!;await commit([{op:'artboard.replace',artboard:{...current,metadata:{...current.metadata,generation_complete:true}}}],`Concluir arte ${index+1}: ${part.board.name}`);
       }
+      // Replace only after every new page is complete: an interrupted build never
+      // leaves the deck without its original pages. History can restore them.
+      for(const [index,oldId]of replaced.entries()){
+        const old=state.document.artboards.find(b=>b.id===oldId),fresh=state.document.artboards.find(b=>b.id===compiled[index]?.board.id);
+        if(!old||!fresh)continue;
+        await commit([{op:'artboard.remove',id:old.id,cascade:true},{op:'artboard.replace',artboard:{...fresh,frame:{...fresh.frame,x:old.frame.x,y:old.frame.y}}}],`Substituir “${old.name}” pelo novo design`);
+      }
       emit('activity',{phase:'review',label:'Conferindo recursos, geometria e legibilidade dos textos'});
       task.context.quality_review=await reviewDesign(state.document,compiled.map(part=>part.board.id));
       task.context.composition_review=reviewComposition(state.document,compiled.map(part=>part.board.id));await setTask();
       const warnings=task.context.quality_review.warnings+task.context.composition_review.issues.length;
-      appliedDescriptions.push(`Criei ${plan.scene.artboards.length} arte(s) com composição livre e objetos editáveis.${task.context.quality_review.errors||warnings?` A revisão apontou ${task.context.quality_review.errors} erro(s) e ${warnings} aviso(s) para conferir.`:''}`);return;
+      appliedDescriptions.push(`${replaced.length?`Redesenhei ${replaced.length} página(s) com o conteúdo original e objetos editáveis. As páginas anteriores podem ser recuperadas pelo histórico (desfazer).`:`Criei ${plan.scene.artboards.length} arte(s) com composição livre e objetos editáveis.`}${task.context.quality_review.errors||warnings?` A revisão apontou ${task.context.quality_review.errors} erro(s) e ${warnings} aviso(s) para conferir.`:''}`);return;
     }
     if(!plan.recipes)return;
     if(plan.deck_title&&/^(?:novo|nova|sem titulo|untitled)/.test(normalize(state.document.title)))await commit([{op:'document.title',title:plan.deck_title}],'Dar nome à apresentação');
@@ -986,6 +1043,17 @@ export async function runDesignAgentTurn(
         task.context.generation_plan = newGenerationPlan(input,task.context.brief);
         // Persist the plan before the first page. A disconnected turn can resume missing indexes.
         await setTask();
+      }else if(redesign){
+        // The whole presentation unless the user pointed to a page or chose page scope.
+        const onePage=Boolean(target&&(explicitBoard||localScope||input.scope==='page'));
+        const pages=state.document.artboards.filter(board=>onePage?board.id===target:true);
+        if(!pages.length)return finish('Em qual página você quer aplicar o novo visual?','waiting');
+        if(pages.some(board=>board.locked))return finish('Há páginas bloqueadas neste alcance. Desbloqueie-as ou indique qual página redesenhar.','waiting');
+        if(pages.length>MAX_ARTBOARDS)return finish(`Posso redesenhar até ${MAX_ARTBOARDS} páginas por vez. Indique quais páginas quer refazer primeiro.`,'waiting');
+        task.context.generation_pending=true;delete task.context.creative_draft;task.context.generation_artboard_ids=[];
+        task.context.generation_plan=redesignPlan(input.message_id,state.document,pages);
+        await setTask();
+        emit('activity',{phase:'scope',label:pages.length>1?`Redesenhando as ${pages.length} páginas com o conteúdo atual`:'Redesenhando a página com o conteúdo atual'});
       }
       await readVisualReferences();
       const plan = task.context.generation_plan;
@@ -1113,7 +1181,11 @@ export async function runDesignAgentTurn(
       allowed_artboard_ids: allowedBoards(),
       pending_chart: task.context.pending_chart,
       synthetic_consent: task.context.synthetic_consent,
-      document: sceneBrief(state.document, generation || all ? undefined : target,textEditOnly?semanticTextRole:undefined),
+      // A redesign receives the old pages as content (creation_request.redesign).
+      // Their object geometry would only anchor the model to the rejected design.
+      document: task.context.generation_plan?.redesign&&generation
+        ? sceneBrief(state.document,undefined,undefined,{offset:0,limit:0})
+        : sceneBrief(state.document, generation || all ? undefined : target,textEditOnly?semanticTextRole:undefined),
       edit_scope:generation||all?'document':input.scope??'page',
       reference_ideas:referenceIdeas,
       reference_guided_creation:generation&&process.env.DESIGN_FREE_COMPOSITION==='1'&&[...referenceIdeas,...visualReferences].some(source=>Array.isArray((source as any).studies)||(source as any).anatomy)&&/refer[eê]ncia|inspirad|reference/.test((task.context.brief??input.message).toLowerCase()),
@@ -1225,7 +1297,7 @@ export async function runDesignAgentTurn(
           }else if(tool.name==='compose_scene'){
             const plan=task.context.generation_plan;
             if(!generation||!plan)throw new DesignError(422,'DESIGN_SCENE_REQUEST','Peça a criação de uma arte ou apresentação para preparar uma cena livre.');
-            if(tool.artboards.length!==plan.count)throw new DesignError(422,'DESIGN_PAGE_COUNT',`Prepare exatamente ${plan.count} pranchetas.`);
+            acceptPageCount(plan,tool.artboards.length,'pranchetas');
             await recoverSceneSvgs(tool,state.document,proposedSvgs);
             correctSceneTypos(tool,factualSources());if(!inventedDataAllowed())assertSceneFactualClaims(tool,factualSources());
             const {name,...raw}=tool;const resources=await prepareSceneResources(state.document,scenePlanSchema.parse(raw),async image=>{
@@ -1297,14 +1369,15 @@ export async function runDesignAgentTurn(
               task.context.proposal=makeProposal(plan,state.document.version,(task.context.proposal?.revision??0)+1,referenceIdeas.map(({id,revision,title})=>({id,revision,title})));
               if(previews)task.context.proposal.previews=previews;
               delete task.context.last_failure;
-              return finish(`${task.context.proposal.summary}\n\n${previews?'Preparei as imagens para você revisar a composição antes de aprovar.':`Preparei ${scene.artboards.length} composição(ões) livre(s). Aprove a direção para construir.`}`,'waiting');
+              const replacing=plan.replace_artboard_ids?.length?`\n\nAo aprovar, ${plan.replace_artboard_ids.length>1?`as ${plan.replace_artboard_ids.length} páginas atuais serão substituídas`:'a página atual será substituída'} por esta versão, na mesma ordem e com o mesmo conteúdo.`:'';
+              return finish(`${task.context.proposal.summary}\n\n${previews?'Preparei as imagens para você revisar a composição antes de aprovar.':`Preparei ${scene.artboards.length} composição(ões) livre(s). Aprove a direção para construir.`}${replacing}`,'waiting');
             }
             await composePlannedSlides();results.push({tool:tool.name,ok:true,created:scene.artboards.length});
           }else if(tool.name==='compose_deck'){
             if(process.env.DESIGN_FREE_COMPOSITION==='1')throw new DesignError(422,'DESIGN_FREE_COMPOSITION','Use compose_scene com posições e objetos próprios; os layouts são atalhos opcionais.');
             const plan=task.context.generation_plan;
             if(!generation||!plan||createdBoards.size)throw new DesignError(422,'DESIGN_TOOL_SCOPE','A apresentação já existe. Use compose_slide ou edit_text.');
-            if(tool.slides.length!==plan.count)throw new DesignError(422,'DESIGN_PAGE_COUNT',`Prepare exatamente ${plan.count} slides, como solicitado no contexto.`);
+            acceptPageCount(plan,tool.slides.length,'slides');
             {const fix=(v:string)=>correctSourceTypos(v,factualSources());tool.title=fix(tool.title);for(const slide of tool.slides){slide.title=fix(slide.title);slide.subtitle=fix(slide.subtitle);if(slide.kicker)slide.kicker=fix(slide.kicker);for(const item of slide.items){item.title=fix(item.title);item.body=fix(item.body);}}}
             if(!inventedDataAllowed())assertFactualClaims([tool.title,tool.direction?.concept??'',tool.direction?.imagery??'',tool.direction?.rhythm??'',...tool.slides.flatMap(slide=>[slide.title,slide.subtitle,slide.kicker??'',...slide.items.flatMap(item=>[item.title,item.body])])],factualSources());
             if(tool.slides.length>3&&new Set(tool.slides.map(s=>s.layout)).size<3)throw new DesignError(422,'DESIGN_LAYOUT_VARIETY','Use pelo menos três layouts diferentes.');
@@ -1659,7 +1732,7 @@ Para apresentações sobre o próprio OutDeck, use benefícios concretos: conver
 Escreva no idioma do usuário, em português do Brasil por padrão. Cada slide exige subtítulo útil. Nos layouts split/cards/steps escreva 2–4 pontos com explicações; o servidor não inventa texto para preencher campos ausentes. Se o usuário disser que um título não faz sentido, reescreva a mensagem central com um benefício concreto, em vez de apenas trocar um adjetivo ou traduzir.
 Ferramentas (nomes e propriedades exatas):
 - apply_operations {summary,operations:[Operation]}: lote atômico de até 300 operações do contrato outdeck.design/1. Operações: document.title {title}, artboard.add/replace {artboard}, node.add/replace {node}, node.update {id,patch}, node.remove {id,cascade?}. O servidor escolhe ator, versão, escopo e permissões. Não defina locked/user_edited. Não apague conteúdo fora do pedido. Nenhum asset.put/font.put/dataset.put por esta ferramenta.
-- compose_deck {title,theme:citrus|ink|coral,slides:[{layout:cover|split|cards|statement|steps|closing,title,subtitle?,kicker?,items?:[{title,body?}]}]}: principal ferramenta de criação. Use exatamente creation_request.count slides. Sem quantidade explícita, uma apresentação tem seis slides. Escreva uma narrativa específica: capa, problema, proposta, recursos/benefícios, como funciona e fechamento. Varie pelo menos três layouts. Títulos curtos; nunca copie o briefing no título. citrus é claro e vibrante; ink é sóbrio e escuro; coral é acolhedor e criativo. O servidor monta os slides um a um com objetos editáveis.
+- compose_deck {title,theme:citrus|ink|coral,slides:[{layout:cover|split|cards|statement|steps|closing,title,subtitle?,kicker?,items?:[{title,body?}]}]}: principal ferramenta de criação. Quantidade: sem count_min/count_max em creation_request, use exatamente creation_request.count slides. Com count_min/count_max, escolha a quantidade nesse intervalo para cobrir todo o conteúdo pedido (count é só uma sugestão): cada tópico numerado pelo usuário precisa de pelo menos um slide próprio, na mesma ordem, e nenhum tópico pode ser omitido ou fundido. Escreva uma narrativa específica: capa, problema, proposta, recursos/benefícios, como funciona e fechamento. Varie pelo menos três layouts. Títulos curtos; nunca copie o briefing no título. citrus é claro e vibrante; ink é sóbrio e escuro; coral é acolhedor e criativo. O servidor monta os slides um a um com objetos editáveis.
 - edit_text {role:title|subtitle|body|selected|document_title,text,node_id?,artboard_id?}: principal ferramenta de texto. “Mude o título, não faz sentido” pede um título melhor inferido do contexto: use role=title, não exija seleção. Não invente IDs. Um pedido de título prevalece sobre uma seleção acidental de imagem ou forma. document_title só muda o nome do arquivo quando explicitamente pedido.
 - compose_slide {slide:{layout,title,subtitle?,kicker?,items?},theme?,artboard_id?}: redesenha uma página autorizada. Para uma troca de título use edit_text, sem reconstruir o slide.
 - compose_chart {artboard_id,chart_type:bar|line|pie,title,frame?:{x,y,w,h},dataset_id? OU data:{categories,series:[{name,values}]},synthetic:false,group_id?}. Dados inventados exigem consentimento explícito neste alvo. Fictícios recebem rótulo visível. Dados fornecidos precisam coincidir com o JSON do usuário. Use dataset_id para dados já registrados.

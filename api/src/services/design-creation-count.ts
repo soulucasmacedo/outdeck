@@ -8,3 +8,13 @@ export function requestedDesignCount(value:string):number|undefined {
  const matches=[...text.matchAll(expression)].map(match=>({value:/^\d+$/.test(match[1])?Number(match[1]):words[match[1]],article:match[1]==='um'||match[1]==='uma'}));
  return matches.filter(match=>!match.article).at(-1)?.value??matches.at(0)?.value;
 }
+/** A numbered outline ("1. Objetivo … 10. Checklist") in a page-oriented request
+ * lists the pages the user expects. Only a sequential list starting at 1 counts,
+ * so numbers inside prose, prices or dates are never read as pages. */
+export function enumeratedDesignCount(value:string):number|undefined {
+ const text=value.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+ if(!/\b(?:slides?|paginas?|pranchetas?|apresentacao|deck|carrossel|cards?\s+do\s+carrossel)\b/.test(text))return;
+ let next=1;
+ for(const match of text.matchAll(/(?:^|\n)[ \t]*(\d{1,2})[.)][ \t]+\S/g))if(Number(match[1])===next)next++;
+ return next>2?next-1:undefined;
+}
