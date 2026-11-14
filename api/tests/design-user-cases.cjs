@@ -144,3 +144,48 @@ test('an element-specific style request keeps the direct editing route',async t=
   }});
   assert.equal(f.task.context.generation_plan?.replace_artboard_ids,undefined);
 });
+
+test('a long deck arrives in batches and becomes one proposal without resending accepted pages',async t=>{
+  freeMode(t);
+  const f=await fixture();const sizes=[3,3,1];let calls=0;
+  const result=await f.run('Crie 7 slides sobre o fluxo de captação',{model:async messages=>{
+    const request=lastContext(messages).creation_request,already=calls?sizes.slice(0,calls).reduce((a,b)=>a+b,0):0;
+    assert.equal(request.scene_batch,undefined,'Accepted pages stay on the server.');
+    if(already)assert.match(lastTool(messages),new RegExp(`"received":${already}`));
+    const batch=Array.from({length:sizes[calls]},(_,i)=>board('Etapa '+(already+i+1),['Etapa '+(already+i+1),'Orientação curta.']));calls++;
+    return scene('Fluxo de captação',batch);
+  }});
+  assert.equal(calls,3,JSON.stringify({result,failure:f.task.context.last_failure}));assert.equal(result.status,'waiting');assert.equal(f.task.context.proposal.slides.length,7);
+  assert.equal(f.task.context.generation_plan.scene_batch,undefined);
+  await f.run('aprovo');
+  assert.deepEqual(f.state.document.artboards.map(b=>b.name),Array.from({length:7},(_,i)=>'Etapa '+(i+1)));
+});
+
+test('a turn that runs out of model calls keeps the accepted batches for “continue”',async t=>{
+  freeMode(t);
+  const old=process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN;process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN='2';
+  t.after(()=>{if(old===undefined)delete process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN;else process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN=old;});
+  const f=await fixture();let calls=0;
+  const page=n=>board('Etapa '+n,['Etapa '+n,'Orientação curta.']);
+  const first=await f.run('Crie 7 slides sobre o fluxo de captação',{model:async()=>{calls++;return scene('Fluxo',calls===1?[page(1),page(2),page(3)]:[page(4),page(5),page(6)]);}});
+  assert.equal(first.status,'waiting');assert.match(first.reply,/6 de 7 páginas/);assert.match(first.reply,/continue/);
+  const second=await f.run('continue',{model:async messages=>{
+    calls++;assert.deepEqual(lastContext(messages).creation_request.received_pages,[1,2,3,4,5,6].map(n=>'Etapa '+n));
+    return scene('Fluxo',[page(7)]);
+  }});
+  assert.equal(calls,3);assert.equal(second.status,'waiting');assert.equal(f.task.context.proposal.slides.length,7);
+});
+
+test('invented data is rejected in its own batch, and only that batch is resent',async t=>{
+  freeMode(t);
+  const f=await fixture();let calls=0;
+  const page=(n,extra='Orientação curta.')=>board('Etapa '+n,['Etapa '+n,extra]);
+  const result=await f.run('Crie 4 slides sobre o fluxo de captação',{model:async messages=>{
+    calls++;
+    if(calls===1)return scene('Fluxo',[page(1),page(2)]);
+    if(calls===2)return scene('Fluxo',[page(3,'Ligue para (11) 98765-4321.'),page(4)]);
+    assert.match(lastTool(messages),/DESIGN_FACT_UNSOURCED/);assert.match(lastTool(messages),/"received":2/);
+    return scene('Fluxo',[page(3),page(4)]);
+  }});
+  assert.equal(calls,3,JSON.stringify({calls,texts:f.task.context.proposal?.slides,failure:f.task.context.last_failure}));assert.equal(result.status,"waiting");assert.equal(f.task.context.proposal.slides.length,4);
+});

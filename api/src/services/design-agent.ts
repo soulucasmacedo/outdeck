@@ -82,6 +82,8 @@ export interface AgentContext {
     /** Redesign: each new page replaces the existing page at the same index
      * after the approved proposal is fully built. */
     replace_artboard_ids?: string[];
+    /** Pages received so far when a long piece arrives in several compose_scene calls. */
+    scene_batch?: ScenePlan;
     redesign?: {pages:Array<{artboard_id:string;name:string;width:number;height:number;texts:Array<{role?:string;text:string}>}>};
     width: number;
     height: number;
@@ -364,6 +366,14 @@ function redesignPlan(requestId:string,document:DesignDocument,pages:Artboard[])
     formats:sizes.size>1?pages.map(board=>({width:board.frame.w,height:board.frame.h,unit:'px',source:`página existente “${board.name}”`})):[],
     replace_artboard_ids:pages.map(board=>board.id),
     redesign:{pages:pages.map(board=>({artboard_id:board.id,name:board.name,width:board.frame.w,height:board.frame.h,texts:ordered(board)}))}};
+}
+const SCENE_BATCH_MAX=4;
+/** Later batches keep the first title and direction; resources are shared by ID. */
+function mergeSceneBatch(first:ScenePlan|undefined,next:ScenePlan):ScenePlan{
+  if(!first)return next;
+  const byId=<T extends {id:string}>(items:T[],kind:string)=>{const seen=new Map<string,T>();for(const item of items){const known=seen.get(item.id);if(known&&JSON.stringify(known)!==JSON.stringify(item))throw new DesignError(422,'DESIGN_SCENE_IDS',`O recurso ${kind} “${item.id}” foi declarado com conteúdo diferente em outro lote. Use IDs únicos.`);seen.set(item.id,item);}return [...seen.values()];};
+  const a=first.resources,b=next.resources;
+  return {...first,resources:a||b?{fonts:[...new Set([...(a?.fonts??[]),...(b?.fonts??[])])],svgs:byId([...(a?.svgs??[]),...(b?.svgs??[])],'SVG'),images:byId([...(a?.images??[]),...(b?.images??[])],'de imagem')}:undefined,artboards:[...first.artboards,...next.artboards]};
 }
 /** Exact quantities stay exact; a flexible plan adopts the proposed count. */
 function acceptPageCount(plan:NonNullable<AgentContext['generation_plan']>,proposed:number,unit:'slides'|'pranchetas'){
@@ -1198,7 +1208,8 @@ export async function runDesignAgentTurn(
       pending_direction:task.context.proposal?.status==='proposed'?task.context.proposal:undefined,
       text_edit_only:textEditOnly,
       already_committed:receipts.map((r)=>({version:r.version,changed:r.changed})),
-      creation_request:generation?task.context.generation_plan:undefined,
+      // Accepted batches stay on the server; the model only needs to know what arrived.
+      creation_request:generation&&task.context.generation_plan?(({scene_batch,...plan})=>({...plan,...(scene_batch?{received_pages:scene_batch.artboards.map(board=>board.name)}:{})}))(task.context.generation_plan):undefined,
       creation_starter:false,
       explicit_text_role:semanticTextRole,
       explicit_text_roles:semanticTextRoles,
@@ -1297,10 +1308,22 @@ export async function runDesignAgentTurn(
           }else if(tool.name==='compose_scene'){
             const plan=task.context.generation_plan;
             if(!generation||!plan)throw new DesignError(422,'DESIGN_SCENE_REQUEST','Peça a criação de uma arte ou apresentação para preparar uma cena livre.');
-            acceptPageCount(plan,tool.artboards.length,'pranchetas');
-            await recoverSceneSvgs(tool,state.document,proposedSvgs);
-            correctSceneTypos(tool,factualSources());if(!inventedDataAllowed())assertSceneFactualClaims(tool,factualSources());
-            const {name,...raw}=tool;const resources=await prepareSceneResources(state.document,scenePlanSchema.parse(raw),async image=>{
+            // Long pieces may arrive in batches: smaller responses stay within the
+            // provider's output and time limits. Each batch passes the same checks as
+            // a full scene, so an accepted batch never needs to be sent again. A
+            // complete resend replaces earlier batches. Only a small submission is a
+            // batch: a large incomplete one usually means merged or dropped topics.
+            const pending=plan.scene_batch,required=plan.count_min??plan.count;
+            const {name:_sceneTool,...part}=tool;
+            const base=pending&&part.artboards.length<required?pending:undefined,already=base?.artboards.length??0,received=already+part.artboards.length;
+            const isBatch=received<required&&(Boolean(base)||part.artboards.length<=SCENE_BATCH_MAX);
+            const candidate=isBatch?part:mergeSceneBatch(base,part);
+            const formats=isBatch&&(plan.formats?.length??0)>1?plan.formats!.slice(already,received):plan.formats;
+            if(!isBatch)acceptPageCount(plan,candidate.artboards.length,'pranchetas');
+            const sceneTool={name:'compose_scene' as const,...candidate};
+            await recoverSceneSvgs(sceneTool,state.document,proposedSvgs);
+            correctSceneTypos(sceneTool,factualSources());if(!inventedDataAllowed())assertSceneFactualClaims(sceneTool,factualSources());
+            const {name,...raw}=sceneTool;const resources=await prepareSceneResources(state.document,scenePlanSchema.parse(raw),async image=>{
               const key=image.source+':'+image.id;if(preparedImages.has(key))return preparedImages.get(key)!;
               const asset=await resolveDesignImage(image,{document:()=>state.document,principal:turn.principal,message:input.message,media:deps.media,canImportPhoto:id=>searched.has(id)});preparedImages.set(key,asset);return asset;
             },undefined,signal);let scene=resources.scene;
@@ -1308,7 +1331,7 @@ export async function runDesignAgentTurn(
             if(scene.artboards.some(board=>board.intent?.reference_adaptations.some(link=>!sourceIds.has(link.reference_id))))throw new DesignError(422,'DESIGN_COMPOSITION_SOURCE','A adaptação deve citar uma referência realmente fornecida neste contexto. Não invente IDs ou atribuições.');
             const title=scene.artboards[0].nodes.find(node=>node.kind==='text'&&node.role==='title')??scene.artboards[0].nodes.find(node=>node.kind==='text');
             if(normalize(scene.title)===normalize(input.message)||title?.text&&normalize(title.text)===normalize(input.message))throw new DesignError(422,'DESIGN_BRIEF_AS_TITLE','Escreva um título editorial curto; o briefing é contexto, não o título da arte.');
-            assertSceneFormats(scene.artboards,plan.formats);
+            assertSceneFormats(scene.artboards,formats);
             let compiled=compileScene(resources.document,scene,plan.request_id,task.id);
             let preview=await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:[...resources.operations,...compiled.flatMap(part=>part.operations)]},signal);
             if(!preview.document)throw new DesignError(502,'DESIGN_SCENE_PREVIEW','O núcleo não confirmou a prévia da composição.');
@@ -1333,6 +1356,14 @@ export async function runDesignAgentTurn(
               if(overflow.length)throw new DesignError(422,'DESIGN_SCENE_TYPOGRAPHY',`A prévia detectou texto cortado: ${overflow.slice(0,6).map(issue=>`${preview.document!.nodes[issue.node_id!]?.metadata?.scene_node_id}: ${issue.message}`).join(' ')} Ajuste quebras, tamanho ou quadros sem remover a mensagem.`);
             }
             if(compositionReview.issues.length)emit('activity',{phase:'composition_review',label:`Prévia preparada com ${compositionReview.issues.length} observação(ões) de composição`,review:compositionReview});
+            if(isBatch){
+              if(visibleProblems.length)throw new DesignError(422,'DESIGN_COMPOSITION_MISMATCH',visibleProblems.slice(0,4).map(issue=>issue.message).join(' '));
+              const {name:_batch,...accepted}=sceneTool;
+              plan.scene_batch=mergeSceneBatch(base,accepted);await setTask();
+              emit('activity',{phase:'scene_batch',label:`Recebidas ${received} de ${required} pranchetas`});
+              results.push({tool:tool.name,ok:true,batch:{received,required,next_page:received+1},message:`Recebi e validei ${received} de ${required} pranchetas. Envie compose_scene somente com as próximas, a partir da prancheta ${received+1}, mantendo title e direction; não repita as anteriores.`});
+              continue;
+            }
             let converted=0;
             for(const [index,board]of scene.artboards.entries())for(const node of board.nodes){
               if(!node.text_rendering)continue;
@@ -1364,7 +1395,7 @@ export async function runDesignAgentTurn(
               throw new DesignError(422,'DESIGN_COMPOSITION_MISMATCH',visibleProblems.slice(0,4).map(issue=>issue.message).join(' '));
             }
             delete task.context.creative_draft;
-            plan.scene=scene;plan.resource_operations=resources.operations;plan.compiled_boards=compiled;delete plan.recipes;plan.deck_title=scene.title;plan.direction=scene.direction;
+            plan.scene=scene;plan.resource_operations=resources.operations;plan.compiled_boards=compiled;delete plan.recipes;delete plan.scene_batch;plan.deck_title=scene.title;plan.direction=scene.direction;
             if(process.env.DESIGN_ART_DIRECTION_APPROVAL==='1'){
               task.context.proposal=makeProposal(plan,state.document.version,(task.context.proposal?.revision??0)+1,referenceIdeas.map(({id,revision,title})=>({id,revision,title})));
               if(previews)task.context.proposal.previews=previews;
@@ -1638,7 +1669,8 @@ export async function runDesignAgentTurn(
       const creativeFailures=results.filter((r:any)=>r.ok===false&&/^DESIGN_COMPOSITION_|^DESIGN_SCENE_TYPOGRAPHY$|^DESIGN_SVG_|^DESIGN_FACT_UNSOURCED$/.test(r.code));
       if(creativeFailures.length){
         if(repeatedCreativeFailure||step===maxModelCalls-1)return finish(failureReply(),'waiting');
-        conversation.push({role:'user',content:'A prévia não foi aprovada: corrija as causas concretas retornadas pela ferramenta e reenvie a cena completa dentro do orçamento deste turno. Se um SVG estiver inválido, produza XML SVG completo e autocontido ou reconstrua o mesmo elemento com formas e caminhos nativos. Preserve o briefing; não repita a proposta recusada nem remova conteúdo para esconder um erro.'});continue;
+        const kept=task.context.generation_plan?.scene_batch?.artboards.length;
+        conversation.push({role:'user',content:`A prévia não foi aprovada: corrija as causas concretas retornadas pela ferramenta e reenvie ${kept?`somente as pranchetas a partir da ${kept+1} (as ${kept} primeiras já foram aceitas e guardadas)`:'a cena completa'} dentro do orçamento deste turno.`+' Se um SVG estiver inválido, produza XML SVG completo e autocontido ou reconstrua o mesmo elemento com formas e caminhos nativos. Preserve o briefing; não repita a proposta recusada nem remova conteúdo para esconder um erro.'});continue;
       }
       if(answer.done&&all&&semanticTextRoles.some(role=>role!=='document_title')&&!generation){
         const missing=state.document.artboards.flatMap(b=>semanticTextRoles.filter(role=>role!=='document_title'&&role!=='selected').flatMap(role=>{const n=resolveTextNode(state.document,b.id,role);return n&&!addressedTextIds.has(n.id)?[{artboard_id:b.id,node_id:n.id,role,locked:!!n.locked}]:[];}));
@@ -1646,6 +1678,13 @@ export async function runDesignAgentTurn(
           if(step===maxModelCalls-1||missing.some(n=>n.locked))return finish(`As alterações confirmadas foram salvas. Faltam ${missing.length} texto(s) do pedido global${missing.some(n=>n.locked)?'; há elementos bloqueados que precisam ser liberados':'; preciso concluir esses alvos antes de considerar o pedido completo'}.`,'waiting');
           conversation.push({role:'user',content:JSON.stringify({remaining_global_text_targets:missing,instruction:'O pedido inclui todas essas páginas. Execute edit_text com artboard_id para cada alvo restante, em um lote de chamadas. Não repita os já confirmados.'})});continue;
         }
+      }
+      // A partial batch is progress, not a finished or failed answer.
+      const batch=task.context.generation_plan?.scene_batch;
+      if(generation&&batch&&results.some((r:any)=>r.batch)){
+        const required=task.context.generation_plan!.count_min??task.context.generation_plan!.count;
+        if(step===maxModelCalls-1)return finish(`Preparei ${batch.artboards.length} de ${required} páginas da proposta e guardei esse progresso. Envie “continue” para eu preparar as restantes.`,'waiting');
+        continue;
       }
       const generationComplete=!generation||Boolean((task.context.generation_plan?.recipes||task.context.generation_plan?.scene)&&createdBoards.size===task.context.generation_plan.count);
       if (answer.done && !failures && (!expectedMutation || changed) && generationComplete) {

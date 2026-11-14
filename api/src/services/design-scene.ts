@@ -23,7 +23,7 @@ export const sceneNodeSchema=z.object({
 }).strict();
 export const scenePlanSchema=z.object({
  title:z.string().trim().min(1).max(120),direction:directionSchema,
- resources:z.object({fonts:z.array(z.preprocess(value=>typeof value==='string'&&value.startsWith('font:gf-')?value.slice(5):value,z.string().regex(/^(?:gf-[a-z0-9-]{1,100}|font:[a-zA-Z0-9_:-]{1,100})$/))).max(8).default([]),svgs:z.array(sceneSvgSchema).max(8).default([]),images:z.array(z.object({id,source:z.enum(['reference','pexels','texture','existing']),source_id:z.string().min(1).max(160),remove_background:z.boolean().default(false),edge_feather:z.number().min(0).max(3).default(0),edge_erode:z.number().int().min(0).max(2).default(0)}).strict()).max(24).default([])}).strict().optional(),
+ resources:z.object({fonts:z.array(z.preprocess(value=>typeof value==='string'&&value.startsWith('font:gf-')?value.slice(5):value,z.string().regex(/^(?:gf-[a-z0-9-]{1,100}|font:[a-zA-Z0-9_:-]{1,100})$/))).max(8).default([]),svgs:z.array(sceneSvgSchema).max(24).default([]),images:z.array(z.object({id,source:z.enum(['reference','pexels','texture','existing']),source_id:z.string().min(1).max(160),remove_background:z.boolean().default(false),edge_feather:z.number().min(0).max(3).default(0),edge_erode:z.number().int().min(0).max(2).default(0)}).strict()).max(24).default([])}).strict().optional(),
  artboards:z.array(z.object({name:z.string().min(1).max(120),width:number.positive().max(100000),height:number.positive().max(100000),background:color,intent:compositionIntentSchema.optional(),nodes:z.array(sceneNodeSchema).min(1).max(250)}).strict()).min(1).max(MAX_ARTBOARDS),
 }).strict();
 export type ScenePlan=z.infer<typeof scenePlanSchema>;
