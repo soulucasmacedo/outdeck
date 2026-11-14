@@ -63,3 +63,10 @@ fn locked_group_skips_all_descendants() {
     .unwrap();
     assert_eq!(result.node_id, "base");
 }
+
+#[test]
+fn empty_parts_of_a_text_box_are_selectable() {
+    let text = json!({"id":"text","artboard_id":"board","kind":"text","z_index":2,"frame":{"x":10,"y":10,"w":50,"h":50},"text":{"runs":[{"text":"","font_id":"font:manrope","font_size":12}]}});
+    let result = hit_test(&scene(json!({"base":rect("base",0),"text":text})), &AssetStore::default(), 125., 75.).unwrap().unwrap();
+    assert_eq!(result.node_id, "text");
+}

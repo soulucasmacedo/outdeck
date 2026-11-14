@@ -5,13 +5,14 @@ export type SnapGuide = { axis: "x" | "y"; position: number };
 type Target = { axis: "x" | "y"; position: number; priority: number };
 
 /** Snap transformed bounding edges/centres within a fixed screen-pixel tolerance. */
-export function snapMove(document: DesignDocument, ids: string[], dx: number, dy: number, zoom: number): { dx: number; dy: number; guides: SnapGuide[] } {
+export function prepareSnap(document: DesignDocument, ids: string[], zoom: number): (dx: number, dy: number) => { dx: number; dy: number; guides: SnapGuide[] } {
+  const unchanged = (dx: number, dy: number) => ({ dx, dy, guides: [] });
   const roots = movableSelection(document, ids), bounds = selectionBounds(document, roots);
-  if (!bounds || !roots.length || !Number.isFinite(zoom) || zoom <= 0) return { dx, dy, guides: [] };
+  if (!bounds || !roots.length || !Number.isFinite(zoom) || zoom <= 0) return unchanged;
   const boardId = document.nodes[roots[0]].artboard_id;
-  if (roots.some((id) => document.nodes[id].artboard_id !== boardId)) return { dx, dy, guides: [] };
+  if (roots.some((id) => document.nodes[id].artboard_id !== boardId)) return unchanged;
   const board = document.artboards.find((item) => item.id === boardId);
-  if (!board) return { dx, dy, guides: [] };
+  if (!board) return unchanged;
   const targets: Target[] = [];
   const add = (x: number, y: number, w: number, h: number, priority: number) => {
     for (const position of [x, x + w / 2, x + w]) targets.push({ axis: "x", position, priority });
@@ -30,6 +31,7 @@ export function snapMove(document: DesignDocument, ids: string[], dx: number, dy
     const b = worldBounds(document, node.id);
     add(b.x, b.y, b.w, b.h, 1);
   }
+  return (dx, dy) => {
   const guides: SnapGuide[] = [];
   const snap = (axis: "x" | "y", delta: number) => {
     const origin = axis === "x" ? bounds.x : bounds.y;
@@ -50,4 +52,9 @@ export function snapMove(document: DesignDocument, ids: string[], dx: number, dy
     return delta + best.offset;
   };
   return { dx: snap("x", dx), dy: snap("y", dy), guides };
+  };
+}
+
+export function snapMove(document: DesignDocument, ids: string[], dx: number, dy: number, zoom: number) {
+  return prepareSnap(document, ids, zoom)(dx, dy);
 }

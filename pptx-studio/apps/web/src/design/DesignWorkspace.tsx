@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type {
   Artboard,
+  Frame,
   DesignDocument,
   Node,
   Operation,
@@ -79,6 +80,7 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
     [photos, setPhotos] = useState<PexelsPhoto[]>([]);
   const [textureWorking, setTextureWorking] = useState(false);
   const [tool, setTool] = useState<VectorTool>("select");
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const texturePending = useRef(false);
   const nudgeQueue = useRef<Array<{ ids: string[]; dx: number; dy: number }>>([]);
   const nudgeRunning = useRef(false);
@@ -253,7 +255,7 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
     setActive(artboard.id);
     select([]);
   }
-  function add(kind: "rect" | "ellipse" | "text" | "path") {
+  function add(kind: "rect" | "ellipse" | "text" | "path", drawnFrame?: Frame) {
     if (!doc || !board) return;
     const base = {
       id: uid(kind),
@@ -264,7 +266,7 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
         text: "Texto",
         path: "Caminho Bézier",
       }[kind],
-      frame: {
+      frame: drawnFrame ?? {
         x: board.frame.w * 0.15,
         y: board.frame.h * 0.2,
         w: board.frame.w * 0.35,
@@ -330,7 +332,7 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
               },
             };
     void dispatch([{ op: "node.add", node }], `Inserir ${node.name}`)
-      .then(() => select([node.id]))
+      .then(() => { select([node.id]); if (node.kind === "text") { setTool("select"); setEditingTextId(node.id); } })
       .catch(() => undefined);
   }
   function group() {
@@ -750,9 +752,14 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
   useEffect(() => {
     if (!id || !doc) return;
     const handle = (event: KeyboardEvent) => {
-      if (tool !== "select") return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return;
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.isComposing && !target?.closest('button,a,[role="button"]')) {
+        const shortcuts: Record<string, VectorTool> = { v: "select", r: "rect", o: "ellipse", t: "text" };
+        const next = shortcuts[event.key.toLowerCase()];
+        if (next) { event.preventDefault(); setTool(next); if (next !== "select") select([]); return; }
+      }
+      if (tool !== "select") return;
       const shortcut = resolveShortcut(event);
       if (!shortcut) return;
       if (shortcut.action === "delete" && target?.closest('button,a,[role="button"]') && !target.closest('.design-layer')) return;
@@ -895,26 +902,35 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
       ) : doc ? (
         <>
           <div className="design-toolbar" aria-label="Ferramentas">
-            <button title="Seleção" aria-label="Seleção" aria-pressed={tool === "select"} onClick={() => setTool("select")}><MousePointer2 size={18} /></button>
+            <button title="Seleção" aria-label="Seleção" aria-keyshortcuts="V" aria-pressed={tool === "select"} onClick={() => setTool("select")}><MousePointer2 size={18} /></button>
             <button
               disabled={busy || !board}
-              onClick={() => add("rect")}
+              onClick={() => { setTool("rect"); select([]); }}
               title="Retângulo"
+              aria-label="Desenhar retângulo"
+              aria-pressed={tool === "rect"}
+              aria-keyshortcuts="R"
             >
               <Square size={18} />
               <span>Forma</span>
             </button>
             <button
               disabled={busy || !board}
-              onClick={() => add("ellipse")}
+              onClick={() => { setTool("ellipse"); select([]); }}
               title="Elipse"
+              aria-label="Desenhar elipse"
+              aria-pressed={tool === "ellipse"}
+              aria-keyshortcuts="O"
             >
               <Circle size={18} />
             </button>
             <button
               disabled={busy || !board}
-              onClick={() => add("text")}
+              onClick={() => { setTool("text"); select([]); }}
               title="Texto"
+              aria-label="Desenhar caixa de texto"
+              aria-pressed={tool === "text"}
+              aria-keyshortcuts="T"
             >
               <Type size={19} />
             </button>
@@ -1150,6 +1166,15 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
                 if (ids[0]) setActive(doc.nodes[ids[0]].artboard_id);
               }}
               dispatch={dispatch}
+              editingTextId={editingTextId}
+              onCloseText={() => setEditingTextId(null)}
+              onEditText={setEditingTextId}
+              onDuplicate={duplicate}
+              onRemove={removeSelection}
+              onReorder={reorder}
+              onGroup={group}
+              busy={busy}
+              onCreateShape={(kind, frame) => add(kind, frame)}
             />
             <ArtboardStrip document={doc} active={board?.id} onSelect={(id)=>{setActive(id);select([]);setOverview(false);}}/>
             </main>
@@ -1159,9 +1184,8 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
               document={doc}
               selected={selected}
               activeArtboard={board?.id}
-              dispatch={async (ops, summary) => {
-                await dispatch(ops, summary).catch(() => undefined);
-              }}
+              dispatch={dispatch}
+              onEditText={setEditingTextId}
             /></div>}
           </div>
         </>

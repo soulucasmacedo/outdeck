@@ -25,6 +25,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: wasm32-unknown-unknown }
       - run: cargo test --locked --manifest-path design-renderer/Cargo.toml --no-default-features
+      - run: cargo run --locked --manifest-path design-renderer/Cargo.toml --no-default-features --example editor_benchmark
       - run: cargo check --locked --target wasm32-unknown-unknown --manifest-path design-renderer/Cargo.toml
 
   design-agent:
@@ -143,6 +144,12 @@ jobs:
           cd ../../../packages/deck-model && npm ci && npm run build
           cd ../design-model && npm ci && npm run build
           cd ../../api && npm ci --install-links && npm run build
+      - name: Manual typography and contextual toolbar without AI
+        run: node scripts/design-smoke.mjs
+        env:
+          DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
+          DESIGN_SMOKE_SKIP_AGENT: '1'
+          DESIGN_SMOKE_TEXT: '1'
       - name: Contextual creation and title edit in the browser without AI
         run: node scripts/design-conversation-smoke.mjs
         env:
