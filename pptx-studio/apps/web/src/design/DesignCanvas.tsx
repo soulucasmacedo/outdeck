@@ -294,6 +294,19 @@ export default function DesignCanvas({
       y: c.y + (event.clientY - bounds.top) / c.scale,
     };
   };
+  // Keep a selected text box interactive while its next renderer frame is
+  // pending, including clicks in whitespace rather than directly on a glyph.
+  const hitAt = (point: { x: number; y: number }) => {
+    const node = selected.length === 1 ? authoritative.current.nodes[selected[0]] : undefined;
+    if (node?.kind === "text" && movableSelection(authoritative.current, [node.id]).length === 1) {
+      const m = nodeWorldTransform(authoritative.current, node.id), det = m[0] * m[3] - m[1] * m[2];
+      if (Math.abs(det) > 1e-9) {
+        const x=point.x-m[4], y=point.y-m[5], lx=(m[3]*x-m[2]*y)/det, ly=(-m[1]*x+m[0]*y)/det;
+        if (lx >= 0 && ly >= 0 && lx <= node.frame.w && ly <= node.frame.h) return {nodeId:node.id,artboardId:node.artboard_id};
+      }
+    }
+    return renderer.current?.hitTest(point.x, point.y) ?? null;
+  };
   function cancelPen() {
     pen.current = null; penDrag.current = null; paint((value) => value + 1); onToolChange("select");
   }
@@ -405,7 +418,7 @@ export default function DesignCanvas({
     }
     if (tool === "points") return;
     const point = world(event),
-      hit = renderer.current.hitTest(point.x, point.y);
+      hit = hitAt(point);
     const corner =
       selected.length === 1 && document.nodes[selected[0]]
         ? (() => {
@@ -645,7 +658,7 @@ export default function DesignCanvas({
         onDoubleClick={(event) => {
           if (tool === "pen") { event.preventDefault(); finishPen(false); return; }
           if (tool !== "select" || !renderer.current) return;
-          const point = world(event), hit = renderer.current.hitTest(point.x, point.y);
+          const point = world(event), hit = hitAt(point);
           if (hit && authoritative.current.nodes[hit.nodeId]?.kind === "text") { event.preventDefault(); onSelect([hit.nodeId]); onEditText(hit.nodeId); }
         }}
         onWheel={(event) => {

@@ -1,6 +1,6 @@
 import type { DesignDocument } from '../../packages/design-model/src/types';
 type Runtime = {DesignRenderer:{create(canvas:HTMLCanvasElement,forceCpu:boolean):Promise<Engine>};default:(input?:{module_or_path?:string})=>Promise<unknown>};
-type Engine = {backend:string;fallback_reason?:string;set_document(document:string,resources:string):void;set_scene(document:string):void;render(viewport:string):void;hit_test(x:number,y:number):string;free():void};
+type Engine = {backend:string;fallback_reason?:string;set_document(document:string,resources:string):void;set_scene?(document:string):void;render(viewport:string):void;hit_test(x:number,y:number):string;free():void};
 export type RenderViewport = {width:number;height:number;dpr?:number;x:number;y:number;scale:number};
 export type DesignRenderer = {backend:'webgpu'|'cpu';fallbackReason:string|null;diagnostics:{assetErrors:string[];warnings:string[]};setDocument(document:DesignDocument,resources?:Record<string,string>):Promise<void>;render(viewport:RenderViewport):Promise<void>;hitTest(x:number,y:number):{nodeId:string;artboardId:string}|null;destroy():void};
 let runtime:Promise<Runtime>|undefined;
@@ -31,7 +31,7 @@ export async function createDesignRenderer(canvas:HTMLCanvasElement,options:{for
  const engine=await module.DesignRenderer.create(canvas,forceCpu);let alive=true;let previousResources:Record<string,string>|undefined;
  const diagnostics={assetErrors:[]as string[],warnings:[]as string[]};
  return {backend:engine.backend==='webgpu'?'webgpu':'cpu',fallbackReason:engine.fallback_reason??null,diagnostics,
-  async setDocument(document,resources={}){if(!alive)throw new Error('Renderer destroyed');const used=visibleResourceIds(document);diagnostics.assetErrors=Object.values(document.assets).filter(a=>a.kind==='image'&&used.has(a.id)&&!resources[a.id]).map(a=>a.id);const keys=Object.keys(resources);const unchanged=previousResources&&keys.length===Object.keys(previousResources).length&&keys.every(key=>resources[key]===previousResources![key]);const scene=JSON.stringify(document);if(unchanged)engine.set_scene(scene);else{engine.set_document(scene,JSON.stringify(resources));previousResources=resources;}},
+  async setDocument(document,resources={}){if(!alive)throw new Error('Renderer destroyed');const used=visibleResourceIds(document);diagnostics.assetErrors=Object.values(document.assets).filter(a=>a.kind==='image'&&used.has(a.id)&&!resources[a.id]).map(a=>a.id);const keys=Object.keys(resources);const unchanged=previousResources&&keys.length===Object.keys(previousResources).length&&keys.every(key=>resources[key]===previousResources![key]);const scene=JSON.stringify(document);if(unchanged&&engine.set_scene)engine.set_scene(scene);else{engine.set_document(scene,JSON.stringify(resources));previousResources=resources;}},
   async render(viewport){if(!alive)return;const dpr=Math.max(1,Math.min(3,viewport.dpr??devicePixelRatio??1));const width=Math.max(1,Math.round(viewport.width*dpr)),height=Math.max(1,Math.round(viewport.height*dpr));engine.render(JSON.stringify({width,height,zoom:viewport.scale*dpr,pan_x:viewport.x,pan_y:viewport.y,max_pixels:16_777_216}));},
   hitTest(x,y){return alive?JSON.parse(engine.hit_test(x,y)):null;},destroy(){if(alive){alive=false;engine.free();}}
  };

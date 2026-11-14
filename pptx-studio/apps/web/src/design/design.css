@@ -225,6 +225,12 @@
 .design-property-tabs { display:flex; gap:4px; margin:18px 0 4px; border-bottom:1px solid var(--d-line); }
 .design-property-tabs button { flex:1; padding:10px 4px; border:0; border-bottom:2px solid transparent; background:transparent; color:#7a8574; font-size:12px; }
 .design-property-tabs button[aria-selected="true"] { color:#354d32; border-bottom-color:#6e8b5e; font-weight:600; }
+.design-property-section { border-top:1px solid var(--d-line); margin-top:18px; padding-top:13px; }
+.design-property-section summary { display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer; list-style:none; font-size:12px; font-weight:600; }
+.design-property-section summary::before { content:'▸'; color:#718368; }
+.design-property-section[open] summary::before { content:'▾'; }
+.design-property-section summary small { margin-left:auto; color:#7a8775; font-size:10px; font-weight:400; }
+.design-property-section[open] summary { margin-bottom:12px; }
 .design-layer-panel {
   flex:1;
   min-height:0;

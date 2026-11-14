@@ -70,6 +70,11 @@ pub fn hit_test(
                 return Some(id);
             }
             if inside {
+                // Text is edited as a box: whitespace and empty text must be
+                // selectable even when no glyph covers the pointer.
+                if node["kind"] == "text" {
+                    return node["id"].as_str().map(str::to_owned);
+                }
                 if let Ok(Some(layer)) = crate::raster::render_node(n, scene, assets, camera, 1, 1)
                 {
                     if layer.rgba.get(3).copied().unwrap_or(0) > 8 {

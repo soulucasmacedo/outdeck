@@ -372,16 +372,16 @@ export default function Inspector({
               }
             >
               {[
-                "normal",
-                "multiply",
-                "screen",
-                "overlay",
-                "darken",
-                "lighten",
-                "difference",
-                "exclusion",
-              ].map((mode) => (
-                <option key={mode}>{mode}</option>
+                ["normal", "Normal"],
+                ["multiply", "Multiplicação (escurecer)"],
+                ["screen", "Tela (clarear)"],
+                ["overlay", "Sobreposição"],
+                ["darken", "Escurecer"],
+                ["lighten", "Clarear"],
+                ["difference", "Diferença"],
+                ["exclusion", "Exclusão"],
+              ].map(([mode, label]) => (
+                <option key={mode} value={mode}>{label}</option>
               ))}
             </select>
           </label>
@@ -458,7 +458,6 @@ export default function Inspector({
               </div>
             </>
           )}
-          <h3>Borda</h3>
           {node.style?.fills?.map(
             (paint, index) =>
               paint.type === "linear_gradient" && (
@@ -522,8 +521,9 @@ export default function Inspector({
                 </div>
               ),
           )}
+          <h3>Borda</h3>
           <Field
-            label="Espessura"
+            label="Espessura da borda (px)"
             value={node.style?.stroke?.width ?? 0}
             commit={(v) =>
               style(
@@ -791,7 +791,8 @@ export default function Inspector({
               </label>
             </>
           )}
-          <h3>Efeitos</h3>
+          <details className="design-property-section" key={`effects-${node.id}`}>
+          <summary>Efeitos <small>{node.style?.effects?.length ? `${node.style.effects.length} aplicado(s)` : "Adicionar"}</small></summary>
           <p className="design-property-hint">Adicione sombra, desfoque ou controle a mistura com o fundo.</p>
           <div className="design-effects-actions">
             <button
@@ -848,12 +849,12 @@ export default function Inspector({
                 )
               }
             >
-              Blend If
+              Mesclar por luminosidade
             </button>
           </div>
           {(node.style?.effects ?? []).map((effect, index) => (
             <div className="design-effect" key={index}>
-              <strong>{effect.type}</strong>
+              <strong>{{ blur: "Desfoque", shadow: "Sombra", blend_if: "Mesclar por luminosidade" }[effect.type]}</strong>
               <button
                 aria-label={`Remover efeito ${index + 1}`}
                 onClick={() =>
@@ -889,7 +890,7 @@ export default function Inspector({
                 (["blur", "offset_x", "offset_y"] as const).map((key) => (
                   <Field
                     key={key}
-                    label={key}
+                    label={{ blur: "Desfoque da sombra (px)", offset_x: "Deslocamento horizontal (px)", offset_y: "Deslocamento vertical (px)" }[key]}
                     value={effect[key]}
                     commit={(v) =>
                       style(
@@ -977,6 +978,7 @@ export default function Inspector({
               )}
             </div>
           ))}
+          </details>
           {node.kind === "path" && (
             <>
               <h3>Pontos do caminho</h3>
@@ -1005,7 +1007,7 @@ export default function Inspector({
           </div>
         </>
       )}
-      {!frame && (
+      {!artboard && (
         <p>Crie uma prancheta e insira elementos pelo painel de ferramentas.</p>
       )}
     </aside>
