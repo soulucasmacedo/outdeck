@@ -5,7 +5,7 @@ const {randomUUID}=require('node:crypto');
 const {runDesignAgentTurn,resolveAgentTarget}=require('../dist/services/design-agent.js');
 const {designCore,DesignError}=require('../dist/services/design-core.js');
 const {designAgentModel}=require('../dist/services/design-agent-model.js');
-const {beginDesignAgentTurn}=require('../dist/services/design-agent-store.js');
+const {beginDesignAgentTurn,finishDesignAgentTurn}=require('../dist/services/design-agent-store.js');
 const db=require('../dist/db/index.js');
 const {createHash}=require('node:crypto');
 const principal={kind:'user',id:randomUUID(),email:'test@example.invalid',name:'Test',role:'member'};
@@ -21,6 +21,111 @@ test('an operator may cap a turn at one model call without provider retries',asy
   process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN='invalid';
   const invalid=await f.run('Improve the visual composition',{model:async()=>{calls++;return{tools:[],done:true};}});
   assert.equal(invalid.error_code,'DESIGN_AI_CONFIG');assert.equal(calls,1);
+});
+
+test('a malformed provider tool response is repaired before changing the document',async()=>{
+  const f=await fixture(1,true);let calls=0;
+  const result=await f.run('Altere a opacidade do card',{artboard_id:'board-1',model:async messages=>{
+    calls++;
+    if(calls===1)throw new DesignError(422,'DESIGN_TOOL_ARGUMENTS','Argumentos incompletos');
+    assert.match(messages.at(-1).content,/DESIGN_TOOL_ARGUMENTS/);
+    return {reply:'',tools:[{name:'apply_operations',summary:'Ajustar opacidade',operations:[{op:'node.update',id:'manual-card',patch:{style:{opacity:.5}}}]}],done:true};
+  }});
+  assert.equal(calls,2);assert.equal(result.status,'completed');assert.equal(f.calls.length,1);
+  assert.equal(f.state.document.nodes['manual-card'].style.opacity,.5);
+});
+
+test('an unavailable optional image search lets the model continue with editable resources',async()=>{
+ const f=await fixture(0);let calls=0;
+ const result=await f.run('Crie uma arte para minha cafeteria',{model:async messages=>{
+  calls++;if(calls===1)return {tools:[{name:'search_images',query:'coffee shop',orientation:'square'}],done:false};
+  const tool=messages.findLast(message=>message.role==='tool');assert.match(tool.content,/DESIGN_MEDIA_UNAVAILABLE/);return composition(1);
+ }});
+ assert.equal(calls,2);assert.equal(result.status,'completed');assert.equal(f.state.document.artboards.length,1);
+});
+
+test('deck recipes reject invented business details and retain values supplied in natural language',async t=>{
+ const old={DESIGN_FREE_COMPOSITION:process.env.DESIGN_FREE_COMPOSITION,DESIGN_ART_DIRECTION_APPROVAL:process.env.DESIGN_ART_DIRECTION_APPROVAL};
+ Object.assign(process.env,{DESIGN_FREE_COMPOSITION:'0',DESIGN_ART_DIRECTION_APPROVAL:'1'});
+ t.after(()=>{for(const[k,v]of Object.entries(old))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ const f=await fixture(0);let calls=0;
+ const result=await f.run('Crie um slide para divulgar a inauguração da cafeteria neste sábado.',{model:async messages=>{
+  calls++;const answer=composition(1);
+  if(calls===1)answer.tools[0].slides[0].subtitle='Neste sábado, às 10h, receba 20% de desconto.';
+  else assert.ok(messages.some(message=>message.role==='tool'&&message.content.includes('DESIGN_FACT_UNSOURCED')));
+  return answer;
+ }});
+ assert.equal(calls,2);assert.equal(result.status,'waiting');assert.equal(result.error_code,undefined);assert.equal(f.task.context.proposal?.status,'proposed');assert.equal(f.calls.length,0);
+ const confirmed=await fixture(0);
+ const allowed=await confirmed.run('Crie um slide para a cafeteria com vinte por cento de desconto, sábado às dez horas.',{model:async()=>{
+  const answer=composition(1);answer.tools[0].slides[0].subtitle='Neste sábado, às 10h, receba 20% de desconto.';return answer;
+ }});
+ assert.equal(allowed.status,'waiting');assert.equal(allowed.error_code,undefined);assert.equal(confirmed.task.context.proposal?.status,'proposed');
+});
+
+test('an ordinary description can start a creation plan without a command phrase',async t=>{
+  const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';
+  t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+  const f=await fixture(0);const kinds=[];
+  const result=await f.run('Minha empresa precisa se apresentar a investidores, com uma narrativa visual em duas páginas.',{model:async(messages,kind)=>{
+    kinds.push(kind);
+    if(kinds.length===1){
+      assert.equal(JSON.parse(messages.at(-1).content).creation_request,undefined);
+      return {reply:'',tools:[{name:'start_creation',count:3,format:'presentation'}],done:false};
+    }
+    const context=JSON.parse(messages.at(-1).content);
+    assert.equal(context.creation_request.count,2,'The user quantity takes precedence over the model suggestion');
+    assert.equal(context.edit_scope,'document');
+    return composition(2);
+  }});
+  assert.deepEqual(kinds,['chat','generation']);assert.equal(result.status,'waiting');
+  assert.equal(f.task.context.proposal.slides.length,2);assert.equal(f.calls.length,0);
+});
+
+test('an explicitly negated creation request stays conversational',async()=>{
+ const f=await fixture(0);const result=await f.run('Não quero criar nada, só me explique como funciona',{model:async(messages,kind)=>{
+  const context=JSON.parse(messages.at(-1).content);assert.equal(kind,'chat');assert.equal(context.discussion_only,true);assert.equal(context.creation_request,undefined);return {reply:'Você pode conversar para criar e editar peças.',tools:[],done:true};
+ }});
+ assert.equal(result.status,'completed');assert.equal(f.calls.length,0);assert.equal(f.task.context.generation_plan,undefined);
+});
+
+test('starting creation cannot be combined with a mutation in the same model response',async t=>{
+  const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';
+  t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+  const f=await fixture(1,true);let calls=0;
+  const result=await f.run('Preciso de algo visual para apresentar meu serviço.',{artboard_id:'board-1',model:async()=>{
+    calls++;
+    if(calls===1)return {reply:'',tools:[{name:'start_creation',count:1},{name:'apply_operations',summary:'Não aplicar',operations:[{op:'node.remove',id:'manual-card'}]}],done:true};
+    if(calls===2)return {reply:'',tools:[{name:'start_creation',count:1}],done:false};
+    return composition(1);
+  }});
+  assert.equal(result.status,'waiting');assert.equal(f.calls.length,0);
+  assert.ok(f.state.document.nodes['manual-card']);assert.equal(f.task.context.proposal.slides.length,1);
+});
+
+test('starting creation can share a batch with a read-only image search',async t=>{
+ const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';
+ t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
+ const f=await fixture(0);let calls=0,searches=0;
+ const outcome=await f.run('Minha cafeteria inaugura sábado, quero divulgar no Instagram.',{
+  media:async(method,path)=>{assert.equal(method,'GET');assert.match(path,/pexels\/search/);searches++;return {photos:[]};},
+  model:async(messages,kind)=>{
+   calls++;
+   if(calls===1){assert.equal(kind,'chat');return {tools:[{name:'start_creation',count:1,format:'square'},{name:'search_images',query:'coffee shop',orientation:'square'}],done:false};}
+   assert.equal(kind,'generation');assert.ok(messages.some(m=>m.role==='tool'&&m.content.includes('search_images')));return composition(1);
+  }
+ });
+ assert.equal(searches,1);assert.equal(calls,2);assert.equal(outcome.status,'waiting');assert.equal(outcome.error_code,undefined);assert.equal(f.task.context.proposal?.slides.length,1);assert.equal(f.calls.length,0);
+});
+
+test('a waiting turn with an error is not persisted as a successful message',async t=>{
+  const writes=[];
+  t.mock.method(db,'getClient',async()=>({query:async(sql,params)=>{if(sql.startsWith('UPDATE design_agent_messages'))writes.push(params);return {rows:[],rowCount:0};},release(){}}));
+  const task={id:randomUUID(),status:'waiting',context:{}};
+  await finishDesignAgentTurn(randomUUID(),task,{status:'waiting',reply:'Não foi possível concluir.',error_code:'DESIGN_PAGE_COUNT',receipts:[]});
+  await finishDesignAgentTurn(randomUUID(),task,{status:'waiting',reply:'Aguardo sua decisão.',receipts:[]});
+  assert.equal(writes[0][2],'failed');assert.equal(writes[0][3],'DESIGN_PAGE_COUNT');
+  assert.equal(writes[1][2],'completed');assert.equal(writes[1][3],null);
 });
 
 test('written page quantities reach the model and revise a pending direction without counting later articles',async t=>{
@@ -198,7 +303,28 @@ test('a failed vision request cannot silently fall through to generation or muta
  assert.equal(result.error_code,'REFERENCE_DAILY_LIMIT');assert.equal(modelCalls,0);assert.equal(f.calls.length,0);assert.match(f.task.context.brief,/baseada nesta imagem/);
  assert.equal(f.task.context.generation_plan.count,6);
  const continuation=await f.run('continue',{model:async()=>{modelCalls++;return composition(6);}});assert.equal(continuation.status,'waiting');assert.equal(modelCalls,0);assert.match(continuation.reply,/ainda não foi interpretada/);
- const ignored=await f.run('continuar sem essa imagem',{model:async()=>{modelCalls++;return composition(6);}});assert.equal(ignored.status,'completed');assert.equal(modelCalls,1);assert.equal(f.state.document.artboards.length,6);assert.equal(f.task.context.pending_visual_reference,undefined);
+ const negated=await f.run('Não quero continuar sem a imagem',{model:async()=>{modelCalls++;return composition(6);}});assert.equal(negated.status,'waiting');assert.equal(modelCalls,0);assert.ok(f.task.context.pending_visual_reference);
+ const ignored=await f.run('Pode seguir sem a referência, por favor',{model:async()=>{modelCalls++;return composition(6);}});assert.equal(ignored.status,'completed');assert.equal(modelCalls,1);assert.equal(f.state.document.artboards.length,6);assert.equal(f.task.context.pending_visual_reference,undefined);
+});
+
+test('a failed reference can be retried using its saved attachment without another upload',async()=>{
+ const f=await fixture(0),id=randomUUID();let reads=0;
+ await f.run('Crie uma apresentação baseada nesta imagem',{attachment_ids:[id],visualReference:async()=>{reads++;throw new DesignError(502,'REFERENCE_AI_FORMAT','Leitura incompleta');},model:async()=>{throw Error('Must not create without the reference');}});
+ const outcome=await f.run('continue',{attachment_ids:[id],visualReference:async imageId=>{reads++;assert.equal(imageId,id);return visualObservation(id);},model:async()=>composition(6)});
+ assert.equal(reads,2);assert.equal(outcome.status,'completed');assert.equal(f.task.context.pending_visual_reference,undefined);
+});
+test('retrying or skipping one failed reference preserves the remaining images',async()=>{
+ for(const retry of [true,false]){
+  const f=await fixture(0),ids=Array.from({length:3},()=>randomUUID()),reads=[];
+  const first=await f.run('Crie uma arte baseada nestas imagens',{attachment_ids:ids,visualReference:async id=>{reads.push(id);if(id===ids[1])throw new DesignError(502,'REFERENCE_AI_FORMAT','Leitura incompleta');return visualObservation(id);},model:async()=>{throw Error('Must wait for images');}});
+  assert.equal(first.error_code,'REFERENCE_AI_FORMAT');assert.deepEqual(f.task.context.pending_visual_references,ids.slice(1));
+  const resumed=await f.run(retry?'continue':'Pode seguir sem a referência, por favor',{...(retry?{attachment_ids:[ids[1]]}:{}),visualReference:async id=>{reads.push(id);return visualObservation(id);},model:async messages=>{
+   const context=JSON.parse(messages.findLast(m=>m.role==='user').content);
+   assert.deepEqual(context.visual_references.map(item=>item.id).sort(),(retry?ids:[ids[0],ids[2]]).slice().sort());return composition(1);
+  }});
+  assert.equal(resumed.status,'completed',JSON.stringify(resumed));assert.equal(f.task.context.pending_visual_reference,undefined);assert.equal(f.task.context.pending_visual_references,undefined);
+  assert.deepEqual(reads,retry?[ids[0],ids[1],ids[1],ids[2]]:ids);
+ }
 });
 test('a saved art direction waits for approval and then builds without another model call',async(t)=>{
  const old=process.env.DESIGN_ART_DIRECTION_APPROVAL;process.env.DESIGN_ART_DIRECTION_APPROVAL='1';t.after(()=>{if(old===undefined)delete process.env.DESIGN_ART_DIRECTION_APPROVAL;else process.env.DESIGN_ART_DIRECTION_APPROVAL=old;});
@@ -276,6 +402,15 @@ test('global title editing receives every page and edits all headings in one mod
   return {tools:boards.map((b,i)=>({name:'edit_text',role:'title',artboard_id:b.id,text:`Uma nova mensagem para a página ${i+1}`})),done:true};
  }});
  assert.equal(calls,1);assert.equal(result.status,'completed');for(let i=0;i<boards.length;i++)assert.equal(f.state.document.nodes[boards[i].id+':title'].text.runs[0].text,`Uma nova mensagem para a página ${i+1}`);
+});
+
+test('a single model batch can edit titles on twelve authorized pages',async()=>{
+ const f=await fixture();await f.run('Crie um deck de 12 slides',{model:async()=>composition(12)});const boards=f.state.document.artboards;let calls=0;
+ const result=await f.run('Reescreva os títulos de todos os slides',{artboard_id:boards[0].id,model:async()=>{
+  calls++;return {tools:boards.map((board,index)=>({name:'edit_text',role:'title',artboard_id:board.id,text:`Mensagem da página ${index+1}`})),done:true};
+ }});
+ assert.equal(calls,1);assert.equal(result.status,'completed');assert.equal(boards.length,12);
+ for(let i=0;i<boards.length;i++)assert.equal(f.state.document.nodes[boards[i].id+':title'].text.runs[0].text,`Mensagem da página ${i+1}`);
 });
 
 test('an incomplete global title edit asks for the remaining targets instead of claiming completion',async()=>{

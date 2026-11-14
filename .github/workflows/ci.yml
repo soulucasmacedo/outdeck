@@ -107,7 +107,8 @@ jobs:
           retention-days: 3
 
   web:
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 does not support the ubuntu-26.04 latest image.
+    runs-on: ubuntu-24.04
     defaults: { run: { working-directory: pptx-studio/apps/web } }
     steps:
       - uses: actions/checkout@v4
@@ -212,3 +213,12 @@ jobs:
       - run: cd api && node --test scripts/test-design-documents.cjs
       - run: cd api && node --test scripts/test-design-references.cjs
       - run: cd api && node --test scripts/test-design-briefing.cjs
+      - name: Upgrade an existing visual-analysis job from schema 006
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/outdeck_design_test_upgrade_ci
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U postgres -c 'CREATE DATABASE outdeck_design_test_upgrade_ci;'
+          for migration in api/migrations/00[0-6]*.sql; do
+            docker exec -i ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U postgres -d outdeck_design_test_upgrade_ci < "$migration"
+          done
+          node api/scripts/test-design-migration-upgrade.cjs

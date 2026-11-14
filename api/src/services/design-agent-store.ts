@@ -4,6 +4,7 @@ import { getClient, query } from "../db/index.js";
 import { requireDesignOwner } from "./design-documents.js";
 import { DesignError } from "./design-core.js";
 import {referenceAiStatus} from './reference-model.js';
+import {selectConversationHistory} from './design-conversation.js';
 import type {
   AgentContext,
   AgentInput,
@@ -140,7 +141,7 @@ export async function beginDesignAgentTurn(
         [task.id, designId, principal.id, JSON.stringify(task.context)],
       );
     const history = await client.query(
-      "SELECT message,reply FROM design_agent_messages WHERE task_id=$1 ORDER BY created_at DESC LIMIT 8",
+      "SELECT message,reply FROM design_agent_messages WHERE task_id=$1 ORDER BY created_at DESC,id DESC LIMIT 40",
       [task.id],
     );
     await client.query(
@@ -156,7 +157,7 @@ export async function beginDesignAgentTurn(
       ],
     );
     await client.query("COMMIT");
-    return { task, history: history.rows.reverse() };
+    return { task, history: selectConversationHistory(history.rows) };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -190,6 +191,12 @@ export async function checkpointDesignAgent(
   }
 }
 
+/** Keep a long-running turn's lease alive without reviving a completed turn. */
+export async function renewDesignAgentTurn(messageId: string): Promise<boolean> {
+  const result = await query("UPDATE design_agent_messages SET updated_at=now() WHERE id=$1 AND status='running'", [messageId]);
+  return Boolean(result.rowCount);
+}
+
 export async function finishDesignAgentTurn(
   messageId: string,
   task: AgentTask,
@@ -207,7 +214,7 @@ export async function finishDesignAgentTurn(
       [
         messageId,
         outcome.reply,
-        outcome.status === "waiting" ? "completed" : outcome.status,
+        outcome.status === "waiting" ? (outcome.error_code ? "failed" : "completed") : outcome.status,
         outcome.error_code ?? null,
         JSON.stringify(outcome.receipts),
       ],
@@ -239,6 +246,6 @@ export async function listDesignAgentTasks(
     "SELECT id,task_id,message,reply,status,error_code,receipts,created_at,attachment_ids FROM design_agent_messages WHERE design_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 40",
     [designId, principal.id],
   );
-  const images=await query('SELECT id,name,mime,octet_length(data) AS size FROM design_briefing_images WHERE design_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 12',[designId,principal.id]);
+  const images=await query('SELECT id,name,mime,octet_length(data) AS size FROM design_briefing_images WHERE design_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 100',[designId,principal.id]);
   return { tasks: result.rows, messages: messages.rows.reverse(),attachments:images.rows,vision:referenceAiStatus() };
 }

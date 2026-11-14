@@ -1,3 +1,4 @@
+import {MAX_ARTBOARDS} from './design-limits.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile,readdir,lstat,unlink} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -6,7 +7,7 @@ import {z} from 'zod/v4';
 import type {DesignDocument} from '@outdeck/design-model';
 import {DesignError} from './design-core.js';
 
-export const deliverySchema=z.object({name:z.literal('export_design'),format:z.enum(['png','jpeg','webp','svg','pdf','pptx','outdeck']),artboard_ids:z.array(z.string().max(160)).min(1).max(12).optional(),all_artboards:z.boolean().default(false),scale:z.number().min(.1).max(8).default(1),quality:z.number().int().min(1).max(100).default(90),background:z.string().regex(/^(transparent|#[a-f\d]{6}([a-f\d]{2})?)$/i).optional()}).strict();
+export const deliverySchema=z.object({name:z.literal('export_design'),format:z.enum(['png','jpeg','webp','svg','pdf','pptx','outdeck']),artboard_ids:z.array(z.string().max(160)).min(1).max(MAX_ARTBOARDS).optional(),all_artboards:z.boolean().default(false),scale:z.number().min(.1).max(8).default(1),quality:z.number().int().min(1).max(100).default(90),background:z.string().regex(/^(transparent|#[a-f\d]{6}([a-f\d]{2})?)$/i).optional()}).strict();
 export type DeliveryInput=z.infer<typeof deliverySchema>;
 export interface DesignArtifact {id:string;message_id:string;uri:string;filename:string;format:string;source_version:number;bytes:number;sha256:string;fidelity:string;warnings:unknown[];expires_at:string;}
 type StoredArtifact=DesignArtifact&{actor_id:string;design_id:string;mime:string};
@@ -57,7 +58,7 @@ export function deliveryFromMessage(message:string):DeliveryInput|undefined{
 export async function createDesignDelivery(document:DesignDocument,actorId:string,messageId:string,input:DeliveryInput,allowedBoards:string[],target:string|undefined,render:DesignRender,signal?:AbortSignal):Promise<DesignArtifact>{
  const all=document.artboards.map(b=>b.id),single=['png','jpeg','webp','svg'].includes(input.format);
  const boards=input.artboard_ids??(input.all_artboards||!single?allowedBoards:[target??allowedBoards[0]]);
- if(!boards.length||boards.length>12||new Set(boards).size!==boards.length||boards.some(id=>!all.includes(id)||!allowedBoards.includes(id)))throw failure('Escolha até 12 pranchetas dentro do alcance autorizado.');
+ if(!boards.length||boards.length>MAX_ARTBOARDS||new Set(boards).size!==boards.length||boards.some(id=>!all.includes(id)||!allowedBoards.includes(id)))throw failure(`Escolha até ${MAX_ARTBOARDS} pranchetas dentro do alcance autorizado.`);
  if(input.format==='outdeck'&&boards.length!==all.length)throw failure('O projeto nativo contém o documento inteiro. Escolha o alcance Documento para exportá-lo.');
  const files:Record<string,Uint8Array>={},warnings:unknown[]=[];let fidelity='';let mime='application/octet-stream';
  const jobs=single?boards.map(id=>[id]):[boards];let exportedBytes=0;

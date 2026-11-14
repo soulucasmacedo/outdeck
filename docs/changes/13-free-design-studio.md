@@ -84,7 +84,7 @@ já existente e o novo smoke de composição livre.
 A revisão para homologação também permite conversar sobre uma direção pendente
 sem perder a proposta, limita perguntas a ferramentas de leitura, impede copiar
 o briefing inteiro como título e dá nome a projetos novos ao aprovar a cena livre.
-Uma homologação pode definir `DESIGN_AI_ACCEPTANCE_MAX_CALLS` (1–10) e
+Uma homologação pode definir `DESIGN_AI_ACCEPTANCE_MAX_CALLS` (1–100) e
 `DESIGN_AI_ACCEPTANCE_LEDGER` sob o storage privado, com `DESIGN_STUDIO_ACCEPTANCE=1`.
 Cada tentativa é reservada atomicamente antes do HTTP e continua contando em caso
 de falha ou reinício. A produção não recebe esses parâmetros de homologação.

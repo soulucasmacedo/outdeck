@@ -1,0 +1,45 @@
+--- a/api/src/services/design-briefing-store.ts
++++ b/api/src/services/design-briefing-store.ts
+@@ -44,9 +44,8 @@
+     if(!message.rowCount)throw new DesignError(409,'DESIGN_REFERENCE_MESSAGE','A referência precisa acompanhar uma mensagem desta conversa.');
+     const current=await c.query('SELECT analysis FROM design_briefing_images WHERE id=$1 FOR UPDATE',[imageId]);
+     if(current.rows[0]?.analysis){await c.query('COMMIT');return {id:image.id,name:image.name,...visualBriefSchema.parse(current.rows[0].analysis)};}
+-    const prior=await c.query('SELECT image_id,status,error_code FROM design_briefing_jobs WHERE message_id=$1',[messageId]);
++    const prior=await c.query('SELECT image_id,status,error_code FROM design_briefing_jobs WHERE message_id=$1 AND image_id=$2',[messageId,imageId]);
+     if(prior.rowCount){
+-      if(prior.rows[0].image_id!==imageId)throw new DesignError(409,'DESIGN_REFERENCE_MESSAGE','Essa mensagem já possui outra referência.');
+       throw new DesignError(409,prior.rows[0].error_code||'DESIGN_REFERENCE_RUNNING','Esta tentativa já foi registrada. Não repetimos a chamada automaticamente; envie novamente a imagem em uma nova mensagem para tentar outra vez.');
+     }
+     const config=referenceAiStatus();
+@@ -64,11 +63,11 @@
+     try{
+       await save.query('BEGIN');
+       await save.query('UPDATE design_briefing_images SET analysis=$2 WHERE id=$1',[imageId,JSON.stringify(analysis)]);
+-      await save.query("UPDATE design_briefing_jobs SET status='completed',usage=$2,updated_at=now() WHERE message_id=$1",[messageId,result.usage?JSON.stringify(result.usage):null]);await save.query('COMMIT');
++      await save.query("UPDATE design_briefing_jobs SET status='completed',usage=$3,updated_at=now() WHERE message_id=$1 AND image_id=$2",[messageId,imageId,result.usage?JSON.stringify(result.usage):null]);await save.query('COMMIT');
+     }catch(e){await save.query('ROLLBACK');throw e;}finally{save.release();}
+     return {id:image.id,name:image.name,...analysis};
+   }catch(e){
+     const code=e instanceof DesignError?e.code:'REFERENCE_AI_UNKNOWN';
+-    await query('UPDATE design_briefing_jobs SET status=$2,error_code=$3,updated_at=now() WHERE message_id=$1',[messageId,code==='REFERENCE_AI_UNKNOWN'?'unknown':'failed',code]);throw e;
++    await query('UPDATE design_briefing_jobs SET status=$3,error_code=$4,updated_at=now() WHERE message_id=$1 AND image_id=$2',[messageId,imageId,code==='REFERENCE_AI_UNKNOWN'?'unknown':'failed',code]);throw e;
+   }
+ }
+--- a/api/src/services/design-agent-store.ts
++++ b/api/src/services/design-agent-store.ts
+@@ -124,6 +124,15 @@
+         "Essa tarefa não pertence a este documento e usuário.",
+       );
+     const row = found.rows[0];
++    // The fallback build must not execute or discard plans created by a newer
++    // agent. Keep the task intact until a compatible API is available again.
++    const newer = row?.context as Record<string, any> | undefined;
++    const plan = newer?.generation_plan;
++    if ((Array.isArray(newer?.pending_visual_references) && newer.pending_visual_references.length) || newer?.creative_draft ||
++        plan?.scene || plan?.compiled_boards || plan?.resource_operations || plan?.formats ||
++        (newer?.proposal?.status === 'proposed' && newer.proposal.slides?.some((slide:any)=>slide.layout === 'free'))) {
++      throw new DesignError(409, 'DESIGN_ROLLBACK_PENDING', 'Esta tarefa depende da versão atualizada do agente. O pedido e as referências foram preservados para retomada.');
++    }
+     const task: AgentTask = {
+       id: row?.id ?? randomUUID(),
+       status: "running",

@@ -3,15 +3,16 @@ const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const Fastify=require('fastify');
 const {decodeBriefingUpload}=require('../dist/services/design-briefing-store.js');
-const {describeBriefingImage}=require('../dist/services/design-briefing-model.js');
+const {describeBriefingImage,selectChatVisualReferences}=require('../dist/services/design-briefing-model.js');
 const store=require('../dist/services/design-briefing-store.js');
 const {designAgentRoutes}=require('../dist/routes/design-agent.js');
 const png=Buffer.from([137,80,78,71,13,10,26,10]);
 const visual={summary:'Uma composição editorial de alto contraste.',palette:['#F2F0E7','#213227'],typography:'Títulos amplos.',layout:'Colunas assimétricas e espaço negativo.',imagery:'Recortes fotográficos.',adaptation:'Alternar escalas de texto sem copiar o conteúdo.',uncertainties:['Não é possível identificar a fonte exata.']};
 function env(t,values){const previous={};for(const [k,v]of Object.entries(values)){previous[k]=process.env[k];process.env[k]=v;}t.after(()=>{for(const [k,v]of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}});}
-test('briefing upload rejects disguised types, SVG, malformed base64 and images over 2 MB',()=>{
+test('briefing upload accepts larger references and rejects disguised or oversized images',()=>{
  const input=decodeBriefingUpload(' referência\u0000.png ','data:image/png;base64,'+png.toString('base64'));assert.equal(input.name,'referência.png');assert.equal(input.mime,'image/png');assert.deepEqual(input.data,png);
- for(const v of ['data:image/svg+xml;base64,PHN2Zz4=','data:image/jpeg;base64,'+png.toString('base64'),'data:image/png;base64,abc','data:image/png;base64,!!!!','data:image/png;base64,'+Buffer.concat([png,Buffer.alloc(2*1024*1024)]).toString('base64')])assert.throws(()=>decodeBriefingUpload('bad',v),e=>e.code==='DESIGN_REFERENCE_IMAGE');
+ const larger=Buffer.concat([png,Buffer.alloc(2*1024*1024)]);assert.equal(decodeBriefingUpload('large.png','data:image/png;base64,'+larger.toString('base64')).data.length,larger.length);
+ for(const v of ['data:image/svg+xml;base64,PHN2Zz4=','data:image/jpeg;base64,'+png.toString('base64'),'data:image/png;base64,abc','data:image/png;base64,!!!!','data:image/png;base64,'+Buffer.concat([png,Buffer.alloc(8*1024*1024)]).toString('base64')])assert.throws(()=>decodeBriefingUpload('bad',v),e=>e.code==='DESIGN_REFERENCE_IMAGE');
 });
 test('briefing vision uses one request to the isolated account with bounded structured observations',async(t)=>{
  env(t,{WORKERS_AI_ACCOUNT_ID:'a'.repeat(32),WORKERS_AI_GENERATION_ACCOUNT_ID:'b'.repeat(32),WORKERS_AI_VISION_ACCOUNT_ID:'c'.repeat(32),WORKERS_AI_VISION_API_TOKEN:'test-only-vision',REFERENCES_AI_ENABLED:'1',WORKERS_AI_VISION_LICENSE_ACCEPTED:'1'});
@@ -22,6 +23,40 @@ test('malformed visual observations fail once without retry or a fabricated desc
  env(t,{WORKERS_AI_VISION_ACCOUNT_ID:'c'.repeat(32),WORKERS_AI_VISION_API_TOKEN:'test-only-vision',REFERENCES_AI_ENABLED:'1',WORKERS_AI_VISION_LICENSE_ACCEPTED:'1'});let calls=0;
  t.mock.method(global,'fetch',async()=>{calls++;return new Response(JSON.stringify({success:true,result:{response:'{"summary":"just a guess"}'}}));});
  await assert.rejects(describeBriefingImage(png),e=>e.code==='REFERENCE_AI_FORMAT');assert.equal(calls,1);
+});
+test('a formally valid but empty visual reading or refusal is not cached as success',async t=>{
+ env(t,{WORKERS_AI_VISION_ACCOUNT_ID:'c'.repeat(32),WORKERS_AI_VISION_API_TOKEN:'test-only-vision',WORKERS_AI_VISION_LICENSE_ACCEPTED:'1',REFERENCES_AI_ENABLED:'1'});let calls=0;
+ const empty={summary:'Imagem recebida',palette:[],typography:'',layout:'',imagery:'',adaptation:'',uncertainties:[]};let response=empty;
+ t.mock.method(global,'fetch',async()=>{calls++;return new Response(JSON.stringify({success:true,result:{response:JSON.stringify(response)}}));});
+ await assert.rejects(describeBriefingImage(png),e=>e.code==='REFERENCE_AI_FORMAT');
+ response={...empty,summary:'Não tenho acesso à imagem',layout:'Não disponível'};
+ await assert.rejects(describeBriefingImage(png),e=>e.code==='REFERENCE_AI_FORMAT');assert.equal(calls,2);
+});
+test('partial visual observations retain real details and explicitly mark missing structure',async t=>{
+ env(t,{WORKERS_AI_VISION_ACCOUNT_ID:'c'.repeat(32),WORKERS_AI_VISION_API_TOKEN:'test-only-vision',REFERENCES_AI_ENABLED:'1',WORKERS_AI_VISION_LICENSE_ACCEPTED:'1'});
+ t.mock.method(global,'fetch',async()=>new Response(JSON.stringify({success:true,result:{response:JSON.stringify({summary:'Cartaz editorial',layout:'Título amplo à esquerda',typography:['Condensada','Alto contraste'],palette:['#abc','não sei'],anatomy:{regions:[]}})}})));
+ const {analysis}=await describeBriefingImage(png);
+ assert.equal(analysis.summary,'Cartaz editorial');assert.equal(analysis.typography,'Condensada; Alto contraste');assert.deepEqual(analysis.palette,['#AABBCC']);
+ assert.equal(analysis.anatomy,undefined);assert.match(analysis.uncertainties[0],/incertos/);
+});
+test('visual provider Markdown is retained as uncertain labelled observations without another request',async t=>{
+ env(t,{WORKERS_AI_VISION_ACCOUNT_ID:'c'.repeat(32),WORKERS_AI_VISION_API_TOKEN:'test-only-vision',REFERENCES_AI_ENABLED:'1',WORKERS_AI_VISION_LICENSE_ACCEPTED:'1'});let calls=0;
+ const markdown='**Resumo**\n\nCartaz com um título e um círculo.\n\n**Paleta**\n\n* #F7F7F7\n* #123ABC\n\n**Tipografia**\n\n* Título "EXEMPLO" em letras grossas.\n\n**Layout**\n\n* Círculo acima do título.\n\n**Anatomia**\n\n* Regiões: não estruturadas';
+ t.mock.method(global,'fetch',async()=>{calls++;return new Response(JSON.stringify({success:true,result:{response:markdown}}));});
+ const {analysis}=await describeBriefingImage(png);assert.equal(calls,1);assert.equal(analysis.summary,'Cartaz com um título e um círculo.');assert.deepEqual(analysis.palette,['#F7F7F7','#123ABC']);
+ assert.match(analysis.typography,/\[texto da referência\]/);assert.equal(analysis.layout,'Círculo acima do título.');assert.equal(analysis.anatomy,undefined);assert.match(analysis.uncertainties[0],/estimativas/);
+ analysis.uncertainties.push('outra','mais uma','e outra','última');assert.match(selectChatVisualReferences([{id:'ref',name:'teste',...analysis}])[0].uncertainties[0],/estimativas/);
+});
+test('vision accepts chat-completion response envelopes without exposing reasoning or accepting truncated replies',async t=>{
+ env(t,{WORKERS_AI_VISION_ACCOUNT_ID:'c'.repeat(32),WORKERS_AI_VISION_API_TOKEN:'test-only-vision',WORKERS_AI_VISION_MODEL:'@cf/qwen/qwen3.8-27b',WORKERS_AI_VISION_REASONING_EFFORT:'low',REFERENCES_AI_ENABLED:'1',WORKERS_AI_VISION_LICENSE_ACCEPTED:'1'});
+ let calls=0,body;const choice=(finish_reason,content)=>({choices:[{finish_reason,message:{content,reasoning:'must not be returned'}}],usage:{prompt_tokens:1,completion_tokens:2}});
+ t.mock.method(global,'fetch',async(_url,init)=>{calls++;assert.equal(JSON.parse(init.body).reasoning_effort,'low');return new Response(JSON.stringify(body));});
+ for(const envelope of [{success:true,result:choice('stop',JSON.stringify(visual))},choice('stop',JSON.stringify(visual))]){
+  body=envelope;const result=await describeBriefingImage(png);assert.deepEqual(result.analysis,visual);assert.equal(result.usage.prompt_tokens,1);assert.ok(!JSON.stringify(result).includes('must not be returned'));
+ }
+ body={success:true,result:choice('length',JSON.stringify(visual))};await assert.rejects(describeBriefingImage(png),e=>e.code==='REFERENCE_AI_FORMAT');
+ body={success:true,result:choice('stop','<think>internal only</think>')};await assert.rejects(describeBriefingImage(png),e=>e.code==='REFERENCE_AI_FORMAT');assert.equal(calls,4);
+ process.env.WORKERS_AI_VISION_REASONING_EFFORT='invalid';await assert.rejects(describeBriefingImage(png),e=>e.code==='REFERENCE_AI_CONFIG');assert.equal(calls,4);
 });
 test('chat attachments require auth; members can upload through the owner-scoped service and reads are private',async(t)=>{
  env(t,{DESIGN_STUDIO_ENABLED:'1'});const app=Fastify(),id=randomUUID(),image=randomUUID();let principal;

@@ -87,9 +87,10 @@ try{
  if(approval){
   const file={name:'moodboard.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=','base64')};
   await page.getByRole('button',{name:'Anexar referência visual',exact:true}).waitFor();
-  await page.getByLabel('Imagem de referência',{exact:true}).setInputFiles(file);await page.getByAltText('Referência pronta para enviar',{exact:true}).waitFor();assert.equal(visionCalls,0);assert.equal(uploadCalls,0);
-  await page.getByRole('button',{name:'Remover referência',exact:true}).click();assert.equal(await page.getByAltText('Referência pronta para enviar',{exact:true}).count(),0);
-  await page.getByLabel('Imagem de referência',{exact:true}).setInputFiles(file);await page.getByAltText('Referência pronta para enviar',{exact:true}).waitFor();
+  const referenceInput=page.getByLabel('Imagens de referência',{exact:true});assert.equal(await referenceInput.evaluate(input=>input.multiple),true);
+  await referenceInput.setInputFiles(file);await page.getByAltText('Referência pronta para enviar',{exact:true}).waitFor();assert.equal(visionCalls,0);assert.equal(uploadCalls,0);
+  await page.getByRole('button',{name:'Remover referência moodboard.png',exact:true}).click();assert.equal(await page.getByAltText('Referência pronta para enviar',{exact:true}).count(),0);
+  await referenceInput.setInputFiles(file);await page.getByAltText('Referência pronta para enviar',{exact:true}).waitFor();
   await page.screenshot({path:path.join(output,'chat-reference-attached.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});const attachmentSend=await page.getByRole('button',{name:'Enviar mensagem',exact:true}).boundingBox();assert.ok(attachmentSend.y>=0&&attachmentSend.y+attachmentSend.height<=844,'Attachment send button must remain visible on mobile');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:path.join(output,'chat-reference-mobile.png'),fullPage:true});await page.setViewportSize({width:1600,height:1000});
  }

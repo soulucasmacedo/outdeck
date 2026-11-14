@@ -1,6 +1,6 @@
 // In-process resource/contract checks. No child processes, network or model calls.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
-const {prepareSceneResources}=require('../dist/services/design-scene-resources.js');
+const {prepareSceneResources,recoverSceneSvgs}=require('../dist/services/design-scene-resources.js');
 const {compileScene}=require('../dist/services/design-scene.js');
 const {buildCreativeContext}=require('../dist/services/design-creative-context.js');
 const {resolveDesignImage}=require('../dist/services/design-images.js');
@@ -21,12 +21,40 @@ test('declarative resources cannot replace a conflicting existing font and rejec
  await assert.rejects(prepareSceneResources(prepared.document,plan()),error=>error.code==='DESIGN_SCENE_RESOURCE_CONFLICT');
  const bad=plan();bad.resources.fonts=['gf-invented-face'];await assert.rejects(prepareSceneResources(base(),bad),error=>error.code==='DESIGN_FONT_CATALOG');
 });
+
+test('redundant existing font IDs and SVG node aliases resolve only real resources',async t=>{
+ await storage(t);const doc=base();doc.fonts['font:manrope']={id:'font:manrope',family:'Manrope',asset_id:'known-font'};
+ const raw=plan();raw.resources.fonts=['font:manrope'];raw.artboards[0].nodes[0].font_id='font:manrope';raw.resources.svgs=[{id:'mark',svg:'<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'}];raw.artboards[0].nodes.push({id:'icon',kind:'svg',box:[0,500,100,100],asset_ref:'mark'});
+ const result=await prepareSceneResources(doc,raw);assert.equal(result.scene.artboards[0].nodes[1].kind,'image');assert.equal(result.operations.filter(op=>op.op==='font.put').length,0);
+ raw.resources.fonts=['font:invented'];await assert.rejects(prepareSceneResources(doc,raw),e=>e.code==='DESIGN_FONT_CATALOG');
+});
+
+test('top-level text alignment is preserved without overriding a conflicting text style',async()=>{
+ const raw=plan();raw.artboards[0].nodes[0].align='center';const ready=await prepareSceneResources(base(),raw);
+ const compiled=compileScene(ready.document,ready.scene,'request','task');assert.equal(compiled[0].operations.find(op=>op.op==='node.add'&&op.node.kind==='text').node.text.align,'center');
+ ready.scene.artboards[0].nodes[0].text_style={align:'right'};assert.throws(()=>compileScene(ready.document,ready.scene,'request','task'),e=>e.code==='DESIGN_SCENE_TEXT');
+});
+
+test('same-turn SVG recovery preserves exact declarations without accepting invented or unsafe sources',async()=>{
+ const doc=base(),memory=new Map(),first=plan();first.resources.svgs=[{id:'mark',svg:'<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'}];await recoverSceneSvgs(first,doc,memory);assert.equal(memory.size,1);
+ const next=plan();next.resources.images=[{id:'mark',source:'existing',source_id:'mark',remove_background:false,edge_feather:0,edge_erode:0}];next.artboards[0].nodes.push({id:'icon',kind:'image',box:[0,500,100,100],asset_ref:'mark'});await recoverSceneSvgs(next,doc,memory);assert.equal(next.resources.images.length,0);assert.equal(next.resources.svgs[0].id,'mark');
+ const explicit=plan();explicit.resources.images=[{id:'mark',source:'pexels',source_id:'99'}];await recoverSceneSvgs(explicit,doc,memory);assert.equal(explicit.resources.images.length,1);assert.equal(explicit.resources.svgs.length,0);
+ const unsafe=plan();unsafe.resources.svgs=[{id:'evil',svg:'<svg><script>bad()</script></svg>'}];await assert.rejects(recoverSceneSvgs(unsafe,doc,memory),e=>e.code==='DESIGN_SVG_UNSAFE');assert.equal(memory.has('evil'),false);assert.deepEqual(doc.assets,{});
+});
 test('declarative SVG aliases are sanitized, content-addressed and stable across approval/replay',async t=>{
  await storage(t);const raw=plan();raw.resources.svgs=[{id:'pencil',svg:'<svg viewBox="0 0 40 100"><path fill="#E4AC28" d="M0 0H40V80L20 100L0 80Z"/></svg>'}];raw.artboards[0].nodes.push({id:'illustration',kind:'image',box:[750,500,180,450],asset_ref:'pencil',fit:'contain'});
  const prepared=await prepareSceneResources(base(),raw),node=prepared.scene.artboards[0].nodes[1];assert.match(node.asset_id,/^[a-f0-9-]{36}$/);assert.equal(node.asset_ref,undefined);assert.equal(raw.artboards[0].nodes[1].asset_ref,'pencil');
  const replay=await prepareSceneResources(prepared.document,prepared.scene);assert.equal(replay.operations.length,0);assert.equal(replay.scene.artboards[0].nodes[1].asset_id,node.asset_id);
  assert.ok(prepared.document.assets[node.asset_id].metadata.sha256);assert.equal(prepared.document.assets[node.asset_id].media_type,'image/svg+xml');
  assert.ok(compileScene(prepared.document,prepared.scene,'request','task')[0].operations.some(op=>op.op==='node.add'&&op.node.kind==='image'));
+});
+
+test('catalog SVG declarations use the actual licensed vector and preserve its origin on repair',async t=>{
+ await storage(t);const {searchSvgCatalog}=require('../dist/services/svg-catalog.js');const icon=searchSvgCatalog({query:'coffee',limit:10}).results.find(row=>row.library==='phosphor');assert.ok(icon);
+ const raw=plan(),memory=new Map();raw.resources.svgs=[{id:'cup',catalog_id:icon.id,variant:'duotone',color:'#4A2C2A'}];raw.artboards[0].nodes.push({id:'icon',kind:'image',box:[0,500,100,100],asset_ref:'cup'});
+ await recoverSceneSvgs(raw,base(),memory);const revised=plan();revised.artboards[0].nodes.push({id:'icon',kind:'image',box:[0,500,100,100],asset_ref:'cup'});await recoverSceneSvgs(revised,base(),memory);assert.equal(revised.resources.svgs[0].catalog_id,icon.id);
+ const ready=await prepareSceneResources(base(),revised),asset=ready.document.assets[ready.scene.artboards[0].nodes[1].asset_id];assert.equal(asset.metadata.catalog_id,icon.id);assert.ok(asset.metadata.license);
+ const bad=plan();bad.resources.svgs=[{id:'bad',catalog_id:'phosphor:invented-no-such-icon'}];await assert.rejects(prepareSceneResources(base(),bad));
 });
 test('scene SVG declarations never authorize scripts, remote URLs, duplicate aliases or undeclared assets',async t=>{
  await storage(t);

@@ -54,7 +54,7 @@ type Message = {
 type Task = {
   id: string;
   status: string;
-  context?: { artifacts?:ExportArtifact[]; pending_chart?: unknown; generation_pending?: unknown;edit_scope?:string;creative_draft?:{title:string;previews:ProposalImage[];issues:Array<{code:string;message:string}>};proposal?:{id:string;revision:number;status:string;title:string;summary:string;slides:Array<{title:string;layout:string}>;references:Array<{id:string;title:string;revision:number}>;previews?:ProposalImage[]} };
+  context?: { artifacts?:ExportArtifact[]; pending_chart?: unknown; pending_visual_reference?:string; generation_pending?: unknown;edit_scope?:string;creative_draft?:{title:string;previews:ProposalImage[];issues:Array<{code:string;message:string}>};proposal?:{id:string;revision:number;status:string;title:string;summary:string;slides:Array<{title:string;layout:string}>;references:Array<{id:string;title:string;revision:number}>;previews?:ProposalImage[]} };
 };
 type ProposalAction={action:'approve'|'revise'|'discard';proposal_id:string;revision:number};
 type Activity = {
@@ -86,13 +86,14 @@ export default function AgentPanel({
     messageHost=useRef<HTMLDivElement>(null);
   const [scope,setScope]=useState<'auto'|'selection'|'page'|'document'>('auto');
   const [artifacts,setArtifacts]=useState<ExportArtifact[]>([]);
-  const [reference,setReference]=useState<PendingReference|null>(null),[vision,setVision]=useState<{enabled:boolean;licenseAccepted:boolean}|null>(null);
+  const [references,setReferences]=useState<PendingReference[]>([]),[vision,setVision]=useState<{enabled:boolean;licenseAccepted:boolean;licenseReady?:boolean}|null>(null);
+  const visionReady=!!vision?.enabled&&(vision.licenseReady??vision.licenseAccepted);
   const fileInput=useRef<HTMLInputElement>(null),activeDesign=useRef(designId);
   useEffect(()=>{if(!messageHost.current)return;const observer=new ResizeObserver(()=>bottom.current?.scrollIntoView({block:'nearest'}));observer.observe(messageHost.current);return()=>observer.disconnect();},[]);
   useEffect(() => {
     const controller = new AbortController();
     activeDesign.current=designId;
-    setDraft('');setReference(null);setVision(null);setBusy(false);
+    setDraft('');setReferences([]);setVision(null);setBusy(false);
     setMessages([]);
     setArtifacts([]);
     setError("");
@@ -102,7 +103,7 @@ export default function AgentPanel({
     void api<{
       tasks: Task[];
       attachments?:Attachment[];
-      vision?:{enabled:boolean;licenseAccepted:boolean};
+      vision?:{enabled:boolean;licenseAccepted:boolean;licenseReady?:boolean};
       messages: Array<{
         id: string;
         message: string;
@@ -143,19 +144,20 @@ export default function AgentPanel({
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [messages, activity, task?.context?.proposal?.id, task?.context?.proposal?.status]);
-  async function chooseReference(file?:File){
-    if(!file||busy)return;
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>2*1024*1024||!file.size){setError('Envie uma imagem PNG, JPG ou WebP de até 2 MB.');return;}
+  async function chooseReferences(files:File[]){
+    if(!files.length||busy)return;
+    if(files.length+references.length>8){setError('Envie até 8 referências por mensagem.');return;}
+    if(files.some(file=>!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>8*1024*1024||!file.size)){setError('Envie imagens PNG, JPG ou WebP de até 8 MB cada.');return;}
     const current=designId;
     try{
-      const data_url=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file);});
-      if(activeDesign.current===current){setReference({name:file.name.slice(0,160)||'Referência visual',data_url});setError('');}
+      const chosen=await Promise.all(files.map(async file=>({name:file.name.slice(0,160)||'Referência visual',data_url:await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file);})})));
+      if(activeDesign.current===current){setReferences(items=>[...items,...chosen].filter((item,index,all)=>all.findIndex(other=>other.data_url===item.data_url)===index).slice(0,8));setError('');}
     }catch(e){setError(e instanceof Error?e.message:'Não foi possível abrir a imagem.');}
   }
-  async function send(message = draft,proposal_action?:ProposalAction) {
-    if(proposal_action&&reference){setError('Envie a nova referência para revisar a direção ou remova o anexo antes de aprovar.');return;}
-    const attached=proposal_action?null:reference;
-    if ((!message.trim()&&!attached) || busy) return;
+  async function send(message = draft,proposal_action?:ProposalAction,retryReferenceId?:string) {
+    if(proposal_action&&references.length){setError('Envie as novas referências para revisar a direção ou remova os anexos antes de aprovar.');return;}
+    const attached=proposal_action||retryReferenceId?[]:references;
+    if ((!message.trim()&&!attached.length&&!retryReferenceId) || busy) return;
     message=message.trim()||'Use esta referência visual para orientar o briefing e a direção de arte.';
     setDraft("");
     setBusy(true);
@@ -203,12 +205,14 @@ export default function AgentPanel({
       if (event === "done") done = true;
     };
     try {
-      let attachment:Attachment|undefined;
-      if(attached){
-        setActivity([{phase:'uploading',label:'Anexando a referência visual'}]);
-        attachment=(await api<{attachment:Attachment}>(`/designs/${designId}/agent/attachments`,{method:'POST',body:JSON.stringify(attached),signal:controller.signal})).attachment;
-        const image={...attachment,preview:attached.data_url};
-        setMessages(items=>items.map(item=>item.id===messageId?{...item,attachments:[image]}:item));
+      const attachments:Attachment[]=[];
+      if(attached.length){
+        setActivity([{phase:'uploading',label:'Anexando referências visuais'}]);
+        for(const reference of attached){
+          const attachment=(await api<{attachment:Attachment}>(`/designs/${designId}/agent/attachments`,{method:'POST',body:JSON.stringify(reference),signal:controller.signal})).attachment;
+          attachments.push({...attachment,preview:reference.data_url});
+        }
+        setMessages(items=>items.map(item=>item.id===messageId?{...item,attachments}:item));
       }
       const response = await fetch(
         `${apiBase}/designs/${designId}/agent/messages`,
@@ -227,7 +231,7 @@ export default function AgentPanel({
             task_id: task?.id,
             ...(scope!=='auto'?{scope}:{}),
             ...(proposal_action?{proposal_action}:{}),
-            ...(attachment?{attachment_ids:[attachment.id]}:{}),
+            ...(attachments.length?{attachment_ids:attachments.map(item=>item.id)}:retryReferenceId?{attachment_ids:[retryReferenceId]}:{}),
           }),
           signal: controller.signal,
         },
@@ -236,7 +240,7 @@ export default function AgentPanel({
         const body = await response.json().catch(() => ({}));
         throw new Error(body.message || "Não foi possível iniciar o agente.");
       }
-      accepted=true;if(attached)setReference(null);
+      accepted=true;if(attached.length)setReferences([]);
       if (
         !response.body ||
         !response.headers.get("Content-Type")?.includes("text/event-stream")
@@ -261,7 +265,7 @@ export default function AgentPanel({
       onComplete?.();
     } catch (e) {
       if(activeDesign.current!==designId)return;
-      if(!accepted){setDraft(message);if(attached)setReference(attached);setMessages(items=>items.filter(item=>item.id!==messageId));}
+      if(!accepted){setDraft(message);if(attached.length)setReferences(attached);setMessages(items=>items.filter(item=>item.id!==messageId));}
       setError(
         controller.signal.aborted
           ? "Pedido interrompido. As etapas já confirmadas foram preservadas."
@@ -346,6 +350,7 @@ export default function AgentPanel({
             {error}
           </p>
         )}
+        {task?.context?.pending_visual_reference&&!busy&&<div className="design-reference-recovery" role="status"><p>Não consegui interpretar a última referência. Você pode tentar novamente ou seguir com o que já contou.</p><div><button type="button" onClick={()=>void send('continue',undefined,task.context!.pending_visual_reference)}>Tentar novamente</button><button type="button" onClick={()=>void send('continuar sem essa imagem')}>Continuar sem imagem</button></div></div>}
         {task?.context?.proposal?.status==='proposed'&&!!task.context.proposal.previews?.length&&<section className="design-proposal-images" aria-label="Revisar composições propostas"><h3>Veja a direção ganhar forma</h3><p>Amplie as páginas e diga o que precisa mudar antes de aprovar.</p>{task.context.proposal.previews.map(preview=><ProposalPreview key={preview.artboard_id+preview.artifact.id} designId={designId} preview={preview}/>)}</section>}
         {task?.context?.creative_draft&&task.context.proposal?.status!=='proposed'&&<section className="design-proposal-images" aria-label="Rascunho em revisão"><h3>{task.context.creative_draft.title}</h3><p>Rascunho em revisão. A composição ainda precisa de ajustes.</p><ul>{task.context.creative_draft.issues.map((issue,index)=><li key={index}>{issue.code==='COMPOSITION_VISIBLE_OVERLAP_MISSING'?'A imagem e o título ainda não se cruzam como a direção propõe.':issue.message}</li>)}</ul>{task.context.creative_draft.previews.map(preview=><ProposalPreview key={preview.artboard_id+preview.artifact.id} designId={designId} preview={preview}/>)}</section>}
         <div ref={bottom} />
@@ -353,7 +358,7 @@ export default function AgentPanel({
         {task?.context?.proposal?.status==='proposed'&&<section className="design-proposal" aria-label="Aprovar direção de arte"><span>DIREÇÃO DE ARTE · V{task.context.proposal.revision}</span><h3>{task.context.proposal.title}</h3><p>O plano está salvo. A construção começa quando você aprovar esta versão.</p><details><summary>Ver plano de {task.context.proposal.slides.length} páginas</summary><ol>{task.context.proposal.slides.map((slide,i)=><li key={i}>{slide.title}</li>)}</ol>{task.context.proposal.references.length>0&&<p>Referências: {task.context.proposal.references.map(r=>r.title).join(' · ')}</p>}</details><div><button type="button" className="proposal-approve" disabled={busy} onClick={()=>void send('Aprovar e criar',{action:'approve',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Aprovar e criar</button><button type="button" disabled={busy} onClick={()=>void send('Quero revisar a direção',{action:'revise',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Revisar direção</button><button type="button" disabled={busy} onClick={()=>void send('Descartar proposta',{action:'discard',proposal_id:task.context!.proposal!.id,revision:task.context!.proposal!.revision})}>Descartar</button></div></section>}
       <form
         onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}}
-        onDrop={e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();if(vision?.enabled&&vision.licenseAccepted)void chooseReference(e.dataTransfer.files[0]);}}
+        onDrop={e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();if(visionReady)void chooseReferences(Array.from(e.dataTransfer.files));}}
         onSubmit={(e) => {
           e.preventDefault();
           void send();
@@ -374,7 +379,7 @@ export default function AgentPanel({
           placeholder="Peça uma mudança ou conte uma ideia…"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onPaste={e=>{const file=Array.from(e.clipboardData.files).find(file=>file.type.startsWith('image/'));if(file&&vision?.enabled&&vision.licenseAccepted){e.preventDefault();void chooseReference(file);}}}
+          onPaste={e=>{const files=Array.from(e.clipboardData.files).filter(file=>file.type.startsWith('image/'));if(files.length&&visionReady){e.preventDefault();void chooseReferences(files);}}}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -382,10 +387,10 @@ export default function AgentPanel({
             }
           }}
         />
-        {reference&&<div className="design-reference-pending"><img src={reference.data_url} alt="Referência pronta para enviar"/><div><strong>{reference.name}</strong><small>Será analisada ao enviar a mensagem.</small></div><button type="button" aria-label="Remover referência" disabled={busy} onClick={()=>setReference(null)}><X size={14}/></button></div>}
-        <input ref={fileInput} type="file" hidden aria-label="Imagem de referência" accept="image/png,image/jpeg,image/webp" onChange={e=>{void chooseReference(e.target.files?.[0]);e.target.value='';}}/>
+        {references.map((reference,index)=><div className="design-reference-pending" key={`${reference.name}-${index}`}><img src={reference.data_url} alt="Referência pronta para enviar"/><div><strong>{reference.name}</strong><small>Será analisada ao enviar a mensagem.</small></div><button type="button" aria-label={`Remover referência ${reference.name}`} disabled={busy} onClick={()=>setReferences(items=>items.filter((_,i)=>i!==index))}><X size={14}/></button></div>)}
+        <input ref={fileInput} type="file" hidden multiple aria-label="Imagens de referência" accept="image/png,image/jpeg,image/webp" onChange={e=>{void chooseReferences(Array.from(e.target.files??[]));e.target.value='';}}/>
         <footer>
-          <button type="button" className="design-attach-reference" aria-label="Anexar referência visual" disabled={busy||!vision?.enabled||!vision.licenseAccepted} title={vision?.enabled&&vision.licenseAccepted?'PNG, JPG ou WebP · até 2 MB · uma por mensagem':'Leitura visual indisponível neste momento'} onClick={()=>fileInput.current?.click()}><Paperclip size={16}/></button>
+          <button type="button" className="design-attach-reference" aria-label="Anexar referência visual" disabled={busy||!visionReady} title={visionReady?'PNG, JPG ou WebP · até 8 MB por imagem':'Leitura visual indisponível neste momento'} onClick={()=>fileInput.current?.click()}><Paperclip size={16}/></button>
           <small>
             {task?.status === "waiting"
               ? "Seu pedido ficou salvo"
@@ -400,12 +405,12 @@ export default function AgentPanel({
               <Square size={14} />
             </button>
           ) : (
-            <button aria-label="Enviar mensagem" disabled={!draft.trim()&&!reference}>
+            <button aria-label="Enviar mensagem" disabled={!draft.trim()&&!references.length}>
               <ArrowUp size={17} />
             </button>
           )}
         </footer>
-        {vision?.enabled&&vision.licenseAccepted&&<small className="design-vision-notice">Referência: PNG, JPG ou WebP · até 2 MB · Built with Llama</small>}
+        {visionReady&&<small className="design-vision-notice">Até 8 referências por mensagem · PNG, JPG ou WebP · até 8 MB cada</small>}
       </form>
     </aside>
   );
