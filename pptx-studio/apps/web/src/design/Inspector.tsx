@@ -539,7 +539,7 @@ export default function Inspector({
                 {(["x", "y", "w", "h"] as const).map((key) => (
                   <Field
                     key={key}
-                    label={`Recorte ${key} (fra??o)`}
+                    label={`Recorte ${key} (fração)`}
                     value={
                       node.image.crop?.[key] ?? { x: 0, y: 0, w: 1, h: 1 }[key]
                     }

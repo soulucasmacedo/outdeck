@@ -129,6 +129,8 @@ jobs:
         env:
           DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
           DESIGN_SMOKE_EXPORT: '1'
+          DESIGN_SMOKE_TEXTURE: '1'
+          DESIGN_SMOKE_SKIP_AGENT: '1'
       - name: Compile controller for conversation regression
         run: |
           cd ../../../packages/deck-model && npm ci && npm run build
@@ -148,6 +150,7 @@ jobs:
         env:
           DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
       - run: npm run test:chat
+      - run: npm run test:layers
       - run: npm run build
       - run: test -s dist/engine/outdeck_engine.wasm && test $(find dist/fonts -name '*.ttf' | wc -l) -eq 10
       - run: test -s dist/design/design_renderer_bg.wasm && test -s dist/design/design_core.wasm

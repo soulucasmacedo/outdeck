@@ -14,6 +14,7 @@ data/
 *.pptx
 *.pdf
 *.png
+!apps/web/public/design-textures/*.png
 scratch/
 generated/
 

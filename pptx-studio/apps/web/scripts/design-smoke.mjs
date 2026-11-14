@@ -12,6 +12,7 @@ const web=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const root=path.resolve(web,'../../..');
 const binary=process.env.DESIGN_CORE_BIN??path.join(root,'design-core','target','debug',`design-core${process.platform==='win32'?'.exe':''}`);
 const testExport=process.env.DESIGN_SMOKE_EXPORT==='1';
+const testTexture=process.env.DESIGN_SMOKE_TEXTURE==='1';
 const exportBinary=process.env.DESIGN_EXPORT_BIN??path.join(root,'design-export','target','debug',`outdeck-export${process.platform==='win32'?'.exe':''}`);
 assert.ok(existsSync(binary),'Build design-core before running the browser smoke test.');
 if(testExport)assert.ok(existsSync(exportBinary),'Build design-export before enabling DESIGN_SMOKE_EXPORT=1.');
@@ -26,9 +27,13 @@ function core(request){
   if(result.error)throw result.error;
   const response=JSON.parse(result.stdout);if(!response.ok)throw Object.assign(Error(response.error.message),{code:response.error.code});return response;
 }
-const id=randomUUID(),tasks=[];
+const id=randomUUID(),tasks=[],uploads=new Map();
+let resourceReads=0;
 let document=core({action:'create',id,title:'Teste de aceitação do Design Studio'}).document;
-document=core({action:'apply',document,base_version:0,transaction_id:randomUUID(),actor:'user',operations:[{op:'artboard.add',artboard:{id:'artboard-1',name:'Apresentação 1',frame:{x:0,y:0,w:1600,h:900},background:{type:'solid',color:[.95,.93,.88,1]}}}]}).document;
+document=core({action:'apply',document,base_version:0,transaction_id:randomUUID(),actor:'user',operations:[
+  {op:'artboard.add',artboard:{id:'artboard-1',name:'Apresentação 1',frame:{x:0,y:0,w:1600,h:900},background:{type:'solid',color:[.95,.93,.88,1]}}},
+  {op:'asset.put',asset:{id:'asset:unused',kind:'image',uri:`/api/v1/media/assets/${randomUUID()}`,media_type:'image/png'}},
+]}).document;
 const applied=[],undone=[];
 const state=(receipt)=>({document,receipt,canUndo:applied.length>0,canRedo:undone.length>0});
 function apply(operations,actor='user',transaction_id=randomUUID(),editable_node_ids=[]){
@@ -42,8 +47,20 @@ const api=createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   let input={};
   try{
-    if(req.method==='POST'){const chunks=[];for await(const part of req)chunks.push(part);input=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');}
     const send=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
+    if(req.method==='POST'){
+      const chunks=[];for await(const part of req)chunks.push(part);const body=Buffer.concat(chunks);
+      if(testTexture&&url.pathname==='/api/v1/media/uploads'){
+        assert.deepEqual(body.subarray(0,8),Buffer.from([137,80,78,71,13,10,26,10]));
+        const assetId=randomUUID();uploads.set(assetId,body);
+        return send({asset_id:assetId,storage_key:`assets/${assetId}.png`,source:'upload',alt_text:''},201);
+      }
+      input=JSON.parse(body.toString('utf8')||'{}');
+    }
+    if(testTexture&&req.method==='GET'&&url.pathname.startsWith('/api/v1/media/assets/')){
+      const asset=uploads.get(url.pathname.split('/').pop());
+      if(asset){resourceReads++;res.writeHead(200,{'Content-Type':'image/png'});res.end(asset);return;}
+    }
     if(url.pathname.endsWith('/overview'))return send({totals:{activeJobs:0,presentations:0,projects:0,completedJobs:0},recentJobs:[],recentPresentations:[]});
     if(url.pathname.endsWith('/studio/config'))return send({designStudioEnabled:true,families:[],fonts:[],media:{pexels:false}});
     if(/\/(?:projects|presentations)$/.test(url.pathname))return send({items:[],meta:{total:0,limit:24,offset:0}});
@@ -57,7 +74,10 @@ const api=createServer(async(req,res)=>{
       exportRequests.push(structuredClone(input));
       try{
         const {source_version,...options}=input;
-        const native=spawnSync(exportBinary,['--output',artifact],{input:JSON.stringify({document:snapshot,...options,assets:{}}),encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024});
+        const assets=Object.fromEntries(Object.values(snapshot.assets).flatMap((asset)=>{
+          const data=uploads.get(asset.uri.split('/').pop());return data?[[asset.id,data.toString('base64')]]:[];
+        }));
+        const native=spawnSync(exportBinary,['--output',artifact],{input:JSON.stringify({document:snapshot,...options,assets}),encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024});
         if(native.error)throw native.error;
         const result=JSON.parse(native.stdout);
         assert.equal(result.ok,true,JSON.stringify(result.error));assert.equal(result.path,artifact);
@@ -190,9 +210,124 @@ try{
     assert.equal(await panel.getByRole('alert').count(),0);
     exported={format:'png',width:image.width,height:image.height,sourceVersion,sha256:exportResult.receipt.sha256,download:downloaded};
   }
+  let textureResult;
+  if(testTexture){
+    await page.getByRole('button',{name:'Texturas',exact:true}).click();
+    const panel=page.getByRole('region',{name:'Biblioteca de texturas'});
+    await panel.getByRole('button',{name:/Poeira estelar/}).click();
+    await panel.locator('label').filter({hasText:'Escala'}).locator('input').fill('150');
+    await panel.locator('label').filter({hasText:'Opacidade'}).locator('input').fill('60');
+    await panel.getByRole('button',{name:'Adicionar à prancheta'}).click();
+    await eventually(()=>Object.values(document.nodes).some((node)=>node.metadata?.texture_id==='stardust'),'Texture layer was not committed');
+    const texture=Object.values(document.nodes).find((node)=>node.metadata?.texture_id==='stardust');
+    const asset=document.assets[texture.image.asset_id];
+    assert.equal(texture.image.fit,'stretch');assert.equal(texture.style.opacity,.6);assert.equal(texture.metadata.texture_scale,1.5);
+    assert.equal(asset.metadata.author,'Atle Mo');assert.equal(asset.metadata.license,'CC BY-SA 3.0');
+    assert.equal(uploads.size,1);assert.equal(asset.width,1600);assert.equal(asset.height,900);
+    await eventually(()=>resourceReads>0,'The canvas did not load the saved texture');
+    await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+    await eventually(()=>!document.nodes[texture.id]&&!document.assets[asset.id],'Undo must remove the texture and its asset');
+    await page.getByRole('button',{name:'Refazer',exact:true}).click();
+    await eventually(()=>!!document.nodes[texture.id]&&!!document.assets[asset.id],'Redo must restore the texture and its asset');
+    if(testExport){
+      const version=document.version;
+      const exportPanel=page.locator('.design-export-panel');
+      await exportPanel.getByLabel('Escala',{exact:true}).selectOption('1');
+      const downloadEvent=page.waitForEvent('download',{timeout:120_000});
+      await exportPanel.getByRole('button',{name:'Baixar PNG',exact:true}).click();
+      const download=await downloadEvent;
+      const texturedPath=path.join(output,'downloaded-texture.png');await download.saveAs(texturedPath);
+      const before=readFileSync(exported.download),after=readFileSync(texturedPath);
+      const changed=await page.evaluate(async({before,after})=>{
+        async function pixels(data){
+          const image=new Image();image.src=`data:image/png;base64,${data}`;await image.decode();
+          const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=900;
+          const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0,1600,900);return ctx.getImageData(0,0,1600,900);
+        }
+        const a=await pixels(before),b=await pixels(after);let changes=0;
+        for(let y=5;y<a.height;y+=31)for(let x=5;x<a.width;x+=31){
+          const i=(y*a.width+x)*4;if(a.data[i]!==b.data[i]||a.data[i+1]!==b.data[i+1]||a.data[i+2]!==b.data[i+2])changes++;
+        }
+        return changes;
+      },{before:before.toString('base64'),after:after.toString('base64')});
+      assert.ok(changed>20,`Texture must change exported pixels; got ${changed} samples`);
+      assert.equal(exportResult.receipt.source_version,version);
+      const formats=[];
+      const resource=uploads.get(asset.uri.split('/').pop());
+      for(const format of ['svg','pdf','pptx','outdeck']){
+        const directory=mkdtempSync(path.join(output,'texture-format-')),artifact=path.join(directory,`artifact.${format}`);
+        try{
+          const request={document,format,assets:{[asset.id]:resource.toString('base64')}};
+          const native=spawnSync(exportBinary,['--output',artifact],{input:JSON.stringify(request),encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024});
+          if(native.error)throw native.error;
+          const result=JSON.parse(native.stdout);assert.equal(result.ok,true,JSON.stringify(result.error));
+          const bytes=readFileSync(artifact);
+          if(format==='svg')assert.match(bytes.toString('utf8'),/data:image\/png;base64,/);
+          if(format==='pdf')assert.equal(bytes.subarray(0,4).toString(),'%PDF');
+          if(format==='pptx')assert.equal(bytes.subarray(0,2).toString(),'PK');
+          if(format==='outdeck')assert.equal(JSON.parse(bytes.toString('utf8')).nodes[texture.id].metadata.texture_id,'stardust');
+          assert.equal(result.receipt.source_version,version);formats.push(format);
+        }finally{if(existsSync(artifact))unlinkSync(artifact);rmdirSync(directory);}
+      }
+      textureResult={version,changedPixelSamples:changed,formats,download:texturedPath};
+    }else textureResult={version:document.version};
+    assert.equal(await page.locator('.design-render-error').count(),0,'The saved texture must render');
+    await panel.getByLabel('Usar arquivo de textura').setInputFiles(path.join(web,'public/design-textures/tiny-grid.png'));
+    await panel.getByRole('button',{name:'Adicionar à prancheta'}).click();
+    await eventually(()=>Object.values(document.nodes).some((node)=>node.metadata?.texture_id?.startsWith('local-')),'Local texture was not committed');
+    const local=Object.values(document.nodes).find((node)=>node.metadata?.texture_id?.startsWith('local-'));
+    const localAsset=document.assets[local.image.asset_id];
+    assert.equal(localAsset.metadata.source,'Arquivo local');assert.equal(localAsset.metadata.original_filename,'tiny-grid.png');
+    assert.equal(localAsset.metadata.author,undefined,'Local uploads must not be assigned an invented author');
+    await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+    await eventually(()=>!document.nodes[local.id]&&!document.assets[localAsset.id],'Undo must remove the local texture');
+    textureResult.localUpload=true;
+    // A group cannot represent interleaved siblings without changing their visual stack.
+    await page.getByTitle('Retângulo',{exact:true}).click();
+    await eventually(()=>Object.keys(document.nodes).length===3,'A third layer was not added');
+    await page.getByRole('button',{name:'Camadas',exact:true}).click();
+    const rows=page.locator('.design-layer');
+    await rows.nth(0).locator('button').first().click();
+    await rows.nth(2).locator('button').first().click({modifiers:['Shift']});
+    const beforeGrouping=document.version;
+    await page.getByTitle('Agrupar',{exact:true}).click();
+    await page.getByRole('alert').getByText(/sem alterar a ordem visual/).waitFor();
+    assert.equal(document.version,beforeGrouping,'Interleaved grouping must not change the document');
+    await page.locator('.design-error button').click();
+    await rows.nth(0).locator('button').first().click();
+    await rows.nth(1).locator('button').first().click({modifiers:['Shift']});
+    await page.getByTitle('Agrupar',{exact:true}).click();
+    await eventually(()=>Object.values(document.nodes).some((node)=>node.kind==='group'),'Adjacent layers should group');
+    await page.getByRole('button',{name:'Desagrupar',exact:true}).click();
+    await eventually(()=>!Object.values(document.nodes).some((node)=>node.kind==='group'),'Adjacent layers should ungroup');
+    textureResult.groupingGuard=true;
+    const ordered=()=>Object.values(document.nodes).filter((node)=>!node.parent_id).sort((a,b)=>(a.z_index-b.z_index)||Buffer.compare(Buffer.from(a.id),Buffer.from(b.id)));
+    const bottom=ordered()[0].id;
+    await rows.nth(2).locator('button').first().click();
+    await page.getByRole('button',{name:'Trazer para frente',exact:true}).click();
+    await eventually(()=>ordered().at(-1).id===bottom,'Layer should move to the front');
+    await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+    await eventually(()=>ordered()[0].id===bottom,'Undo must restore the stacking order');
+    textureResult.layerReorder=true;
+    if(process.env.DESIGN_SMOKE_SKIP_LOCKED_HIT!=='1'){
+      const topIds=ordered().slice(1).map((node)=>node.id);
+      for(const topId of topIds){
+        const target=document.nodes[topId];
+        const row=rows.filter({hasText:target.name});
+        // Identical rectangle names need the topmost matching row.
+        await row.first().locator('button').nth(2).click();
+        await eventually(()=>document.nodes[topId].locked===true,'Top layer should be locked');
+      }
+      await rows.nth(2).locator('button').first().click();
+      const box=await page.locator('.design-selection-box').boundingBox();assert.ok(box);
+      await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+      await eventually(async()=>await rows.nth(2).getAttribute('class').then((c)=>c?.includes('selected')),'Canvas must select through locked layers');
+      textureResult.lockedHitTest=true;
+    }
+  }
   await page.screenshot({path:path.join(output,'design-smoke.png'),fullPage:true});
   assert.deepEqual(errors,[],'No uncaught errors in the browser');
-  console.log(JSON.stringify({status:'passed',renderer:'rust-wasm-cpu',nativeCore:true,inspector:true,drag:true,history:true,agentSSECommits:agentCommits,version:document.version,...(exported?{export:exported}:{}),screenshot:path.join(output,'design-smoke.png')}));
+  console.log(JSON.stringify({status:'passed',renderer:'rust-wasm-cpu',nativeCore:true,inspector:true,drag:true,history:true,agentSSECommits:agentCommits,version:document.version,...(exported?{export:exported}:{}),...(textureResult?{texture:textureResult}:{}),screenshot:path.join(output,'design-smoke.png')}));
 }catch(error){
   if(page){
     await page.screenshot({path:path.join(output,'design-smoke-failure.png'),fullPage:true}).catch(()=>{});

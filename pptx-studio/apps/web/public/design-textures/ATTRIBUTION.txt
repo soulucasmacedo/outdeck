@@ -1,0 +1,24 @@
+Texturas incluídas no OutDeck
+
+As texturas abaixo foram criadas por Atle Mo e distribuídas pelo Transparent
+Textures a partir da coleção Subtle Patterns. As cópias PNG incluídas aqui são
+idênticas aos arquivos disponíveis no Transparent Textures em 14/11/2026.
+
+- Asfalt (Dark): asfalt-dark.png
+- Subtle Freckles: subtle-freckles.png
+- Stardust: stardust.png
+- 45 Degree Fabric (Dark e Light): 45-degree-fabric-dark.png,
+  45-degree-fabric-light.png
+- Tactile Noise (Dark e Light): tactile-noise-dark.png, tactile-noise-light.png
+- Tiny Grid: tiny-grid.png
+
+Fonte e créditos: https://www.transparenttextures.com/
+Obras originais: https://www.toptal.com/designers/subtlepatterns/
+Licença da coleção Subtle Patterns: Creative Commons Attribution-ShareAlike 3.0
+Unported (CC BY-SA 3.0): https://creativecommons.org/licenses/by-sa/3.0/
+Fonte da licença: https://github.com/atlemo/SubtlePatterns/blob/gh-pages/README.md
+
+Ao adicionar uma textura ao documento, o OutDeck repete e pode redimensionar
+o padrão para gerar uma nova imagem. O documento registra a autoria, a origem,
+a licença e essa adaptação nos metadados do recurso. Preserve os créditos e
+observe as condições da licença ao compartilhar ou adaptar esses materiais.

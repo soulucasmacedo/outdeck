@@ -9,6 +9,9 @@ Estúdio para criar e editar apresentações com um agente conversacional e um c
 | `api/` | API atual em TypeScript, projetos, apresentações, jobs, assets e callbacks do n8n. |
 | `pptx-studio/apps/web/` | React/Vite: login Google/PocketBase, biblioteca, briefing e estúdio de edição. |
 | `packages/deck-model/` | Documento v2, geometria EMU, comandos com inversas, famílias e adaptação para canvas/exportação. |
+| `packages/design-model/` e `design-core/` | Contrato e núcleo transacional Rust do documento gráfico `outdeck.design/1`. |
+| `design-renderer/` | Renderer nativo/WASM da cena, com composição WebGPU e alternativa CPU. |
+| `design-export/` | Exportação da cena para formatos gráficos, PDF, PPTX e projeto editável. |
 | `engine/` | Motor Rust/WASM, tipografia, cena, câmera, hit testing e integração WebGL2. |
 | `ops/reference-v4/processor/` | Fonte do processador usado na release atual: PPTX, LibreOffice, PDF, imagens e SVGs. |
 | `ops/reference-v5/` | Prompt editorial, contratos e compositor determinístico das dez famílias visuais. |
@@ -41,6 +44,8 @@ Estão implementados login, dez famílias visuais, tipografia e paleta contextua
 
 Gráficos usam ECharts, com 21 tipos/variantes e três acabamentos. O modo desenhado incorpora PNG no PPTX; o modo nativo editável depende dos tipos suportados pelo PowerPoint. D3/3D ainda usam áreas reservadas no canvas.
 
+O Design Studio é o caminho de edição gráfica independente de PPTX. Ele depende de `DESIGN_STUDIO_ENABLED=1`, migrations, binários e WASM; veja [ativação local](docs/plans/design-studio-local.md). Sua biblioteca de superfícies inclui uma seleção creditada de texturas do NotAbstract e permite aplicar padrões de arquivos locais. O [diagnóstico comparativo](docs/diagnostico-outdeck-notabstract-2026-11-14.md) descreve os limites, achados e prioridades de evolução.
+
 O workspace interno mantém leitura compartilhada entre contas autorizadas. Alterações de projetos, apresentações e jobs são restritas ao responsável ou a administradores; a exclusão de assets compartilhados é administrativa. Não há isolamento entre empresas.
 
 Detalhes, validações e situação de publicação: [confiabilidade do estúdio](docs/changes/06-studio-reliability.md), [agente conversacional com streaming](docs/changes/07-conversational-agent.md) e [redesign do workspace](docs/changes/08-workspace-redesign.md). O [roadmap](docs/plans/outdeck-diagnostico-roadmap-2026-10-31.md) separa a evolução futura do pacote atual.
@@ -51,6 +56,7 @@ Em banco novo, aplicar `api/migrations/000_baseline.sql`, `001_documents_chat.sq
 
 - Modelo: `npm test` em `packages/deck-model/`.
 - Motor: `cargo test` em `engine/`.
+- Ordenação de camadas e recursos visíveis do Design Studio: `npm run test:layers` em `pptx-studio/apps/web/`.
 - Composição: `node ops/project-design/validate.mjs` na raiz, com 240 cenários.
 - Gráficos: `npm run test:charts` no processor, com 126 combinações de tipo, acabamento e fundo.
 - Integração: `npm run test:reliability` em `api/`, exclusivamente com um banco de teste cujo nome comece com `outdeck_reliability_test_`. A suíte rejeita nomes de produção e limpa somente os dados desse banco isolado.
