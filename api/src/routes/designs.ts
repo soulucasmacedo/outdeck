@@ -10,6 +10,7 @@ import {
 } from "../services/design-documents.js";
 import { designCore, DesignError } from "../services/design-core.js";
 import { loadDocument, DocumentError } from "../services/documents.js";
+import {planNativeDesignTool} from '../services/design-native-tools.js';
 
 const Id = z.string().uuid();
 const Body = z
@@ -139,6 +140,13 @@ export const designRoutes: FastifyPluginAsync = async (app) => {
         .code(400)
         .send({ error: "DESIGN_INPUT", message: "Documento inválido." });
     return readDesign(id.data);
+  });
+  app.post('/designs/:id/tools/plan',async(request,reply)=>{
+    const id=Id.safeParse((request.params as any).id),body=z.object({base_version:z.number().int().min(0),tool:z.record(z.unknown())}).strict().safeParse(request.body);
+    if(!id.success||!body.success)return reply.code(400).send({error:'DESIGN_TOOL_INPUT',message:'Ferramenta ou versão inválida.'});
+    if(request.principal!.role==='viewer')throw new DesignError(403,'DESIGN_FORBIDDEN','Seu acesso permite somente leitura.');
+    const state=await readDesign(id.data);if(state.document.version!==body.data.base_version)throw new DesignError(409,'DESIGN_VERSION_CONFLICT','O documento mudou. Aplique a ferramenta novamente na versão atual.');
+    return{...await planNativeDesignTool(state.document,body.data.tool),base_version:state.document.version};
   });
   app.post("/designs/:id/ops", async (request, reply) => {
     const id = Id.safeParse((request.params as any).id),

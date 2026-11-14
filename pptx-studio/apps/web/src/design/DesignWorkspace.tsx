@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Circle,
@@ -51,6 +51,7 @@ import type { VectorTool } from "./vector-path";
 import { rgb, uid } from "./types";
 import type { AgentStart, DesignDispatch, DesignState } from "./types";
 import "./design.css";
+const ImageAdjustmentDialog=lazy(()=>import('./ImageAdjustmentDialog'));
 
 const presets = [
   { name: "Apresentação", w: 1600, h: 900 },
@@ -81,7 +82,9 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
   const [textureWorking, setTextureWorking] = useState(false);
   const [tool, setTool] = useState<VectorTool>("select");
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [editingImageId,setEditingImageId]=useState<string|null>(null);
   const texturePending = useRef(false);
+  const toolPlanning = useRef(false);
   const nudgeQueue = useRef<Array<{ ids: string[]; dx: number; dy: number }>>([]);
   const nudgeRunning = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -187,6 +190,19 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
     void dispatch(operations, summary).catch(() => undefined);
   const doc = state?.document,
     board = doc?.artboards.find((a) => a.id === active) ?? doc?.artboards[0];
+  async function runNativeTool(tool:Record<string,unknown>){
+    const snapshot=current.current?.document;
+    if(!snapshot||pending.current||toolPlanning.current)return;
+    toolPlanning.current=true;setBusy(true);setError('');
+    try{
+      const plan=await api<{operations:Operation[];summary:string;base_version:number;artboard_ids?:string[];selected_ids?:string[]}>(`/designs/${snapshot.id}/tools/plan`,{method:'POST',body:JSON.stringify({base_version:snapshot.version,tool})});
+      if(current.current?.document.id!==snapshot.id||current.current.document.version!==plan.base_version)throw new Error('O documento mudou durante a preparação. Aplique a ferramenta novamente.');
+      if(plan.operations.length)await dispatch(plan.operations,plan.summary);
+      if(plan.artboard_ids?.length){setActive(plan.artboard_ids[plan.artboard_ids.length-1]);select([]);setOverview(false);}
+      if(plan.selected_ids)select(plan.selected_ids);
+    }catch(error){setError(error instanceof Error?error.message:'Não foi possível aplicar a ferramenta.');throw error;}
+    finally{toolPlanning.current=false;setBusy(false);}
+  }
   async function importProject(file: File) {
     setBusy(true);
     setError("");
@@ -1169,6 +1185,7 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
               editingTextId={editingTextId}
               onCloseText={() => setEditingTextId(null)}
               onEditText={setEditingTextId}
+              onEditImage={setEditingImageId}
               onDuplicate={duplicate}
               onRemove={removeSelection}
               onReorder={reorder}
@@ -1186,7 +1203,11 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
               activeArtboard={board?.id}
               dispatch={dispatch}
               onEditText={setEditingTextId}
+              onEditImage={setEditingImageId}
+              onTool={runNativeTool}
+              busy={busy}
             /></div>}
+            {editingImageId&&doc.nodes[editingImageId]?.kind==='image'&&<Suspense fallback={<div role="status">Abrindo ajustes de imagem…</div>}><ImageAdjustmentDialog document={doc} node={doc.nodes[editingImageId] as Extract<Node,{kind:'image'}>} dispatch={dispatch} onClose={()=>setEditingImageId(null)}/></Suspense>}
           </div>
         </>
       ) : (

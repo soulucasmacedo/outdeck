@@ -8,6 +8,8 @@ import type { PoolClient } from "pg";
 import type { OutdeckPrincipal } from "../auth.js";
 import { getClient, query } from "../db/index.js";
 import { designCore, DesignError } from "./design-core.js";
+import {planAutoLayout,DesignToolError} from '@outdeck/design-model';
+import {componentSnapshotOperations,planComponentUpdates} from './design-styles.js';
 
 export interface DesignState {
   document: DesignDocument;
@@ -228,7 +230,7 @@ export async function mutateDesign(
       operations =
         input.history === "undo" ? historyRow.inverse : historyRow.operations;
     }
-    const result = await designCore(
+    let result = await designCore(
       {
         action: "apply",
         document: row.document,
@@ -246,6 +248,21 @@ export async function mutateDesign(
         "DESIGN_RUNTIME_OUTPUT",
         "O núcleo não confirmou a operação.",
       );
+    if(!input.history){
+      const derive=async(additional:Operation[])=>{
+        if(!additional.length)return;
+        operations=[...operations,...additional];
+        if(operations.length>500)throw new DesignError(422,'DESIGN_TOOL_LIMIT','A edição e seus vínculos excedem 500 operações. Use menos instâncias ou grupos menores.');
+        result=await designCore({action:'apply',document:row.document,base_version:row.version,transaction_id:input.operation_id,actor:input.actor??'user',operations,editable_node_ids:input.editable_node_ids??[]},signal);
+        if(!result.document||!result.receipt)throw new DesignError(502,'DESIGN_RUNTIME_OUTPUT','O núcleo não confirmou a reorganização dos objetos.');
+      };
+      const layout=()=>{try{return planAutoLayout(result.document!);}catch(error){if(error instanceof DesignToolError)throw new DesignError(422,error.code,error.message);throw error;}};
+      await derive(layout());
+      const allowed=input.actor==='agent'?[...new Set(operations.flatMap(op=>op.op==='node.add'||op.op==='node.replace'?[op.node.artboard_id]:op.op==='node.update'?[result.document!.nodes[op.id]?.artboard_id].filter(Boolean):[]))]:result.document!.artboards.map(b=>b.id);
+      await derive(planComponentUpdates(result.document!,row.document,allowed,input.actor==='agent'?input.editable_node_ids??[]:undefined));
+      await derive(layout());
+      await derive(componentSnapshotOperations(result.document!,row.document));
+    }
     if (signal?.aborted)
       throw new DesignError(
         499,

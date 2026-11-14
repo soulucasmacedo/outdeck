@@ -73,6 +73,7 @@ export default function DesignCanvas({
   editingTextId,
   onCloseText,
   onEditText,
+  onEditImage,
   onDuplicate,
   onRemove,
   onReorder,
@@ -91,6 +92,7 @@ export default function DesignCanvas({
   editingTextId: string | null;
   onCloseText: () => void;
   onEditText: (id: string) => void;
+  onEditImage: (id: string) => void;
   onDuplicate: () => void;
   onRemove: () => void;
   onReorder: (move: "forward" | "backward") => void;
@@ -660,6 +662,7 @@ export default function DesignCanvas({
           if (tool !== "select" || !renderer.current) return;
           const point = world(event), hit = hitAt(point);
           if (hit && authoritative.current.nodes[hit.nodeId]?.kind === "text") { event.preventDefault(); onSelect([hit.nodeId]); onEditText(hit.nodeId); }
+          else if(hit&&authoritative.current.nodes[hit.nodeId]?.kind==='image'){event.preventDefault();onSelect([hit.nodeId]);onEditImage(hit.nodeId);}
         }}
         onWheel={(event) => {
           event.preventDefault();
@@ -776,6 +779,7 @@ export default function DesignCanvas({
         const node = selected.length === 1 ? latest.current.nodes[selected[0]] : undefined;
         return <div className="design-floating-toolbar" role="toolbar" aria-label="Ações da seleção" style={{left:x,top:Math.max(8,y),width}} onPointerDown={event => event.stopPropagation()}>
           {node?.kind === "text" && <button disabled={busy} title="Editar texto" aria-label="Editar texto" onClick={() => onEditText(node.id)}><Type size={16}/><span>Editar</span></button>}
+          {node?.kind==='image'&&<button disabled={busy} title="Ajustar imagem" aria-label="Ajustar imagem" onClick={()=>onEditImage(node.id)}>Luz / Cor</button>}
           {selected.length > 1 && <button disabled={busy} title="Agrupar objetos" aria-label="Agrupar objetos" onClick={onGroup}><Group size={16}/><span>Agrupar</span></button>}
           {node && <><button disabled={busy} title="Subir uma camada" aria-label="Subir uma camada" onClick={() => onReorder("forward")}><ChevronUp size={17}/></button><button disabled={busy} title="Descer uma camada" aria-label="Descer uma camada" onClick={() => onReorder("backward")}><ChevronDown size={17}/></button></>}
           <button disabled={busy} title="Duplicar" aria-label="Duplicar seleção" onClick={onDuplicate}><Copy size={16}/></button>

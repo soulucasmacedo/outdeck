@@ -8,6 +8,7 @@ import type {
 import type { DesignDispatch } from "./types";
 import { colorHex, rgb } from "./types";
 import FontPicker from "./FontPicker";
+import {FormatTools,ConstraintTools,LayoutTools,ComponentTools,type RunDesignTool} from './NativeToolsPanel';
 
 function Field({
   label,
@@ -64,12 +65,18 @@ export default function Inspector({
   activeArtboard,
   dispatch,
   onEditText,
+  onEditImage,
+  onTool,
+  busy,
 }: {
   document: DesignDocument;
   selected: string[];
   activeArtboard?: string;
   dispatch: DesignDispatch;
   onEditText: (id: string) => void;
+  onEditImage: (id: string) => void;
+  onTool: RunDesignTool;
+  busy: boolean;
 }) {
   const [tab, setTab] = useState<"design" | "position">("design");
   const node = selected.length === 1 ? document.nodes[selected[0]] : undefined;
@@ -120,6 +127,7 @@ export default function Inspector({
   };
   return (
     <aside className="design-inspector" aria-label="Propriedades do design">
+      <fieldset className="design-property-fieldset" disabled={busy}>
       <div className="design-panel-heading">
         <span>PROPRIEDADES</span>
         <strong>
@@ -161,6 +169,8 @@ export default function Inspector({
       <div hidden={tab !== "design"}>
       {!node && selected.length === 0 && artboard && (
         <>
+          <FormatTools key={artboard.id} board={artboard} run={onTool}/>
+          <ComponentTools document={document} board={artboard} run={onTool}/>
           <Field
             type="text"
             label="Nome da prancheta"
@@ -207,8 +217,12 @@ export default function Inspector({
             commit={(v) => update({ z_index: Number(v) }, "Reordenar camada")}
           />
           <p className="design-property-hint">Posição e tamanho são medidos em pixels; a rotação, em graus.</p>
+          <ConstraintTools node={node} run={onTool}/>
           </div>
           <div hidden={tab !== "design"}>
+          {node.kind==='image'&&<button className="design-edit-text" onClick={()=>onEditImage(node.id)}>Editar imagem · luz e cor</button>}
+          <LayoutTools key={`layout-${node.id}`} node={node} run={onTool}/>
+          <ComponentTools key={`components-${node.id}`} document={document} node={node} board={artboard} run={onTool}/>
           {node.kind === "text" && (
             <>
               <h3>Tipografia</h3>
@@ -1010,6 +1024,7 @@ export default function Inspector({
       {!artboard && (
         <p>Crie uma prancheta e insira elementos pelo painel de ferramentas.</p>
       )}
+      </fieldset>
     </aside>
   );
 }
