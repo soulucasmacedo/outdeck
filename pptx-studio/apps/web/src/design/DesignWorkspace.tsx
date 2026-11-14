@@ -16,11 +16,13 @@ import {
   Type,
   Undo2,
   Unlock,
-  Spline,
   ChevronUp,
   ChevronDown,
   ChevronsUp,
   ChevronsDown,
+  MousePointer2,
+  PenTool,
+  Edit3,
 } from "lucide-react";
 import type {
   Artboard,
@@ -43,6 +45,8 @@ import type { LayerMove } from "./layer-order";
 import { planArrangement, planNudge, topLevelSelection } from "./multi-selection";
 import type { Arrangement } from "./multi-selection";
 import { resolveShortcut } from "./shortcuts";
+import type { BooleanOperation } from "./boolean-path";
+import type { VectorTool } from "./vector-path";
 import { rgb, uid } from "./types";
 import type { DesignDispatch, DesignState } from "./types";
 import "./design.css";
@@ -73,6 +77,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
     [query, setQuery] = useState(""),
     [photos, setPhotos] = useState<PexelsPhoto[]>([]);
   const [textureWorking, setTextureWorking] = useState(false);
+  const [tool, setTool] = useState<VectorTool>("select");
   const texturePending = useRef(false);
   const nudgeQueue = useRef<Array<{ ids: string[]; dx: number; dy: number }>>([]);
   const nudgeRunning = useRef(false);
@@ -513,6 +518,21 @@ export default function DesignWorkspace({ id }: { id?: string }) {
       setError(err instanceof Error ? err.message : "Não foi possível reordenar a camada.");
     }
   }
+  async function combine(operation: BooleanOperation) {
+    if (!doc || selected.length !== 2 || busy) return;
+    const version = doc.version, designId = doc.id, targets = [...selected];
+    setBusy(true);
+    try {
+      const { planBoolean } = await import("./boolean-path");
+      const latest = current.current?.document;
+      if (!latest || latest.id !== designId || latest.version !== version) throw new Error("O documento mudou. Selecione as formas novamente.");
+      const result = planBoolean(latest, targets, operation);
+      await dispatch(result.operations, "Combinar formas");
+      select(result.selectedId ? [result.selectedId] : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível combinar as formas.");
+    } finally { setBusy(false); }
+  }
   async function insertAsset(asset: AssetReference) {
     if (!board || !doc) return;
     const assetId = `image:${asset.asset_id}`,
@@ -723,6 +743,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
   useEffect(() => {
     if (!id || !doc) return;
     const handle = (event: KeyboardEvent) => {
+      if (tool !== "select") return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return;
       const shortcut = resolveShortcut(event);
@@ -746,8 +767,11 @@ export default function DesignWorkspace({ id }: { id?: string }) {
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [doc, id, selected, state?.canUndo, state?.canRedo]);
+  }, [doc, id, selected, state?.canUndo, state?.canRedo, tool]);
   useEffect(() => () => { nudgeQueue.current = []; }, [id]);
+  useEffect(() => {
+    if (tool === "points" && (selected.length !== 1 || doc?.nodes[selected[0]]?.kind !== "path")) setTool("select");
+  }, [doc, selected, tool]);
   return (
     <div className="design-workspace">
       <header className="design-topbar">
@@ -864,6 +888,7 @@ export default function DesignWorkspace({ id }: { id?: string }) {
       ) : doc ? (
         <>
           <div className="design-toolbar" aria-label="Ferramentas">
+            <button title="Seleção" aria-label="Seleção" aria-pressed={tool === "select"} onClick={() => setTool("select")}><MousePointer2 size={18} /></button>
             <button
               disabled={busy || !board}
               onClick={() => add("rect")}
@@ -888,11 +913,14 @@ export default function DesignWorkspace({ id }: { id?: string }) {
             </button>
             <button
               disabled={busy || !board}
-              onClick={() => add("path")}
-              title="Caminho Bézier"
+              onClick={() => { setTool("pen"); select([]); }}
+              title="Caneta Bézier"
+              aria-label="Caneta Bézier"
+              aria-pressed={tool === "pen"}
             >
-              <Spline size={19} />
+              <PenTool size={19} />
             </button>
+            <button disabled={busy || selected.length !== 1 || doc.nodes[selected[0]]?.kind !== "path"} title="Editar pontos" aria-label="Editar pontos" aria-pressed={tool === "points"} onClick={() => setTool("points")}><Edit3 size={18} /></button>
             <button onClick={() => setTab("images")} title="Imagens">
               <ImagePlus size={19} />
             </button>
@@ -927,6 +955,11 @@ export default function DesignWorkspace({ id }: { id?: string }) {
               <option value="left">Alinhar à esquerda</option><option value="center-x">Centralizar horizontalmente</option><option value="right">Alinhar à direita</option>
               <option value="top">Alinhar ao topo</option><option value="center-y">Centralizar verticalmente</option><option value="bottom">Alinhar à base</option>
               <option value="distribute-x">Distribuir horizontalmente</option><option value="distribute-y">Distribuir verticalmente</option>
+            </select>
+            <select aria-label="Operações booleanas" value="" disabled={busy || selected.length !== 2}
+              onChange={(event) => { if (event.target.value) void combine(event.target.value as BooleanOperation); }}>
+              <option value="">Combinar formas</option>
+              <option value="union">Unir</option><option value="subtract">Subtrair a camada de cima</option><option value="intersect">Interseção</option><option value="exclude">Excluir sobreposição</option>
             </select>
             <button
               disabled={busy || !selected.length}
@@ -1101,6 +1134,8 @@ export default function DesignWorkspace({ id }: { id?: string }) {
               selected={selected}
               activeArtboard={board?.id}
               overview={overview}
+              tool={tool}
+              onToolChange={setTool}
               onSelect={(ids) => {
                 select(ids);
                 if(ids.length&&window.innerWidth>760)setShowInspector(true);
