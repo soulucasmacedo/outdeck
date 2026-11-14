@@ -1,3 +1,4 @@
+import {MAX_ARTBOARDS} from './design-limits.js';
 import { z } from 'zod/v3';
 import { directionSchema } from './design-proposals.js';
 import { sceneNodeSchema, scenePlanSchema, type ScenePlan } from './design-scene.js';
@@ -26,7 +27,7 @@ export const referenceCompositionSchema = z.object({
             native_fragment: z.object({ example_id: key, node_id: key }).strict().optional(),
             box: box.optional(), rotation: z.number().finite().optional(),
         }).strict()).min(1).max(40),
-    }).strict()).min(1).max(12),
+    }).strict()).min(1).max(MAX_ARTBOARDS),
 }).strict();
 export type ReferenceComposition = z.infer<typeof referenceCompositionSchema>;
 export function referenceGuidanceRequested(text: string) {

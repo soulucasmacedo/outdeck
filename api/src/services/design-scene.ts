@@ -1,3 +1,4 @@
+import {MAX_ARTBOARDS} from './design-limits.js';
 import {z} from 'zod/v3';
 import type {Artboard,DesignDocument,Node,NodeStyle,Operation,Paint,PathData,TextRun} from '@outdeck/design-model';
 import {directionSchema} from './design-proposals.js';
@@ -6,7 +7,7 @@ import {compositionIntentSchema,compositionLayers} from './design-composition-in
 const id=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),number=z.number().finite();
 const color=z.string().regex(/^#[a-f\d]{6}([a-f\d]{2})?$/i);
 export const sceneNodeSchema=z.object({
- id,kind:z.enum(['rect','ellipse','text','path','image','group']),
+ id,kind:z.preprocess(value=>value==='svg'?'image':value,z.enum(['rect','ellipse','text','path','image','group'])),
  box:z.tuple([number,number,number.positive().max(100000),number.positive().max(100000)]),
  parent:id.optional(),name:z.string().max(160).optional(),rotation:number.optional(),z_index:z.number().int().optional(),
  text:z.string().max(8000).optional(),size:number.positive().max(2000).optional(),font_id:z.string().max(160).optional(),
@@ -21,8 +22,8 @@ export const sceneNodeSchema=z.object({
 }).strict();
 export const scenePlanSchema=z.object({
  title:z.string().trim().min(1).max(120),direction:directionSchema,
- resources:z.object({fonts:z.array(z.string().regex(/^gf-[a-z0-9-]{1,100}$/)).max(8).default([]),svgs:z.array(z.object({id,svg:z.string().min(1).max(65536)}).strict()).max(8).default([]),images:z.array(z.object({id,source:z.enum(['reference','pexels','texture','existing']),source_id:z.string().min(1).max(160),remove_background:z.boolean().default(false),edge_feather:z.number().min(0).max(3).default(0),edge_erode:z.number().int().min(0).max(2).default(0)}).strict()).max(24).default([])}).strict().optional(),
- artboards:z.array(z.object({name:z.string().min(1).max(120),width:number.positive().max(100000),height:number.positive().max(100000),background:color,intent:compositionIntentSchema.optional(),nodes:z.array(sceneNodeSchema).min(1).max(250)}).strict()).min(1).max(12),
+ resources:z.object({fonts:z.array(z.preprocess(value=>typeof value==='string'&&value.startsWith('font:gf-')?value.slice(5):value,z.string().regex(/^(?:gf-[a-z0-9-]{1,100}|font:[a-zA-Z0-9_:-]{1,100})$/))).max(8).default([]),svgs:z.array(z.object({id,svg:z.string().min(1).max(65536)}).strict()).max(8).default([]),images:z.array(z.object({id,source:z.enum(['reference','pexels','texture','existing']),source_id:z.string().min(1).max(160),remove_background:z.boolean().default(false),edge_feather:z.number().min(0).max(3).default(0),edge_erode:z.number().int().min(0).max(2).default(0)}).strict()).max(24).default([])}).strict().optional(),
+ artboards:z.array(z.object({name:z.string().min(1).max(120),width:number.positive().max(100000),height:number.positive().max(100000),background:color,intent:compositionIntentSchema.optional(),nodes:z.array(sceneNodeSchema).min(1).max(250)}).strict()).min(1).max(MAX_ARTBOARDS),
 }).strict();
 export type ScenePlan=z.infer<typeof scenePlanSchema>;
 export function scenePaint(value:string):Paint{

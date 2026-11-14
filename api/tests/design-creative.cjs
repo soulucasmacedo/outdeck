@@ -45,7 +45,7 @@ test('maximal accepted reference input remains bounded with truthful omissions a
 test('cached image selection retains relevant anatomy and supports descriptions made before this change',()=>{
  const legacy={id:'old',name:'Editorial',summary:'Cartaz tipográfico editorial',palette:['#123456'],typography:'Condensada',layout:'Editorial',imagery:'Sem imagem',adaptation:'Priorizar mensagem',uncertainties:[]};
  const refs=[{...legacy,anatomy:anatomy()},...Array.from({length:5},(_,i)=>({...legacy,id:'irrelevant-'+i,summary:'Casamento floral',typography:'Clássico',layout:'Floral'}))];
- const selected=selectChatVisualReferences(refs,{text:'cartaz tipográfico editorial'});assert.equal(selected.length,3);assert.equal(selected[0].id,'old');assert.deepEqual(selected[0].anatomy.relationships,refs[0].anatomy.relationships);assert.deepEqual(selectChatVisualReferences([legacy])[0],legacy);
+ const selected=selectChatVisualReferences(refs,{text:'cartaz tipográfico editorial'});assert.equal(selected.length,6);assert.equal(selected[0].id,'old');assert.deepEqual(selected[0].anatomy.relationships,refs[0].anatomy.relationships);assert.deepEqual(selectChatVisualReferences([legacy])[0],legacy);
 });
 
 test('creative context exposes real font variants and vocabulary without imposing a coordinate template',async()=>{
@@ -102,6 +102,92 @@ test('scene preflight refuses clipped text and a fabricated photography promise 
  env(t,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1',DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN:'3'});const f=await agentFixture();let calls=0;
  const result=await f.run('Crie um cartaz tipográfico 1080 x 1350 px para o OutDeck',async messages=>{calls++;const plan=scene();if(calls===1)plan.artboards[0].intent.dominant_medium='photography';if(calls===2){assert.ok(messages.some(m=>m.role==='tool'&&m.content.includes('DESIGN_COMPOSITION_MISMATCH')));plan.artboards[0].nodes[0].box=[72,210,100,20];}if(calls===3)assert.ok(messages.some(m=>m.role==='tool'&&m.content.includes('DESIGN_SCENE_TYPOGRAPHY')));return {tools:[{name:'compose_scene',...plan}],done:true};});
  assert.equal(calls,3);assert.equal(result.status,'waiting');assert.equal(f.task.context.proposal?.status,'proposed');assert.equal(Object.keys(f.state.document.nodes).length,0);
+});
+test('an invalid generated SVG receives a concrete repair instruction before another proposal',async t=>{
+ env(t,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1',DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN:'3'});const f=await agentFixture();let calls=0;
+ const result=await f.run('Crie um cartaz tipográfico 1080 x 1350 px para o OutDeck',async messages=>{
+  calls++;const plan=scene();
+  if(calls===1)plan.resources={fonts:[],images:[],svgs:[{id:'invalid',svg:'<svg><path></svg>'}]};
+  else {assert.ok(messages.some(m=>m.role==='tool'&&m.content.includes('DESIGN_SVG_INVALID')));assert.match(messages.at(-1).content,/SVG completo e autocontido/);}
+  return {tools:[{name:'compose_scene',...plan}],done:true};
+ });
+ assert.equal(calls,2);assert.equal(result.status,'waiting');assert.equal(result.error_code,undefined);assert.equal(f.task.context.last_failure,undefined);assert.equal(f.task.context.proposal?.status,'proposed');assert.equal(Object.keys(f.state.document.nodes).length,0);
+});
+test('unambiguous provider aliases normalize without guessing unknown fonts',()=>{
+ const {scenePlanSchema}=require('../dist/services/design-scene.js'),plan=scene();
+ plan.resources={fonts:['font:gf-anton-400-normal'],svgs:[],images:[]};plan.artboards[0].intent.dominant_medium='image+typography';
+ const parsed=scenePlanSchema.parse(plan);assert.deepEqual(parsed.resources.fonts,['gf-anton-400-normal']);assert.equal(parsed.artboards[0].intent.dominant_medium,'mixed');
+ plan.resources.fonts=['unknown family'];assert.equal(scenePlanSchema.safeParse(plan).success,false);
+});
+test('business details require a source of the same type, while spoken numbers are preserved',()=>{
+ const {assertSceneFactualClaims}=require('../dist/services/design-claims.js'),plan=scene();
+ plan.artboards[0].nodes[1].text='Sábado às 10h: 20% de desconto por R$ 10,00';
+ assert.throws(()=>assertSceneFactualClaims(plan,['Crie 20 páginas para uma cafeteria no sábado.']),e=>e.code==='DESIGN_FACT_UNSOURCED'&&/20%/.test(e.message)&&/10h/.test(e.message));
+ assert.doesNotThrow(()=>assertSceneFactualClaims(plan,['A oferta é de vinte por cento, sábado às dez horas, por dez reais.']));
+ plan.artboards[0].nodes[1].text='Encontro em 13 de novembro';assert.doesNotThrow(()=>assertSceneFactualClaims(plan,['O encontro será em 13/11.']));
+ assert.throws(()=>assertSceneFactualClaims(plan,['O encontro será em 13/12.']),e=>e.code==='DESIGN_FACT_UNSOURCED');
+ plan.artboards[0].nodes[1].text='Encontro em 2026-02-01';assert.doesNotThrow(()=>assertSceneFactualClaims(plan,['O encontro será em 01/02/2026.']));
+ plan.artboards[0].nodes[1].text='01/02';assert.doesNotThrow(()=>assertSceneFactualClaims(plan,['Duas páginas.']));
+ plan.artboards[0].nodes[1].text='Evento em 01/02';assert.throws(()=>assertSceneFactualClaims(plan,['Duas páginas.']),e=>e.code==='DESIGN_FACT_UNSOURCED');
+ assert.doesNotThrow(()=>assertSceneFactualClaims(plan,['O usuário forneceu 01/02.']));
+});
+test('invented contact data is rejected; contact data the user gave is kept',()=>{
+ const {assertSceneFactualClaims}=require('../dist/services/design-claims.js'),plan=scene();
+ const brief='A inauguração da minha cafeteria de bairro é no sábado e quero divulgar no Instagram. Duas artes quadradas com clima acolhedor, por favor.';
+ // Recorded from the live model on 13/11: an address nobody provided.
+ plan.artboards[0].nodes[1].text='Rua das Flores, 123';
+ assert.throws(()=>assertSceneFactualClaims(plan,[brief]),e=>e.code==='DESIGN_FACT_UNSOURCED'&&/Rua das Flores/.test(e.message));
+ assert.doesNotThrow(()=>assertSceneFactualClaims(plan,['Fica na rua das Flores nº 123.']));
+ for(const [text,source] of [['(11) 98765-4321','Whats 11 987654321'],['@cafedobairro','perfil @cafedobairro'],['www.cafedobairro.com.br','site cafedobairro.com.br'],['contato@cafedobairro.com','email contato@cafedobairro.com'],['Av. Paulista, 1000','Avenida Paulista 1000']]){
+  plan.artboards[0].nodes[1].text=text;
+  assert.throws(()=>assertSceneFactualClaims(plan,[brief]),e=>e.code==='DESIGN_FACT_UNSOURCED',text);
+  assert.doesNotThrow(()=>assertSceneFactualClaims(plan,[source]),text);
+ }
+ for(const text of ['Inauguração da Cafeteria do Bairro','Sábado','Venha tomar um café na rua com a gente','Cafeteria do Bairro']){plan.artboards[0].nodes[1].text=text;assert.doesNotThrow(()=>assertSceneFactualClaims(plan,[brief]),text);}
+ const {allowsInventedData}=require('../dist/services/design-claims.js');
+ assert.equal(allowsInventedData(['Pode inventar um endereço de exemplo']),true);
+ assert.equal(allowsInventedData(['Use dados fictícios no cartaz']),true);
+ assert.equal(allowsInventedData([brief]),false);
+ assert.equal(allowsInventedData(['Não invente nada, use só o que eu passei']),false);
+});
+test('the artboard limit is configurable, defaults to 12 and is capped at 50',()=>{
+ const {execFileSync}=require('node:child_process');
+ const probe=value=>Number(execFileSync(process.execPath,['-e',"process.stdout.write(String(require('./dist/services/design-limits.js').MAX_ARTBOARDS))"],{cwd:require('node:path').join(__dirname,'..'),env:{...process.env,DESIGN_MAX_ARTBOARDS:value}}).toString());
+ assert.equal(probe(''),12);assert.equal(probe('24'),24);assert.equal(probe('500'),50);assert.equal(probe('abc'),12);assert.equal(probe('0'),12);
+});
+test('a misspelled word the user wrote is restored to the user spelling without touching inflections',()=>{
+ const {correctSourceTypos,correctSceneTypos}=require('../dist/services/design-claims.js');
+ const brief=['A inauguração da minha cafeteria de bairro é no sábado. Clima acolhedor.'];
+ assert.equal(correctSourceTypos('INAGURAÇÃO',brief),'INAUGURAÇÃO');
+ assert.equal(correctSourceTypos('Inagurção',brief),'Inagurção');
+ assert.equal(correctSourceTypos('Grande inaguração da cafetaria',brief),'Grande inauguração da cafetaria');
+ assert.equal(correctSourceTypos('Cafeterias e inaugurações',brief),'Cafeterias e inaugurações');
+ assert.equal(correctSourceTypos('acolhedora',brief),'acolhedora');
+ assert.equal(correctSourceTypos('comprimento',['cumprimento']),'comprimento');
+ assert.equal(correctSourceTypos('Cafetreia',brief),'Cafeteria');
+ const plan=scene();plan.artboards[0].nodes[1].text='INAGURAÇÃO';correctSceneTypos(plan,brief);assert.equal(plan.artboards[0].nodes[1].text,'INAUGURAÇÃO');
+});
+test('an invented promotion is rejected and the model can repair it without document changes',async t=>{
+ env(t,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1',DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN:'3'});const f=await agentFixture();let calls=0;
+ const result=await f.run('Crie um cartaz tipográfico 1080 x 1350 px para inauguração no sábado',async messages=>{
+  calls++;const plan=scene();
+  if(calls===1)plan.artboards[0].nodes[1].text='Sábado às 10h: 20% de desconto';
+  else assert.ok(messages.some(m=>m.role==='tool'&&m.content.includes('DESIGN_FACT_UNSOURCED')));
+  return {tools:[{name:'compose_scene',...plan}],done:true};
+ });
+ assert.equal(calls,2);assert.equal(result.status,'waiting');assert.equal(result.error_code,undefined);assert.equal(f.task.context.proposal?.status,'proposed');assert.equal(Object.keys(f.state.document.nodes).length,0);
+});
+
+test('correcting factual copy can reuse a same-turn SVG before it is committed',async t=>{
+ env(t,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1',DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN:'3'});const f=await agentFixture();let calls=0;
+ const result=await f.run('Crie um cartaz 1080 x 1350 para inauguração no sábado',async messages=>{
+  calls++;const plan=scene();plan.resources={fonts:['font:manrope'],svgs:[],images:[]};
+  plan.artboards[0].nodes.push({id:'graphic',kind:'svg',box:[800,900,100,100],asset_ref:'mark'});
+  if(calls===1){plan.resources.svgs=[{id:'mark',svg:'<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'}];plan.artboards[0].nodes[1].text='Sábado às 10h';}
+  else {assert.ok(messages.some(m=>m.role==='tool'&&m.content.includes('DESIGN_FACT_UNSOURCED')));plan.resources.images=[{id:'mark',source:'existing',source_id:'mark'}];}
+  return {tools:[{name:'compose_scene',...plan}],done:true};
+ });
+ assert.equal(calls,2);assert.equal(result.error_code,undefined);assert.equal(f.task.context.proposal?.status,'proposed');assert.equal(Object.keys(f.state.document.nodes).length,0);
 });
 test('one native proposal can declare a display font and commits it only with the approved scene',async t=>{
  env(t,{DESIGN_FREE_COMPOSITION:'1',DESIGN_ART_DIRECTION_APPROVAL:'1'});const f=await agentFixture(),plan=scene();let calls=0;

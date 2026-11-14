@@ -5,7 +5,7 @@ import {open,realpath} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
 import {DesignError} from '../services/design-core.js';
 import {referenceSchema} from '../services/reference-contract.js';
-import {organizeReference,referenceAiStatus} from '../services/reference-model.js';
+import {organizeReference,referenceAiStatus,MAX_REFERENCE_IMAGE_BYTES} from '../services/reference-model.js';
 import * as store from '../services/reference-store.js';
 const uuid=z.string().uuid(),status=z.enum(['draft','needs_review','published','archived']);
 async function referenceImage(assetId:string|null){
@@ -16,8 +16,8 @@ async function referenceImage(assetId:string|null){
     try{
       if(dirname(await realpath(path))!==root)throw new DesignError(422,'REFERENCE_IMAGE','Imagem de referência inválida.');
       handle=await open(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0));const stat=await handle.stat();
-      if(!stat.isFile()||stat.size>2*1024*1024)throw new DesignError(422,'REFERENCE_IMAGE','A imagem para análise deve ter até 2 MB.');
-      const bytes=await handle.readFile();if(bytes.length>2*1024*1024)throw new DesignError(422,'REFERENCE_IMAGE','A imagem para análise deve ter até 2 MB.');return bytes;
+      if(!stat.isFile()||stat.size>MAX_REFERENCE_IMAGE_BYTES)throw new DesignError(422,'REFERENCE_IMAGE','A imagem para análise deve ter até 8 MB.');
+      const bytes=await handle.readFile();if(bytes.length>MAX_REFERENCE_IMAGE_BYTES)throw new DesignError(422,'REFERENCE_IMAGE','A imagem para análise deve ter até 8 MB.');return bytes;
     }catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}finally{await handle?.close();}
   }
   throw new DesignError(404,'REFERENCE_IMAGE_MISSING','A imagem anexada não foi encontrada.');
@@ -49,7 +49,7 @@ export const referenceRoutes:FastifyPluginAsync=async(app)=>{
     const prior=await store.lookupReferenceJob(id,body.revision,request.principal!.id,body.job_id,body.mode);
     if(prior)return {reference:await store.readReference(id),job_id:body.job_id,status:prior.status,replayed:true};
     const config=referenceAiStatus();
-    if(!config.enabled||!config.licenseAccepted)throw new DesignError(503,'REFERENCE_AI_DISABLED','Configure e habilite a conta de visão e conclua o aceite do modelo. A revisão manual continua disponível.');
+    if(!config.enabled||!(config.licenseReady??config.licenseAccepted))throw new DesignError(503,'REFERENCE_AI_DISABLED','Configure e habilite a conta de visão e conclua o aceite do modelo, quando necessário. A revisão manual continua disponível.');
     const ref=await store.readReference(id);
     if(ref.revision!==body.revision)throw new DesignError(409,'REFERENCE_CONFLICT','Atualize a referência antes de organizar esta versão.');
     const image=body.mode==='vision'?await referenceImage(ref.thumbnail_asset_id):undefined;

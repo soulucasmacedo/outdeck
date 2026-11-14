@@ -9,7 +9,7 @@ def main():
     parser.add_argument('root')
     parser.add_argument('revision')
     parser.add_argument('--free-composition',action='store_true')
-    parser.add_argument('--acceptance-budget',type=int,choices=range(1,11))
+    parser.add_argument('--acceptance-budget',type=int,choices=range(1,101))
     parser.add_argument('--acceptance-round')
     args = parser.parse_args()
     if args.acceptance_round:assert args.acceptance_budget and re.fullmatch(r'[a-z0-9_-]{1,64}',args.acceptance_round)

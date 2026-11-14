@@ -33,8 +33,8 @@ export async function beginReferenceJob(id:string,revision:number,actorId:string
     if(ref.rows[0].revision!==revision||ref.rows[0].status==='archived')throw new DesignError(409,'REFERENCE_CONFLICT','Atualize a referência antes de organizar esta versão.');
     const active=await c.query("SELECT 1 FROM design_reference_jobs WHERE reference_id=$1 AND status='attempted'",[id]);
     if(active.rowCount)throw new DesignError(409,'REFERENCE_AI_RUNNING','Uma organização já está em andamento.');
-    const used=await c.query<{total:number}>(referenceDailyUsageSql);
-    if(used.rows[0].total>=referenceDailyLimit())throw new DesignError(429,'REFERENCE_DAILY_LIMIT','O limite diário de tentativas da biblioteca foi atingido. A revisão manual continua disponível.');
+    const limit=referenceDailyLimit();
+    if(limit!==null){const used=await c.query<{total:number}>(referenceDailyUsageSql);if(used.rows[0].total>=limit)throw new DesignError(429,'REFERENCE_DAILY_LIMIT','O limite diário de tentativas da biblioteca foi atingido. A revisão manual continua disponível.');}
     await c.query("INSERT INTO design_reference_jobs(id,reference_id,actor_id,revision,mode,status) VALUES($1,$2,$3,$4,$5,'attempted')",[jobId,id,actorId,revision,mode]);await c.query('COMMIT');return {replay:false,status:'attempted'};
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }

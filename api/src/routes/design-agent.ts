@@ -11,11 +11,13 @@ import {
   checkpointDesignAgent,
   finishDesignAgentTurn,
   listDesignAgentTasks,
+  renewDesignAgentTurn,
 } from "../services/design-agent-store.js";
 import {findDesignReferences} from '../services/reference-store.js';
 import {uploadBriefingImage,readBriefingImage,analyzeBriefingImage} from '../services/design-briefing-store.js';
 import {readDesignArtifact} from '../services/design-delivery.js';
 import {createProposalPreviews} from '../services/design-proposal-preview.js';
+import {MAX_REFERENCE_IMAGE_BYTES} from '../services/reference-model.js';
 
 const idSchema = z.string().uuid();
 const inputSchema = z
@@ -25,7 +27,7 @@ const inputSchema = z
     selection_ids: z.array(z.string().min(1).max(160)).max(100).optional(),
     artboard_id: z.string().min(1).max(160).optional(),
     task_id: idSchema.optional(),
-    attachment_ids:z.array(idSchema).max(1).optional(),
+    attachment_ids:z.array(idSchema).max(8).refine(ids=>new Set(ids).size===ids.length).optional(),
     scope:z.enum(['selection','page','document']).optional(),
     proposal_action:z.object({action:z.enum(['approve','revise','discard']),proposal_id:idSchema,revision:z.number().int().positive()}).strict().optional(),
   })
@@ -70,9 +72,9 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
     const result=await readDesignArtifact(params.data.id,request.principal!.id,params.data.artifactId);
     return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').header('Content-Disposition',`attachment; filename="${result.item.filename}"`).type(result.item.mime).send(result.data);
   });
-  app.post('/designs/:id/agent/attachments',{bodyLimit:3*1024*1024},async(request,reply)=>{
-    const id=idSchema.safeParse((request.params as any).id),body=z.object({name:z.string().min(1).max(160),data_url:z.string().max(2800000)}).strict().safeParse(request.body);
-    if(!id.success||!body.success)return reply.code(422).send({error:'DESIGN_REFERENCE_IMAGE',message:'Envie uma imagem PNG, JPG ou WebP de até 2 MB.'});
+  app.post('/designs/:id/agent/attachments',{bodyLimit:Math.ceil(MAX_REFERENCE_IMAGE_BYTES/3)*4+65536},async(request,reply)=>{
+    const id=idSchema.safeParse((request.params as any).id),body=z.object({name:z.string().min(1).max(160),data_url:z.string().max(Math.ceil(MAX_REFERENCE_IMAGE_BYTES/3)*4+64)}).strict().safeParse(request.body);
+    if(!id.success||!body.success)return reply.code(422).send({error:'DESIGN_REFERENCE_IMAGE',message:'Envie uma imagem PNG, JPG ou WebP de até 8 MB.'});
     return {attachment:await uploadBriefingImage(id.data,request.principal!,body.data.name,body.data.data_url)};
   });
   app.get('/designs/:id/agent/attachments/:imageId',async(request,reply)=>{
@@ -107,7 +109,9 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
     reply.hijack();
     const raw = reply.raw,
       controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8 * 60_000);
+    // Multiple visual references and tool-repair steps can exceed the former
+    // eight-minute deadline. The lease below keeps crash recovery independent.
+    const timeout = setTimeout(() => controller.abort(), 45 * 60_000);
     const disconnected = () => {
       if (!raw.writableEnded) controller.abort();
     };
@@ -125,6 +129,17 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
     const heartbeat = setInterval(() => {
       if (!raw.destroyed && !raw.writableEnded) raw.write(": ping\n\n");
     }, 15000);
+    let renewingLease = false;
+    const lease = setInterval(() => {
+      if (stored.replay || controller.signal.aborted || renewingLease) return;
+      renewingLease = true;
+      void renewDesignAgentTurn(input.data.message_id).then(active => {
+        if (!active) controller.abort();
+      }).catch(() => {
+        request.log.error({code:'DESIGN_AGENT_LEASE_FAILED'}, 'Design agent lease renewal failed');
+        controller.abort();
+      }).finally(() => { renewingLease = false; });
+    }, 60_000);
     let status = stored.task.status;
     try {
       emit("task", stored.task);
@@ -193,6 +208,8 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
           },
         );
         status = outcome.status;
+        if (outcome.error_code && outcome.error_code !== "DESIGN_CANCELLED")
+          request.log.warn({code: outcome.error_code, status: outcome.status, confirmed_changes: outcome.receipts.filter(receipt => receipt.changed).length}, "Design agent turn did not complete");
         await finishDesignAgentTurn(
           input.data.message_id,
           stored.task,
@@ -209,6 +226,7 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
       });
     } finally {
       clearInterval(heartbeat);
+      clearInterval(lease);
       clearTimeout(timeout);
       raw.off("close", disconnected);
       emit("done", { task_id: stored.task.id, status });

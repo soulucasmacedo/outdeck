@@ -31,14 +31,27 @@ test('approval parser accepts only an exact current-user approval and gives revi
  for(const s of ['Ele disse "aprovo"','"pode criar"','Não escreva aprovo','aprovo?'])assert.equal(proposalReply(s),undefined);
  assert.equal(proposalReply('descartar proposta'),'discard');
 });
-test('vision cannot borrow credentials or reuse the chat/generation account',async(t)=>{
+test('vision requires explicit credentials and permits shared or separate accounts',async(t)=>{
  env(t,{...credentials,WORKERS_AI_VISION_API_TOKEN:undefined});let calls=0;t.mock.method(global,'fetch',async()=>{calls++;throw Error('Forbidden real provider');});
  await assert.rejects(model.organizeReference(example(),'text'),e=>e.code==='REFERENCE_AI_DISABLED');assert.equal(calls,0);
- process.env.WORKERS_AI_VISION_API_TOKEN='vision-test-token';process.env.WORKERS_AI_VISION_ACCOUNT_ID=credentials.WORKERS_AI_ACCOUNT_ID;assert.equal(model.referenceAiStatus().configured,false);
+ process.env.WORKERS_AI_VISION_API_TOKEN=credentials.WORKERS_AI_API_TOKEN;process.env.WORKERS_AI_VISION_ACCOUNT_ID=credentials.WORKERS_AI_ACCOUNT_ID;assert.equal(model.referenceAiStatus().configured,true);
+ process.env.WORKERS_AI_VISION_API_TOKEN='vision-test-token';process.env.WORKERS_AI_VISION_ACCOUNT_ID=credentials.WORKERS_AI_VISION_ACCOUNT_ID;assert.equal(model.referenceAiStatus().configured,true);
+ process.env.WORKERS_AI_VISION_ACCOUNT_ID='invalid';assert.equal(model.referenceAiStatus().configured,false);
 });
 test('vision never accepts model licensing automatically',async(t)=>{
- env(t,{...credentials,WORKERS_AI_VISION_LICENSE_ACCEPTED:'0'});let calls=0;t.mock.method(global,'fetch',async()=>{calls++;throw Error('Unexpected provider');});
+ env(t,{...credentials,WORKERS_AI_VISION_MODEL:'@cf/meta/llama-3.2-11b-vision-instruct',WORKERS_AI_VISION_LICENSE_ACCEPTED:'0'});let calls=0;t.mock.method(global,'fetch',async()=>{calls++;throw Error('Unexpected provider');});
+ assert.deepEqual({required:model.referenceAiStatus().licenseRequired,ready:model.referenceAiStatus().licenseReady,accepted:model.referenceAiStatus().licenseAccepted},{required:true,ready:false,accepted:false});
  await assert.rejects(model.organizeReference(example(),'vision',Buffer.from([1,2,3])),e=>e.code==='REFERENCE_AI_LICENSE');assert.equal(calls,0);
+});
+test('models without the Meta-specific marker can run without claiming Meta acceptance',async t=>{
+ env(t,{...credentials,WORKERS_AI_VISION_MODEL:undefined,WORKERS_AI_VISION_LICENSE_ACCEPTED:undefined});let calls=0;
+ t.mock.method(global,'fetch',async()=>{calls++;return new Response(JSON.stringify({success:true,result:{response:'Observação visual simulada'}}));});
+ for(const name of ['@cf/qwen/qwen3.8-27b','@cf/mistral/mistral-small-3.1-24b-instruct']){
+  process.env.WORKERS_AI_VISION_MODEL=name;
+  assert.deepEqual({required:model.referenceAiStatus().licenseRequired,ready:model.referenceAiStatus().licenseReady,accepted:model.referenceAiStatus().licenseAccepted},{required:false,ready:true,accepted:false});
+  assert.equal((await model.referenceModelRequest('Leia a imagem')).text,'Observação visual simulada');
+ }
+ assert.equal(calls,2);
 });
 test('visual organization sends the provided image only to its separate account and preserves provenance',async(t)=>{
  env(t,credentials);let calls=0;const original=example(),organized=example();organized.source.usage_status='licensed';organized.art_direction.concept='Uma direção organizada e legível.';

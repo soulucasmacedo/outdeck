@@ -1,6 +1,6 @@
 // In-process resource/contract checks. No child processes, network or model calls.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
-const {prepareSceneResources}=require('../dist/services/design-scene-resources.js');
+const {prepareSceneResources,recoverSceneSvgs}=require('../dist/services/design-scene-resources.js');
 const {compileScene}=require('../dist/services/design-scene.js');
 const {buildCreativeContext}=require('../dist/services/design-creative-context.js');
 const {resolveDesignImage}=require('../dist/services/design-images.js');
@@ -20,6 +20,20 @@ test('declarative resources cannot replace a conflicting existing font and rejec
  const prepared=await prepareSceneResources(base(),plan());prepared.document.fonts['font:gf-anton-400-normal'].family='Manual custom face';
  await assert.rejects(prepareSceneResources(prepared.document,plan()),error=>error.code==='DESIGN_SCENE_RESOURCE_CONFLICT');
  const bad=plan();bad.resources.fonts=['gf-invented-face'];await assert.rejects(prepareSceneResources(base(),bad),error=>error.code==='DESIGN_FONT_CATALOG');
+});
+
+test('redundant existing font IDs and SVG node aliases resolve only real resources',async t=>{
+ await storage(t);const doc=base();doc.fonts['font:manrope']={id:'font:manrope',family:'Manrope',asset_id:'known-font'};
+ const raw=plan();raw.resources.fonts=['font:manrope'];raw.artboards[0].nodes[0].font_id='font:manrope';raw.resources.svgs=[{id:'mark',svg:'<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'}];raw.artboards[0].nodes.push({id:'icon',kind:'svg',box:[0,500,100,100],asset_ref:'mark'});
+ const result=await prepareSceneResources(doc,raw);assert.equal(result.scene.artboards[0].nodes[1].kind,'image');assert.equal(result.operations.filter(op=>op.op==='font.put').length,0);
+ raw.resources.fonts=['font:invented'];await assert.rejects(prepareSceneResources(doc,raw),e=>e.code==='DESIGN_FONT_CATALOG');
+});
+
+test('same-turn SVG recovery preserves exact declarations without accepting invented or unsafe sources',()=>{
+ const doc=base(),memory=new Map(),first=plan();first.resources.svgs=[{id:'mark',svg:'<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'}];recoverSceneSvgs(first,doc,memory);assert.equal(memory.size,1);
+ const next=plan();next.resources.images=[{id:'mark',source:'existing',source_id:'mark',remove_background:false,edge_feather:0,edge_erode:0}];next.artboards[0].nodes.push({id:'icon',kind:'image',box:[0,500,100,100],asset_ref:'mark'});recoverSceneSvgs(next,doc,memory);assert.equal(next.resources.images.length,0);assert.equal(next.resources.svgs[0].id,'mark');
+ const explicit=plan();explicit.resources.images=[{id:'mark',source:'pexels',source_id:'99'}];recoverSceneSvgs(explicit,doc,memory);assert.equal(explicit.resources.images.length,1);assert.equal(explicit.resources.svgs.length,0);
+ const unsafe=plan();unsafe.resources.svgs=[{id:'evil',svg:'<svg><script>bad()</script></svg>'}];assert.throws(()=>recoverSceneSvgs(unsafe,doc,memory),e=>e.code==='DESIGN_SVG_UNSAFE');assert.equal(memory.has('evil'),false);assert.deepEqual(doc.assets,{});
 });
 test('declarative SVG aliases are sanitized, content-addressed and stable across approval/replay',async t=>{
  await storage(t);const raw=plan();raw.resources.svgs=[{id:'pencil',svg:'<svg viewBox="0 0 40 100"><path fill="#E4AC28" d="M0 0H40V80L20 100L0 80Z"/></svg>'}];raw.artboards[0].nodes.push({id:'illustration',kind:'image',box:[750,500,180,450],asset_ref:'pencil',fit:'contain'});

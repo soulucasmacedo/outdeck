@@ -1,3 +1,4 @@
+import {MAX_ARTBOARDS} from './design-limits.js';
 import {createHash} from 'node:crypto';
 import {mkdtemp,realpath,readFile,lstat,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -14,7 +15,7 @@ async function serial<T>(work:()=>Promise<T>){const next=queue.then(work,work);q
 /** Render the prepared document, never the current persisted artwork. Artifacts
  * reuse the authenticated actor/document cache and expire after 24 hours. */
 export async function createProposalPreviews(document:DesignDocument,actorId:string,messageId:string,boardIds:string[],signal?:AbortSignal):Promise<DesignProposalPreview[]>{
- if(!boardIds.length||boardIds.length>12||new Set(boardIds).size!==boardIds.length||boardIds.some(id=>!document.artboards.some(board=>board.id===id)))throw new DesignError(422,'DESIGN_PROPOSAL_PREVIEW','Escolha as páginas preparadas para esta proposta.');
+ if(!boardIds.length||boardIds.length>MAX_ARTBOARDS||new Set(boardIds).size!==boardIds.length||boardIds.some(id=>!document.artboards.some(board=>board.id===id)))throw new DesignError(422,'DESIGN_PROPOSAL_PREVIEW','Escolha as páginas preparadas para esta proposta.');
  return serial(async()=>{
   const previews:DesignProposalPreview[]=[];
   for(const id of boardIds){
