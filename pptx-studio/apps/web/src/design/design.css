@@ -671,6 +671,13 @@
   background: #f6faef;
   border: 1px solid #6d8f4a;
 }
+.design-inline-editor{position:absolute;inset:0;pointer-events:none;z-index:7;}
+.design-inline-rich-text{pointer-events:auto;overflow:visible;min-height:1em;}
+.design-inline-rich-toolbar{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:5px;padding:7px;max-width:95%;background:#fffdf8;border:1px solid #ccd4c2;border-radius:10px;box-shadow:0 5px 20px #25301d26;pointer-events:auto;flex-wrap:wrap;}
+.design-inline-rich-toolbar button,.design-inline-rich-toolbar input,.design-inline-rich-toolbar select{min-height:32px;border:1px solid #d8ddcf;border-radius:5px;background:#fffdf8;color:#263222;padding:5px 9px;font:inherit;font-size:12px;}
+.design-inline-rich-toolbar input{width:125px;}.design-inline-rich-toolbar select{max-width:215px;}
+.design-inline-editor .design-text-error{position:absolute;bottom:40px;left:16px;right:16px;background:#fff1e7;color:#803c21;padding:12px;pointer-events:auto;}
+.design-text-side-handle{position:absolute;right:-4px;top:calc(50% - 10px);width:7px;height:20px;border:1px solid #6d8f4a;background:#f6faef;}
 @media (max-width: 1000px) {
   .design-editor-grid {
     grid-template-columns: 300px minmax(200px, 1fr) 230px;

@@ -150,6 +150,7 @@ jobs:
           DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
           DESIGN_SMOKE_SKIP_AGENT: '1'
           DESIGN_SMOKE_TEXT: '1'
+          DESIGN_SMOKE_NATIVE_TOOLS: '1'
       - name: Contextual creation and title edit in the browser without AI
         run: node scripts/design-conversation-smoke.mjs
         env:

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Circle,
@@ -51,6 +51,8 @@ import type { VectorTool } from "./vector-path";
 import { rgb, uid } from "./types";
 import type { AgentStart, DesignDispatch, DesignState } from "./types";
 import "./design.css";
+import {backupDesign,readDesignBackup,clearDesignBackup,sendDesignSave,uncertainSave,type PendingSave} from './design-recovery';
+const ImageAdjustmentDialog=lazy(()=>import('./ImageAdjustmentDialog'));
 
 const presets = [
   { name: "Apresentação", w: 1600, h: 900 },
@@ -81,14 +83,20 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
   const [textureWorking, setTextureWorking] = useState(false);
   const [tool, setTool] = useState<VectorTool>("select");
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [editingImageId,setEditingImageId]=useState<string|null>(null);
   const texturePending = useRef(false);
+  const toolPlanning = useRef(false);
   const nudgeQueue = useRef<Array<{ ids: string[]; dx: number; dy: number }>>([]);
   const nudgeRunning = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const [overview,setOverview]=useState(false),[showInspector,setShowInspector]=useState(()=>window.innerWidth>1100);
   const firstCreated=useRef<string|null>(null);
+  const expectedId=useRef(id);expectedId.current=id;
+  const session=useRef(0),unconfirmed=useRef<PendingSave|null>(null);
+  const [recovery,setRecovery]=useState<PendingSave|null>(null);
   useEffect(()=>{const media=window.matchMedia('(max-width:760px)');const change=()=>{if(media.matches)setShowInspector(false);};media.addEventListener('change',change);return()=>media.removeEventListener('change',change);},[]);
   const adopt = useCallback((next: DesignState) => {
+    if(expectedId.current&&next.document.id!==expectedId.current)return;
     if (
       current.current &&
       current.current.document.id === next.document.id &&
@@ -112,6 +120,8 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
     );
   }, []);
   useEffect(() => {
+    const opened=++session.current;
+    unconfirmed.current=null;setRecovery(null);pending.current=false;setBusy(false);select([]);setEditingTextId(null);setEditingImageId(null);
     const abort = new AbortController();
     const timeout = window.setTimeout(() => {
       setError('A conexão demorou demais. Tente novamente.');
@@ -124,7 +134,7 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
     setLoadError("");
     if (id)
       void api<DesignState>(`/designs/${id}`, { signal: abort.signal })
-        .then(adopt)
+        .then(async value=>{if(abort.signal.aborted||opened!==session.current)return;adopt(value);try{const saved=await readDesignBackup(value.document.id);if(saved&&opened===session.current){unconfirmed.current=saved;setRecovery(saved);}}catch(error){setError(error instanceof Error?error.message:'Falha na cópia local.');}})
         .catch((e) => {
           if (!abort.signal.aborted) {setError(e.message);setLoadError(e.message);}
         }).finally(() => window.clearTimeout(timeout));
@@ -138,17 +148,21 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
   }, [id, adopt, loadAttempt]);
   const perform = useCallback(
     async (path: string, payload: Record<string, unknown>) => {
+      if(unconfirmed.current)throw new Error('Confirme o salvamento pendente ou salve como cópia antes de continuar.');
       if (pending.current)
         throw new Error("Aguarde a operação atual terminar.");
       pending.current = true;
       setBusy(true);
       setError("");
       setNotice("");
+      const opened=session.current,snapshot=current.current?.document;
+      if(!snapshot){pending.current=false;setBusy(false);throw new Error('Abra o documento novamente.');}
+      const save:PendingSave={path,payload,document:snapshot};
       try {
-        const next = await api<DesignState>(path, {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
+        try{await backupDesign(save);}catch{setNotice('A cópia local não está disponível neste navegador.');}
+        const next = await sendDesignSave(save);
+        clearDesignBackup(snapshot.id);
+        if(opened!==session.current)return;
         adopt(next);
         setNotice(
           next.receipt
@@ -158,17 +172,26 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
             : "Documento criado.",
         );
       } catch (e) {
+        if(opened!==session.current)throw e;
+        if(uncertainSave(e)){unconfirmed.current=save;setRecovery(save);setError('O servidor pode ter salvo, mas a confirmação não chegou. Sua edição está preservada na cópia local.');throw e;}
         setError(e instanceof Error ? e.message : "Não foi possível salvar.");
-        if (id && (e as { status?: number }).status === 409)
-          adopt(await api<DesignState>(`/designs/${id}`));
+        if (id && (e as { status?: number }).status === 409){
+          unconfirmed.current=save;setRecovery(save);
+          setError('Há uma edição mais recente no servidor. Sua edição foi preservada; salve como cópia para recuperá-la.');
+          const latest=await api<DesignState>(`/designs/${id}`);if(opened===session.current)adopt(latest);
+        }
         throw e;
       } finally {
-        pending.current = false;
-        setBusy(false);
+        if(opened===session.current){pending.current = false;setBusy(false);}
       }
     },
     [id, adopt],
   );
+  async function retrySave(){const save=unconfirmed.current,opened=session.current;if(!save||pending.current)return;pending.current=true;setBusy(true);try{const next=await sendDesignSave(save);clearDesignBackup(save.document.id);if(opened!==session.current)return;unconfirmed.current=null;setRecovery(null);adopt(next);setError('');}catch(error){if(opened===session.current)setError((error as {status?:number}).status===409?'Há uma edição mais recente no servidor. Salve sua edição como cópia para preservá-la.':error instanceof Error?error.message:'A confirmação ainda não chegou.');}finally{if(opened===session.current){pending.current=false;setBusy(false);}}}
+  async function saveCopy(){const save=unconfirmed.current,source=save?.document??current.current?.document,opened=session.current;if(!source||pending.current)return;if(save?.payload.history){setError('Confirme o pedido de desfazer/refazer antes de salvar uma cópia.');return;}pending.current=true;setBusy(true);try{const copy=await api<DesignState>('/designs/import',{method:'POST',body:JSON.stringify({document:{...source,title:`${source.title} · cópia`}})}),operations=save?.payload.operations;
+    if(Array.isArray(operations)&&operations.length)await sendDesignSave({path:`/designs/${copy.document.id}/ops`,document:copy.document,payload:{operation_id:crypto.randomUUID(),base_version:copy.document.version,operations,summary:'Recuperar edição como cópia'}});
+    clearDesignBackup(source.id);if(opened!==session.current)return;unconfirmed.current=null;setRecovery(null);location.hash=`/design/${copy.document.id}`;
+   }catch(error){if(opened===session.current)setError(error instanceof Error?error.message:'Não foi possível salvar a cópia.');}finally{if(opened===session.current){pending.current=false;setBusy(false);}}}
   const dispatch: DesignDispatch = useCallback(
     async (operations, summary) => {
       const snapshot = current.current;
@@ -187,6 +210,19 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
     void dispatch(operations, summary).catch(() => undefined);
   const doc = state?.document,
     board = doc?.artboards.find((a) => a.id === active) ?? doc?.artboards[0];
+  async function runNativeTool(tool:Record<string,unknown>){
+    const snapshot=current.current?.document;
+    if(!snapshot||pending.current||toolPlanning.current)return;
+    toolPlanning.current=true;setBusy(true);setError('');
+    try{
+      const plan=await api<{operations:Operation[];summary:string;base_version:number;artboard_ids?:string[];selected_ids?:string[]}>(`/designs/${snapshot.id}/tools/plan`,{method:'POST',body:JSON.stringify({base_version:snapshot.version,tool})});
+      if(current.current?.document.id!==snapshot.id||current.current.document.version!==plan.base_version)throw new Error('O documento mudou durante a preparação. Aplique a ferramenta novamente.');
+      if(plan.operations.length)await dispatch(plan.operations,plan.summary);
+      if(plan.artboard_ids?.length){setActive(plan.artboard_ids[plan.artboard_ids.length-1]);select([]);setOverview(false);}
+      if(plan.selected_ids)select(plan.selected_ids);
+    }catch(error){setError(error instanceof Error?error.message:'Não foi possível aplicar a ferramenta.');throw error;}
+    finally{toolPlanning.current=false;setBusy(false);}
+  }
   async function importProject(file: File) {
     setBusy(true);
     setError("");
@@ -837,9 +873,11 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
               <Redo2 size={18} />
             </button>
             <ExportPanel document={doc} activeArtboard={board?.id} />
+            <button disabled={busy} onClick={()=>void saveCopy()} title="Salvar como cópia">Salvar cópia</button>
           </>
         )}
       </header>
+      {recovery&&<div className="design-error" role="alert"><span>Há uma edição com confirmação pendente. Você pode reenviar com segurança ou preservar o trabalho em outra cópia.</span><button disabled={busy} onClick={()=>void retrySave()}>Confirmar salvamento</button><button disabled={busy||!!recovery.payload.history} onClick={()=>void saveCopy()}>Salvar edição como cópia</button></div>}
       {error && (
         <div className="design-error" role="alert">
           {error}
@@ -1169,6 +1207,7 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
               editingTextId={editingTextId}
               onCloseText={() => setEditingTextId(null)}
               onEditText={setEditingTextId}
+              onEditImage={setEditingImageId}
               onDuplicate={duplicate}
               onRemove={removeSelection}
               onReorder={reorder}
@@ -1186,7 +1225,11 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
               activeArtboard={board?.id}
               dispatch={dispatch}
               onEditText={setEditingTextId}
+              onEditImage={setEditingImageId}
+              onTool={runNativeTool}
+              busy={busy}
             /></div>}
+            {editingImageId&&doc.nodes[editingImageId]?.kind==='image'&&<Suspense fallback={<div role="status">Abrindo ajustes de imagem…</div>}><ImageAdjustmentDialog document={doc} node={doc.nodes[editingImageId] as Extract<Node,{kind:'image'}>} dispatch={dispatch} onClose={()=>setEditingImageId(null)}/></Suspense>}
           </div>
         </>
       ) : (
