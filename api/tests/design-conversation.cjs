@@ -11,8 +11,9 @@ test('conversation history retains recent complete turns and the original brief'
   const limited=selectConversationHistory(history,70);
   assert.ok(limited.length<20);assert.equal(limited.at(-1).message,'pedido 19');
   const initial='Objetivo original da apresentação. '+'.'.repeat(9000);
-  const brief=extendDesignBrief(initial,'novo pedido '.repeat(3000)+'decisão final');
-  assert.ok(brief.length<=32000);assert.match(brief,/^Objetivo original/);assert.match(brief,/decisão final$/);
+  const source='novo pedido '.repeat(3000)+'decisão final';
+  const brief=extendDesignBrief(initial,source);
+  assert.equal(brief,initial+'\n'+source);assert.match(brief,/^Objetivo original/);assert.match(brief,/decisão final$/);
 });
 
 test('the agent can inspect objects beyond the initial scene summary',async()=>{

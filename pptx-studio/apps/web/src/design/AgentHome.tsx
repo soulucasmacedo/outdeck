@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUp, Clock3, Folder, Layers3, LogOut, Menu, MessageSquarePlus, Paperclip, Sparkles, X } from 'lucide-react';
 import { api, ApiError } from '../api';
+import { MAX_DESIGN_MESSAGE_CHARACTERS } from '@outdeck/design-model';
 import BrandMark from '../BrandMark';
 import type { StudioConfig } from '../types';
 import { readReferenceImages } from './reference-files';
@@ -71,6 +72,7 @@ export default function AgentHome({ userLabel, onStart, onSignOut, onSessionExpi
   }
   async function start() {
     const message = draft.trim();
+    if(message.length>MAX_DESIGN_MESSAGE_CHARACTERS){setError(`A mensagem tem ${message.length.toLocaleString('pt-BR')} caracteres; o limite é ${MAX_DESIGN_MESSAGE_CHARACTERS.toLocaleString('pt-BR')}. Seu texto foi preservado para edição.`);return;}
     if ((!message && !references.length) || availability !== 'ready' || creating.current || readingReference.current) return;
     creating.current = true;setBusy(true);setError('');
     const controller = new AbortController();createRequest.current = controller;
@@ -116,7 +118,7 @@ export default function AgentHome({ userLabel, onStart, onSignOut, onSessionExpi
       <div className="agent-home-center">
         <div className="agent-home-intro"><span className="agent-home-emblem"><BrandMark/></span><span className="agent-home-kicker">CRIE COM O OUTDECK</span><h1>O que vamos criar <em>hoje?</em></h1><p>Comece com uma ideia. Vamos dar forma a ela juntos.</p></div>
         <form className="agent-home-composer" aria-busy={busy || reading} onSubmit={event => { event.preventDefault();void start(); }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault();void chooseReferences(Array.from(event.dataTransfer.files)); } }}>
-          <textarea ref={composer} aria-label="Mensagem para o agente" placeholder="Conte sua ideia, seu objetivo ou o que você precisa criar..." value={draft} maxLength={8000} disabled={busy} onChange={event => setDraft(event.target.value)} onPaste={event => { const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));if (files.length) { event.preventDefault();void chooseReferences(files); } }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault();void start(); } }}/>
+          <textarea ref={composer} aria-label="Mensagem para o agente" placeholder="Conte sua ideia, seu objetivo ou o que você precisa criar..." value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} onPaste={event => { const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));if (files.length) { event.preventDefault();void chooseReferences(files); } }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault();void start(); } }}/>
           {references.length > 0 && <div className="agent-home-references">{references.map((reference, index) => <div className="agent-home-reference" key={`${reference.name}-${index}`}><img src={reference.data_url} alt="Referência pronta para enviar"/><span title={reference.name}>{reference.name}</span><button type="button" aria-label={`Remover referência ${reference.name}`} disabled={busy} onClick={() => setReferences(items => items.filter((_, i) => i !== index))}><X size={14}/></button></div>)}</div>}
           <input ref={fileInput} type="file" hidden multiple aria-label="Imagens de referência" accept="image/png,image/jpeg,image/webp" onChange={event => { void chooseReferences(Array.from(event.target.files ?? []));event.target.value = ''; }}/>
           <div className="agent-home-composer-footer"><button type="button" className="agent-home-attach" aria-label="Anexar referência visual" disabled={busy || reading || availability !== 'ready'} onClick={() => fileInput.current?.click()}><Paperclip size={17}/><span>Anexar</span></button><span>{reading ? 'Preparando referência…' : 'Enter para enviar · Shift + Enter para quebrar a linha'}</span><button type="submit" className="agent-home-send" aria-label="Enviar mensagem" disabled={busy || reading || availability !== 'ready' || (!draft.trim() && !references.length)}>{busy ? <span className="agent-home-spinner"/> : <ArrowUp size={19}/>}</button></div>

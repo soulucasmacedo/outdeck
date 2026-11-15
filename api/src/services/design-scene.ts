@@ -11,7 +11,7 @@ export const sceneNodeSchema=z.object({
  id,kind:z.preprocess(value=>value==='svg'?'image':value,z.enum(['rect','ellipse','text','path','image','group'])),
  box:z.tuple([number,number,number.positive().max(100000),number.positive().max(100000)]),
  parent:id.optional(),name:z.string().max(160).optional(),rotation:number.optional(),z_index:z.number().int().optional(),
- text:z.string().max(8000).optional(),size:number.positive().max(2000).optional(),font_id:z.string().max(160).optional(),
+ text:z.string().max(8000).optional(),content_ref:z.string().min(1).max(100).optional(),size:number.positive().max(2000).optional(),font_id:z.string().max(160).optional(),
  text_fit:z.enum(['fill','shrink']).optional(),
  text_rendering:z.object({mode:z.enum(['outlines','raster']),fill:z.union([color,z.literal('none')]).optional(),stroke:z.object({color,width:number.min(0).max(100)}).strict().optional(),scale:number.min(.25).max(4).default(1)}).strict().optional(),
  color:color.optional(),fill:color.optional(),radius:number.min(0).optional(),
@@ -31,14 +31,14 @@ export function scenePaint(value:string):Paint{
  return {type:'solid',color:[1,3,5].map(i=>parseInt(value.slice(i,i+2),16)/255).concat(value.length===9?parseInt(value.slice(7,9),16)/255:1) as [number,number,number,number]};
 }
 /** No templates: every position, shape, hierarchy and text comes from the plan. */
-export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:string,taskId:string){
+export function compileScene(document:DesignDocument,raw:ScenePlan,requestId:string,taskId:string,directionRecord?:object){
  const plan=scenePlanSchema.parse(raw),result:Array<{board:Artboard;operations:Operation[]}>=[];
  const blank=document.artboards.length===1&&!Object.keys(document.nodes).length&&!document.artboards[0].locked?document.artboards[0]:undefined;
  let worldX=document.artboards.reduce((max,b)=>Math.max(max,b.frame.x+b.frame.w+80),0);
  for(const [index,spec]of plan.artboards.entries()){
   const owned=document.artboards.find(b=>b.metadata?.generation_request_id===requestId&&b.metadata?.generation_task_id===taskId&&b.metadata?.generation_index===index);
   const boardId=owned?.id??(index===0&&blank?blank.id:`scene:${requestId}:${index}`);
-  const board:Artboard={id:boardId,name:spec.name,frame:{x:owned?.frame.x??(index===0&&blank?blank.frame.x:worldX),y:owned?.frame.y??0,w:spec.width,h:spec.height},background:scenePaint(spec.background),clip_content:true,metadata:{generation_request_id:requestId,generation_task_id:taskId,generation_index:index,generation_complete:false,composition:'free',art_direction:plan.direction as any,...(spec.intent?{composition_intent:spec.intent as any}:{})}};
+  const board:Artboard={id:boardId,name:spec.name,frame:{x:owned?.frame.x??(index===0&&blank?blank.frame.x:worldX),y:owned?.frame.y??0,w:spec.width,h:spec.height},background:scenePaint(spec.background),clip_content:true,metadata:{generation_request_id:requestId,generation_task_id:taskId,generation_index:index,generation_complete:false,composition:'free',art_direction:plan.direction as any,...(directionRecord?{direction_record:directionRecord as any}:{}),...(spec.intent?{composition_intent:spec.intent as any}:{})}};
   worldX=board.frame.x+spec.width+80;
   const ids=new Set(spec.nodes.map(n=>n.id));
   if(ids.size!==spec.nodes.length)throw new DesignError(422,'DESIGN_SCENE_IDS','Cada objeto da prancheta precisa de um identificador único.');

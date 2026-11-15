@@ -1,4 +1,6 @@
 // All provider calls are mocked. Tool execution uses the real compiled Rust core.
+// This suite deliberately exercises the retained legacy recipe adapter.
+process.env.DESIGN_FREE_COMPOSITION='0';
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const {randomUUID}=require('node:crypto');
@@ -255,11 +257,11 @@ test('title and subtitle roles can both be edited in the same turn',async()=>{
  assert.equal(result.status,'completed');assert.equal(f.state.document.nodes['manual-title'].text.runs[0].text,'Uma ideia, muitas possibilidades');assert.equal(f.state.document.nodes['manual-subtitle'].text.runs[0].text,'Conte o contexto e ajuste os detalhes no mesmo editor.');
 });
 
-test('a contextual presentation defaults to six composed slides and never paints the brief as the heading',async()=>{
+test('a contextual presentation lets the content choose its count and never paints the brief as the heading',async()=>{
   const f=await fixture(),brief='preciso criar uma apresentação moderna com a proposta de apresentar o outdeck';
   const result=await f.run(brief,{model:async(messages)=>{
     const context=JSON.parse(messages.findLast(m=>m.role==='user').content);
-    assert.equal(context.creation_request.count,6);assert.equal(context.creation_starter,false);
+    assert.equal(context.creation_request.count,4);assert.equal(context.creation_request.count_policy,'auto');assert.equal(context.creation_starter,false);
     assert.equal(Object.keys(context.document.nodes).length,0);
     return composition(6);
   }});
@@ -301,7 +303,7 @@ test('a failed vision request cannot silently fall through to generation or muta
  const f=await fixture();let modelCalls=0;
  const result=await f.run('Crie uma apresentação baseada nesta imagem',{attachment_ids:[randomUUID()],visualReference:async()=>{throw new DesignError(429,'REFERENCE_DAILY_LIMIT','Limite visual atingido.');},model:async()=>{modelCalls++;return composition(6);}});
  assert.equal(result.error_code,'REFERENCE_DAILY_LIMIT');assert.equal(modelCalls,0);assert.equal(f.calls.length,0);assert.match(f.task.context.brief,/baseada nesta imagem/);
- assert.equal(f.task.context.generation_plan.count,6);
+ assert.equal(f.task.context.generation_plan.count,4);
  const continuation=await f.run('continue',{model:async()=>{modelCalls++;return composition(6);}});assert.equal(continuation.status,'waiting');assert.equal(modelCalls,0);assert.match(continuation.reply,/ainda não foi interpretada/);
  const negated=await f.run('Não quero continuar sem a imagem',{model:async()=>{modelCalls++;return composition(6);}});assert.equal(negated.status,'waiting');assert.equal(modelCalls,0);assert.ok(f.task.context.pending_visual_reference);
  const ignored=await f.run('Pode seguir sem a referência, por favor',{model:async()=>{modelCalls++;return composition(6);}});assert.equal(ignored.status,'completed');assert.equal(modelCalls,1);assert.equal(f.state.document.artboards.length,6);assert.equal(f.task.context.pending_visual_reference,undefined);

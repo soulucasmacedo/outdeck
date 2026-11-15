@@ -5,6 +5,7 @@ import { requireDesignOwner } from "./design-documents.js";
 import { DesignError } from "./design-core.js";
 import {referenceAiStatus} from './reference-model.js';
 import {selectConversationHistory} from './design-conversation.js';
+import {MAX_DESIGN_MESSAGE_CHARACTERS} from '@outdeck/design-model';
 import type {
   AgentContext,
   AgentInput,
@@ -29,6 +30,7 @@ export async function beginDesignAgentTurn(
   principal: OutdeckPrincipal,
   input: AgentInput,
 ): Promise<StoredTurn> {
+  if(input.message.length>MAX_DESIGN_MESSAGE_CHARACTERS)throw new DesignError(413,'DESIGN_MESSAGE_LIMIT',`A mensagem excede ${MAX_DESIGN_MESSAGE_CHARACTERS.toLocaleString('pt-BR')} caracteres. Seu texto não foi recortado.`);
   const client = await getClient();
   const requestHash = createHash("sha256")
     .update(JSON.stringify({ designId, actorId: principal.id, ...input }))

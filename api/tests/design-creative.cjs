@@ -53,7 +53,7 @@ test('creative context exposes real font variants and vocabulary without imposin
  const loud=buildCreativeContext('cartaz tipográfico urbano ousado festival',doc,[{width:1080,height:1350}]);
  const quiet=buildCreativeContext('clássico elegante luxo serifas minimalista',doc);
  assert.equal(loud.principles[0].id,'type-as-image');assert.equal(quiet.principles[0].id,'quiet-editorial');assert.notDeepEqual(loud.principles,quiet.principles);
- assert.ok(loud.font_options.some(family=>family.family==='Anton'));assert.ok(loud.font_options.flatMap(f=>f.variants).every(v=>v.font_id==='font:'+v.variant_id));assert.equal(loud.principles.some(p=>'nodes' in p||'layout' in p),false);
+ assert.ok(loud.font_options.some(family=>family.family==='Anton'));assert.ok(loud.font_options.every(f=>f.variant_ids.length>0));assert.equal(loud.principles.some(p=>'nodes' in p||'layout' in p),false);
  const tool=designFunctions.find(tool=>tool.function.name==='compose_scene');assert.ok(tool.function.parameters.properties.artboards.items.required.includes('intent'));
 });
 

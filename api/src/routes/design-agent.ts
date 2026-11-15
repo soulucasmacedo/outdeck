@@ -1,7 +1,8 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod/v3";
+import { MAX_DESIGN_MESSAGE_CHARACTERS } from '@outdeck/design-model';
 import { DesignError } from "../services/design-core.js";
-import { mutateDesign, readDesign } from "../services/design-documents.js";
+import { mutateDesign, readDesign, recentOwnerDirections } from "../services/design-documents.js";
 import {
   runDesignAgentTurn,
   type DesignAgentEvent,
@@ -23,7 +24,7 @@ const idSchema = z.string().uuid();
 const inputSchema = z
   .object({
     message_id: idSchema,
-    message: z.string().trim().min(1).max(8000),
+    message: z.string().trim().min(1).max(MAX_DESIGN_MESSAGE_CHARACTERS),
     selection_ids: z.array(z.string().min(1).max(160)).max(100).optional(),
     artboard_id: z.string().min(1).max(160).optional(),
     task_id: idSchema.optional(),
@@ -84,6 +85,7 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
     return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').type(image.mime).send(image.data);
   });
   app.post("/designs/:id/agent/messages", async (request, reply) => {
+    if(typeof (request.body as any)?.message==='string'&&(request.body as any).message.length>MAX_DESIGN_MESSAGE_CHARACTERS)return reply.code(413).send({error:'DESIGN_MESSAGE_LIMIT',message:`A mensagem excede ${MAX_DESIGN_MESSAGE_CHARACTERS.toLocaleString('pt-BR')} caracteres. Seu texto não foi recortado.`});
     const id = idSchema.safeParse((request.params as any).id),
       input = inputSchema.safeParse(request.body);
     if (!id.success || !input.success)
@@ -169,6 +171,7 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
             checkpoint: (task, receipts) =>
               checkpointDesignAgent(input.data.message_id, task, receipts),
             references:process.env.DESIGN_REFERENCES_ENABLED==='1'?findDesignReferences:undefined,
+            recentDirections:()=>recentOwnerDirections(principal.id,id.data),
             visualReference:(imageId,signal)=>analyzeBriefingImage(id.data,principal,imageId,input.data.message_id,signal),
             previewProposal:(document,boards,signal)=>createProposalPreviews(document,principal.id,input.data.message_id,boards,signal),
             exportDesign:async body=>{

@@ -4,6 +4,7 @@ import { api, apiBase, downloadBlob, getApiToken } from "../api";
 import { ChatEventParser } from "../studio/chat-stream";
 import type { AgentStart, DesignState, PendingReference } from "./types";
 import { readReferenceImages } from './reference-files';
+import { MAX_DESIGN_MESSAGE_CHARACTERS } from '@outdeck/design-model';
 import "./agent.css";
 
 type Attachment={id:string;name:string;mime:string;size:number;preview?:string};
@@ -169,6 +170,7 @@ export default function AgentPanel({
     const attached=proposal_action||retryReferenceId?[]:(initialReferences??references);
     if ((!message.trim()&&!attached.length&&!retryReferenceId) || busy) return;
     message=message.trim()||'Use esta referência visual para orientar o briefing e a direção de arte.';
+    if(message.length>MAX_DESIGN_MESSAGE_CHARACTERS){setDraft(message);if(attached.length)setReferences(attached);setError(`A mensagem tem ${message.length.toLocaleString('pt-BR')} caracteres; o limite é ${MAX_DESIGN_MESSAGE_CHARACTERS.toLocaleString('pt-BR')}. Seu texto foi preservado para edição.`);return;}
     setDraft("");
     setBusy(true);
     setError("");
@@ -406,7 +408,7 @@ export default function AgentPanel({
           onChange={(e) => setDraft(e.target.value)}
           onPaste={e=>{const files=Array.from(e.clipboardData.files).filter(file=>file.type.startsWith('image/'));if(files.length&&visionReady){e.preventDefault();void chooseReferences(files);}}}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void send();
             }

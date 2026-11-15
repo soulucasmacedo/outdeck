@@ -323,3 +323,43 @@ export async function mutateDesign(
     client.release();
   }
 }
+
+function hueOf(hex: unknown): number | undefined {
+  if (typeof hex !== "string" || !/^#[0-9a-f]{6}$/i.test(hex)) return;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  if (d < 0.08) return;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return Math.round(((h * 60) + 360) % 360);
+}
+
+/**
+ * Art-direction records of the owner's most recent creations in other
+ * documents (newest first, one per creation). Only compact descriptive data
+ * leaves the database; artwork and copy are never read here.
+ */
+export async function recentOwnerDirections(ownerId: string, excludeDesignId: string, limit = 12) {
+  const result = await query(
+    `SELECT a.b->'metadata'->'direction_record' AS record,
+            a.b->'metadata'->>'generation_request_id' AS request_id,
+            a.b->'metadata'->'art_direction'->'palette' AS palette
+       FROM (SELECT document, updated_at FROM design_documents
+              WHERE owner_id=$1 AND id<>$2 ORDER BY updated_at DESC LIMIT 20) d
+       CROSS JOIN LATERAL jsonb_array_elements(d.document->'artboards') WITH ORDINALITY AS a(b, ord)
+      WHERE a.b->'metadata' ? 'direction_record' OR a.b->'metadata' ? 'art_direction'
+      ORDER BY d.updated_at DESC, a.ord DESC
+      LIMIT 120`,
+    [ownerId, excludeDesignId],
+  );
+  const seen = new Set<string>(), records: Array<Record<string, unknown>> = [];
+  for (const row of result.rows) {
+    const record = row.record && typeof row.record === "object" ? row.record : undefined;
+    const key = String(record?.id ?? row.request_id ?? "");
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    if (record) records.push(record);
+    else if (row.palette?.paper) records.push({ id: key, backgrounds: [String(row.palette.paper).toUpperCase()], hue: hueOf(row.palette.accent) });
+    if (records.length >= limit) break;
+  }
+  return records;
+}
