@@ -25,7 +25,7 @@ import {selectChatVisualReferences,type ChatVisualReference} from './design-brie
 import {scenePlanSchema,compileScene,type ScenePlan} from './design-scene.js';
 import {requestedDesignFormats,assertSceneFormats,type DesignFormat} from './design-formats.js';
 import {requestedDesignCount} from './design-creation-count.js';
-import {planDesignContent,assertDesignContentCoverage,resolveDesignContentReference,type DesignContentPlan} from './design-content-plan.js';
+import {planDesignContent,assertDesignContentCoverage,resolveDesignContentReference,nativeContentInSceneOrder,type DesignContentPlan} from './design-content-plan.js';
 import {extendDesignBrief} from './design-conversation.js';
 import {sampleArtDirection,documentDirectionMemory,directionRecord,assertDistinctDirection,describeDirection,type ArtDirectionSeed,type DirectionMemory} from './design-art-direction.js';
 import {designFontVariant} from './design-fonts.js';
@@ -1302,7 +1302,7 @@ export async function runDesignAgentTurn(
               if(!preview.document)throw new DesignError(502,'DESIGN_SCENE_PREVIEW','O núcleo não confirmou a tipografia ajustada.');
               emit('activity',{phase:'typography_preview',label:`Prévia ajustada em ${fitted.changes.length} relação(ões) de tipografia e leitura`,changes:fitted.changes});
             }
-            assertDesignContentCoverage(plan.content_plan,Object.values(preview.document.nodes).filter(node=>boardIds.has(node.artboard_id)&&node.kind==='text').flatMap(node=>node.kind==='text'?node.text.runs.map(run=>run.text):[]));
+            assertDesignContentCoverage(plan.content_plan,nativeContentInSceneOrder(preview.document,scene.artboards,compiled.map(part=>part.board.id)));
             const compositionReview=reviewComposition(preview.document,[...boardIds]);
             const visualRelations=await reviewVisualRelations(preview.document,[...boardIds],signal);
             compositionReview.issues.push(...visualRelations.issues);

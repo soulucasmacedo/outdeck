@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import { DesignError } from './design-core.js';
 import { requestedDesignCount } from './design-creation-count.js';
+import type {DesignDocument} from '@outdeck/design-model';
+
+/** Native node maps are keyed/sorted by ID, never a reading order. Inspect the
+ * actual compiled runs in the same scene order used by the source preflight. */
+export function nativeContentInSceneOrder(document:DesignDocument,boards:Array<{nodes:Array<{id:string;kind:string}>}>,boardIds:string[]):string[]{
+ return boards.flatMap((board,index)=>board.nodes.filter(node=>node.kind==='text').flatMap(node=>{const native=document.nodes[`${boardIds[index]}:${node.id}`];return native?.kind==='text'?[native.text.runs.map(run=>run.text).join('')]:[];}));
+}
 
 export interface DesignContentUnit {
   id: string;
