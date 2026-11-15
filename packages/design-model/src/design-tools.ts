@@ -51,7 +51,7 @@ export function scaleNodeContents(node:Node,frame:Frame):Node{
 export function componentVisualSignature(node:Node):string{
  const frame=node.metadata?.component_master_id?{w:node.frame.w,h:node.frame.h}:node.frame;
  const stable=(value:unknown):unknown=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).filter(([,v])=>v!==undefined).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,v])=>[key,stable(v)])):value;
- return JSON.stringify(stable({kind:node.kind,frame,rotation:node.rotation??0,style:node.style??{},name:node.name??'',payload:node.kind==='text'?node.text:node.kind==='image'?node.image:node.kind==='path'?node.path:node.kind==='group'?{clip_content:node.clip_content??false,mask:node.mask?{mode:node.mask.mode??'alpha',invert:node.mask.invert??false}:null}:null}));
+ return JSON.stringify(stable({kind:node.kind,frame,rotation:node.rotation??0,style:node.style??{},name:node.name??'',tool_metadata:Object.fromEntries(Object.entries(node.metadata??{}).filter(([key])=>key.startsWith('outdeck.'))),payload:node.kind==='text'?node.text:node.kind==='image'?node.image:node.kind==='path'?node.path:node.kind==='group'?{clip_content:node.clip_content??false,mask:node.mask?{mode:node.mask.mode??'alpha',invert:node.mask.invert??false}:null}:null}));
 }
 
 export function planArtboardResize(doc:DesignDocument,boardId:string,width:number,height:number,options:{duplicateId?:string;name?:string;mode?:'constraints'|'contain'|'canvas'}={}):Operation[]{

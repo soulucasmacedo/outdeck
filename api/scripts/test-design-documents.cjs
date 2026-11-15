@@ -7,6 +7,26 @@ const { createDesign, mutateDesign, readDesign } = require('../dist/services/des
 const configured = Boolean(process.env.DATABASE_URL);
 if (configured) assert.match(new URL(process.env.DATABASE_URL).pathname.slice(1), /^outdeck_(design|reliability)_test_[a-z0-9_]+$/, 'Refusing to test design mutations on a non-test database');
 after(() => db.closePool());
+
+test('native tools derive layout and component updates inside a single persisted undo and idempotent receipt', {skip:!configured},async t=>{
+ const owner={kind:'user',id:randomUUID(),email:`tools-${randomUUID()}@test.invalid`,name:'Native tools QA',role:'member'};
+ await db.query("INSERT INTO users(id,email,password_hash,name,role) VALUES($1,$2,'offline-test',$3,$4)",[owner.id,owner.email,owner.name,owner.role]);
+ t.after(async()=>{await db.query('DELETE FROM design_documents WHERE owner_id=$1',[owner.id]);await db.query('DELETE FROM users WHERE id=$1',[owner.id]);});
+ let state=await createDesign(owner,'Native tools transaction');
+ const change=async operations=>state=await mutateDesign(state.document.id,owner,{operation_id:randomUUID(),base_version:state.document.version,operations});
+ await change([{op:'artboard.add',artboard:{id:'a',name:'A',frame:{x:0,y:0,w:800,h:600}}},{op:'node.add',node:{id:'g',kind:'group',artboard_id:'a',frame:{x:20,y:20,w:400,h:200},metadata:{'outdeck.layout':{version:1,direction:'horizontal',gap:20,padding:[10,10,10,10],sizing:'hug'}}}},{op:'node.add',node:{id:'b',kind:'rect',artboard_id:'a',parent_id:'g',frame:{x:0,y:0,w:100,h:80}}},{op:'node.add',node:{id:'c',kind:'rect',artboard_id:'a',parent_id:'g',frame:{x:0,y:0,w:80,h:80}}}]);
+ const before=structuredClone(state.document.nodes),version=state.document.version,request={operation_id:randomUUID(),base_version:version,operations:[{op:'node.update',id:'b',patch:{frame:{w:150}}}]};
+ state=await mutateDesign(state.document.id,owner,request);assert.equal(state.document.version,version+1);assert.equal(state.document.nodes.c.frame.x,180);assert.equal(state.document.nodes.g.frame.w,270);
+ const replay=await mutateDesign(state.document.id,owner,request);assert.equal(replay.replayed,true);assert.deepEqual(replay.document,state.document);
+ state=await mutateDesign(state.document.id,owner,{operation_id:randomUUID(),base_version:state.document.version,history:'undo'});assert.deepEqual(state.document.nodes,before);
+ const {planNativeDesignTool}=require('../dist/services/design-native-tools.js');
+ await change((await planNativeDesignTool(state.document,{name:'make_component',node_id:'g',label:'Card'})).operations);
+ await change((await planNativeDesignTool(state.document,{name:'place_component',source_id:'g',artboard_id:'a',x:400,y:50})).operations);
+ const instance=Object.values(state.document.nodes).find(node=>node.metadata?.component_master_id==='g'),copy=Object.values(state.document.nodes).find(node=>node.metadata?.component_source?.instance===instance.id&&node.metadata.component_source.node==='b');
+ const baseline=structuredClone(state.document.nodes),base=state.document.version;await change([{op:'node.update',id:'b',patch:{style:{fills:[{type:'solid',color:[1,0,0,1]}]}}}]);
+ assert.equal(state.document.version,base+1);assert.deepEqual(state.document.nodes[copy.id].style.fills,[{type:'solid',color:[1,0,0,1]}]);
+ state=await mutateDesign(state.document.id,owner,{operation_id:randomUUID(),base_version:state.document.version,history:'undo'});assert.deepEqual(state.document.nodes,baseline);
+});
 test('native design persistence, authorization, history and optimistic concurrency', { skip: configured ? false : 'Set DATABASE_URL to an isolated outdeck_design_test_* database' }, async (t) => {
   const owner = { kind: 'user', id: randomUUID(), email: `owner-${randomUUID()}@test.invalid`, name: 'Design owner', role: 'member' };
   const stranger = { ...owner, id: randomUUID(), email: `other-${randomUUID()}@test.invalid` };

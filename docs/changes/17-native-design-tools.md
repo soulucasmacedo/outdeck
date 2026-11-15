@@ -43,11 +43,41 @@ escala da instância, overrides explícitos, bloqueios e alterações manuais.
 Snapshots com ordenação canônica distinguem uma edição real da normalização
 do core. As instâncias são atualizadas na transação da edição do master.
 
-## Verificação em andamento
+## Texto e salvamento
+
+A edição no canvas mantém runs e permite fonte real, negrito, itálico,
+sublinhado e tachado por seleção. Colar usa texto simples; composição IME,
+Enter, Escape e Ctrl+Enter têm tratamento próprio. Decorações versionadas
+alimentam o SVG canônico e atributos editáveis do PPTX. Os modos de caixa
+são fixa, largura automática e altura automática medida nos bytes da fonte.
+O canto escala todos os runs e os filhos; a lateral refaz as linhas.
+Estilos nomeados podem ser criados, aplicados e propagados pela interface.
+
+O salvamento mantém operation_id nas tentativas após falha de conexão, usa
+o receipt persistido e separa resultado incerto de conflito. Antes do pedido,
+grava cópia local versionada e verifica seu SHA-256. A recuperação oferece
+confirmar o pedido ou salvar a edição como cópia. Respostas de outra abertura
+não substituem o documento atual. Atalhos mantêm a proteção de campos/IME.
+
+## Verificação
 
 Testes do pacote cobrem identidade de resize, reabertura, constraints, paths,
 fontes, remapeamento de máscaras, hugs aninhados, rotação e pixels neutros.
 Testes com o núcleo Rust cobrem multiformato/undo, componentes/overrides,
 sincronização após resize, detach e assets de imagem sem composição sucessiva.
-Ainda é necessário concluir semântica de texto, recuperação de salvamento,
-regressões de navegador e publicação da revisão completa.
+O smoke do navegador cobre texto multilinha, catálogo e pesos reais,
+preservação de runs, formatação da seleção, tamanho automático e resize/undo.
+A integração com PostgreSQL verifica efeitos derivados, idempotência e uma
+única inversa para layout e componentes. A CI reconstrói renderer/exporters
+para verificar decorações em pixels e OOXML. Não foram feitos testes reais
+de geração por IA. A aceitação artística do agente continua dependendo deles.
+
+## Limites desta entrega
+
+Não se portam o falso super-resolution, booleanos quebrados, progresso fictício,
+módulos mortos nem implementações de PIX inválidas. Esta entrega trata os
+quatro recursos destacados e as prioridades de layout, texto e salvamento.
+As demais ideias do inventário continuam documentadas, sem serem apresentadas
+como recursos concluídos. O pipeline de imagem usa PNG derivado: é determinístico
+e consistente, mas uma imagem grande exige processamento no servidor. Operações
+são limitadas a 500 alterações, e sincronização a 20 instâncias de 200 objetos.

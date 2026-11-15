@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import {createRequire} from 'node:module';
 
 const web=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const root=path.resolve(web,'../../..');
@@ -14,6 +15,11 @@ const binary=process.env.DESIGN_CORE_BIN??path.join(root,'design-core','target',
 const testExport=process.env.DESIGN_SMOKE_EXPORT==='1';
 const testTexture=process.env.DESIGN_SMOKE_TEXTURE==='1';
 const testText=process.env.DESIGN_SMOKE_TEXT==='1';
+const testNative=process.env.DESIGN_SMOKE_NATIVE_TOOLS==='1';
+process.env.DESIGN_CORE_BIN=binary;
+const require=createRequire(import.meta.url);
+const nativeTools=testNative?require(path.join(root,'api/dist/services/design-native-tools.js')):null;
+const textSizing=testNative?require(path.join(root,'api/dist/services/design-text-sizing.js')):null;
 const fontCatalog=testText?JSON.parse(readFileSync(path.join(root,'api/src/services/design-font-catalog.json'),'utf8')).families:[];
 const exportBinary=process.env.DESIGN_EXPORT_BIN??path.join(root,'design-export','target','debug',`outdeck-export${process.platform==='win32'?'.exe':''}`);
 assert.ok(existsSync(binary),'Build design-core before running the browser smoke test.');
@@ -75,6 +81,7 @@ const api=createServer(async(req,res)=>{
     }
     if(/\/(?:projects|presentations)$/.test(url.pathname))return send({items:[],meta:{total:0,limit:24,offset:0}});
     if(url.pathname===`/api/v1/designs/${id}`)return send(state());
+    if(testNative&&url.pathname===`/api/v1/designs/${id}/tools/plan`){assert.equal(input.base_version,document.version);return send({...await nativeTools.planNativeDesignTool(document,input.tool),base_version:document.version});}
     if(url.pathname===`/api/v1/designs/${id}/agent/tasks`)return send({tasks,messages:[]});
     if(testExport&&url.pathname===`/api/v1/designs/${id}/export`){
       assert.equal(input.source_version,document.version,'The UI must export the saved source version it displays.');
@@ -105,6 +112,7 @@ const api=createServer(async(req,res)=>{
     }
     if(url.pathname===`/api/v1/designs/${id}/ops`){
       if(input.base_version!==document.version)return send({error:'DESIGN_VERSION_CONFLICT',message:'Version conflict'},409);
+      if(testNative){const draft=core({action:'apply',document,base_version:document.version,transaction_id:input.operation_id,actor:'user',operations:input.operations}).document;input.operations.push(...await textSizing.planTextSizing(draft));}
       return send(apply(input.operations,'user',input.operation_id));
     }
     if(url.pathname===`/api/v1/designs/${id}/undo`||url.pathname===`/api/v1/designs/${id}/redo`){
@@ -489,7 +497,27 @@ try{
     await editor.waitFor();await editor.fill('Esta alteração será cancelada');await editor.press('Escape');
     await editor.waitFor({state:'detached'});
     assert.equal(document.nodes[textNode.id].text.runs.map(r=>r.text).join(''),'Olá novo mundo 🌟','Escape must cancel text edits');
-    textResult={manualDrawing:true,multiline:true,catalog:true,weight:true,preservedRuns:true,cancel:true,floatingToolbar:true};
+    if(testNative){
+      await floating.getByRole('button',{name:'Editar texto',exact:true}).click();await editor.waitFor();
+      await editor.evaluate(root=>{const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),start=walker.nextNode();const range=document.createRange();range.setStart(start,0);range.setEnd(start,3);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);});
+      await page.getByRole('button',{name:'Sublinhar seleção',exact:true}).click();
+      await page.getByRole('button',{name:'Concluir',exact:true}).click();
+      await eventually(()=>document.nodes[textNode.id].metadata?.['outdeck.textSpans']?.runs[0].underline===true,'Selected decoration was not saved');
+      assert.equal(document.nodes[textNode.id].text.runs.map(run=>run.text).join(''),'Olá novo mundo 🌟');
+      assert.equal(document.nodes[textNode.id].metadata['outdeck.textSpans'].runs.at(-1).underline,false,'Unselected text must retain its style');
+      await page.getByLabel('Tamanho da caixa de texto',{exact:true}).selectOption('auto_width');
+      await eventually(()=>document.nodes[textNode.id].metadata?.['outdeck.textSizing']?.mode==='auto_width','Text box semantics were not saved');
+      assert.equal(document.nodes[textNode.id].text.wrap,false);
+      await page.getByRole('button',{name:'Slide 1: Apresentação 1',exact:true}).click();
+      await page.getByLabel('Formato de destino',{exact:true}).selectOption('story');
+      const original=JSON.stringify(document.nodes);
+      await page.getByRole('button',{name:'Duplicar em outro formato',exact:true}).click();
+      await eventually(()=>document.artboards.length===2,'Magic Resize did not create the copy');
+      assert.equal(document.artboards[1].frame.w,1080);assert.equal(document.artboards[1].frame.h,1920);
+      await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+      await eventually(()=>document.artboards.length===1,'One undo must remove the copied page');assert.equal(JSON.stringify(document.nodes),original);
+    }
+    textResult={manualDrawing:true,multiline:true,catalog:true,weight:true,preservedRuns:true,cancel:true,floatingToolbar:true,...(testNative?{selectedDecoration:true,textSizing:true,magicResize:true}: {})};
   }
   await page.screenshot({path:path.join(output,'design-smoke.png'),fullPage:true});
   assert.deepEqual(errors,[],'No uncaught errors in the browser');

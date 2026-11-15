@@ -500,7 +500,7 @@ fn text_shape(
         "<a:p><a:pPr algn=\"{align}\"><a:lnSpc><a:spcPct val=\"{}\"/></a:lnSpc><a:spcBef><a:spcPts val=\"0\"/></a:spcBef><a:spcAft><a:spcPts val=\"0\"/></a:spcAft></a:pPr>",
         (text.line_height * 100000.0).round() as i64
     );
-    for run in &text.runs {
+    for (run_index, run) in text.runs.iter().enumerate() {
         let font = scene
             .fonts
             .get(&run.font_id)
@@ -518,8 +518,11 @@ fn text_shape(
                     node.style.opacity,
                 )
             });
+        let span = node.metadata.get("outdeck.textSpans").filter(|value| value["version"] == 1).and_then(|value| value.get("runs")).and_then(|runs| runs.get(run_index));
+        let underline = if span.and_then(|value| value.get("underline")).and_then(|value| value.as_bool()) == Some(true) { " u=\"sng\"" } else { "" };
+        let strike = if span.and_then(|value| value.get("strikethrough")).and_then(|value| value.as_bool()) == Some(true) { " strike=\"sngStrike\"" } else { "" };
         let props = format!(
-            "<a:rPr lang=\"pt-BR\" sz=\"{}\" spc=\"{}\" b=\"{}\" i=\"{}\">{fill}<a:latin typeface=\"{}\"/><a:ea typeface=\"{}\"/><a:cs typeface=\"{}\"/></a:rPr>",
+            "<a:rPr lang=\"pt-BR\" sz=\"{}\" spc=\"{}\" b=\"{}\" i=\"{}\"{underline}{strike}>{fill}<a:latin typeface=\"{}\"/><a:ea typeface=\"{}\"/><a:cs typeface=\"{}\"/></a:rPr>",
             (run.font_size * fit * 75.0).round() as i64,
             (run.letter_spacing * fit * 75.0).round() as i64,
             if font.weight >= 600 { 1 } else { 0 },

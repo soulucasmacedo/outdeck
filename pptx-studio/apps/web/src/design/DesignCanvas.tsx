@@ -11,7 +11,8 @@ import type { Anchor, PointHandle, VectorTool } from "./vector-path";
 import { rgb, uid } from "./types";
 import { Copy, Trash2, ChevronUp, ChevronDown, Type, Group } from "lucide-react";
 import InlineTextEditor from "./InlineTextEditor";
-import { replaceTextPreservingRuns } from "./text-runs";
+import {richTextPatch,richTextRuns} from '@outdeck/design-model';
+import {resizeSelection} from './resize-selection';
 
 type Camera = { x: number; y: number; scale: number };
 type Renderer = Awaited<ReturnType<typeof createDesignRenderer>>;
@@ -130,7 +131,7 @@ export default function DesignCanvas({
     x: number;
     y: number;
     pan: boolean;
-    resize: boolean;
+    resize: false|'corner'|'side';
     moved: boolean;
     before: DesignDocument;
     ids: string[];
@@ -432,12 +433,15 @@ export default function DesignCanvas({
             };
           })()
         : null;
-    const resize =
+    const cornerResize =
       !!corner &&
       Math.hypot(point.x - corner.x, point.y - corner.y) *
         camera.current.scale <
         12;
-    const pan = event.button === 1 || event.altKey || (!hit && !resize);
+    const selectedNode=selected.length===1?document.nodes[selected[0]]:undefined;
+    const side=selectedNode?.kind==='text'?(()=>{const m=transform(selectedNode.id);return{x:m[0]*selectedNode.frame.w+m[2]*selectedNode.frame.h/2+m[4],y:m[1]*selectedNode.frame.w+m[3]*selectedNode.frame.h/2+m[5]};})():null;
+    const resize:false|'corner'|'side'=cornerResize?'corner':side&&Math.hypot(point.x-side.x,point.y-side.y)*camera.current.scale<12?'side':false;
+    const pan = event.button === 1 || (!hit && !resize);
     const ids = hit
       ? event.shiftKey
         ? selected.includes(hit.nodeId)
@@ -537,14 +541,16 @@ export default function DesignCanvas({
         const radians = (angle * Math.PI) / 180;
         if (active.resize) {
           const total = radians + ((node.rotation ?? 0) * Math.PI) / 180;
-          const w = Math.max(
+          let w = Math.max(
             1,
             node.frame.w + dx * Math.cos(total) + dy * Math.sin(total),
           );
-          const h = Math.max(
+          let h = Math.max(
             1,
             node.frame.h - dx * Math.sin(total) + dy * Math.cos(total),
           );
+          if(active.resize==='side')h=node.frame.h;
+          else if(node.kind==='text'||event.shiftKey){const factor=Math.max(1/Math.min(node.frame.w,node.frame.h),(w*node.frame.w+h*node.frame.h)/(node.frame.w**2+node.frame.h**2));w=node.frame.w*factor;h=node.frame.h*factor;}
           const a = ((node.rotation ?? 0) * Math.PI) / 180,
             dw = w - node.frame.w,
             dh = h - node.frame.h;
@@ -552,6 +558,7 @@ export default function DesignCanvas({
           node.frame.y += (Math.sin(a) * dw) / 2 + ((Math.cos(a) - 1) * dh) / 2;
           node.frame.w = w;
           node.frame.h = h;
+          try{Object.assign(next.nodes,resizeSelection(active.before,id,node.frame,active.resize==='side'));}catch(error){setError(error instanceof Error?error.message:'Não foi possível redimensionar.');return;}
         } else {
           node.frame.x += dx * Math.cos(radians) + dy * Math.sin(radians);
           node.frame.y += -dx * Math.sin(radians) + dy * Math.cos(radians);
@@ -590,18 +597,18 @@ export default function DesignCanvas({
       return;
     }
     const preview = latest.current;
-    const operations: Operation[] = active.ids.flatMap((id) => {
+    const operations: Operation[] = Object.keys(preview.nodes).flatMap((id) => {
       const original = active.before.nodes[id],
         changed = preview.nodes[id];
       return original &&
         changed &&
         !original.locked &&
-        JSON.stringify(original.frame) !== JSON.stringify(changed.frame)
-        ? [{ op: "node.update" as const, id, patch: { frame: changed.frame } }]
+        JSON.stringify(original) !== JSON.stringify(changed)
+        ? [{ op: "node.replace" as const, node:changed }]
         : [];
     });
     if (operations.length)
-      void dispatch(operations, "Mover seleção").catch(() => {
+      void dispatch(operations, active.resize?'Redimensionar seleção':"Mover seleção").catch(() => {
         latest.current = authoritative.current;
         request.current();
       });
@@ -754,17 +761,17 @@ export default function DesignCanvas({
                 top: 0,
                 left: 0,
               }}
-            />
+            >{n.kind==='text'&&<span className="design-text-side-handle"/>}</div>
           );
         })}
       {editingSession && editingTextId === editingSession.node.id && (() => {
         const m = transform(editingSession.node.id), c = camera.current;
         const matrix: [number, number, number, number, number, number] = [m[0]*c.scale,m[1]*c.scale,m[2]*c.scale,m[3]*c.scale,(m[4]-c.x)*c.scale,(m[5]-c.y)*c.scale];
-        return <InlineTextEditor key={editingSession.node.id} document={document} node={editingSession.node} matrix={matrix} scale={c.scale} onCancel={onCloseText} onCommit={async value => {
+        return <InlineTextEditor key={editingSession.node.id} document={document} node={editingSession.node} matrix={matrix} scale={c.scale} onCancel={onCloseText} onCommit={async edit => {
           const current = authoritative.current;
           if (current.version !== editingSession.version) throw new Error("O documento mudou durante a edição. Copie seu texto e tente novamente.");
-          const original = editingSession.node.text.runs.map(run => run.text).join("");
-          if (value !== original) await dispatch([{ op: "node.replace", node: { ...editingSession.node, text: { ...editingSession.node.text, runs: replaceTextPreservingRuns(editingSession.node.text.runs, value) } } }], "Editar texto");
+          const changed=JSON.stringify(richTextRuns(editingSession.node))!==JSON.stringify(edit.runs);
+          if(changed||edit.operations.length)await dispatch([...edit.operations,{op:'node.replace',node:{...editingSession.node,...richTextPatch(editingSession.node,edit.runs)}}],'Editar texto e tipografia');
           onCloseText();
         }} />;
       })()}

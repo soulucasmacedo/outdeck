@@ -46,6 +46,15 @@ fn zip_xml(bytes: &[u8], name: &str) -> String {
     s
 }
 
+#[test]
+fn rich_text_underline_and_strike_are_editable_in_pptx() {
+    let mut r=request(Format::Pptx);
+    r.document.nodes.get_mut("node:text").unwrap().metadata.insert("outdeck.textSpans".into(),json!({"version":1,"runs":[{"underline":true,"strikethrough":true}]}));
+    let artifact=export(&r).unwrap();
+    let xml=zip_xml(&artifact.data,"ppt/slides/slide1.xml");
+    assert!(xml.contains("u=\"sng\""));assert!(xml.contains("strike=\"sngStrike\""));
+}
+
 // lopdf's page extract_text currently ignores "Do" Form XObjects. Follow those
 // resources explicitly so this checks actual embedded text/CMaps, not a visual proxy.
 fn pdf_text(

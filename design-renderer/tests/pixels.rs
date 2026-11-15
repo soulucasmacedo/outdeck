@@ -19,6 +19,18 @@ fn pixel(image: &design_renderer::RenderedArtboard, x: usize, y: usize) -> [u8; 
 }
 
 #[test]
+fn rich_text_decorations_survive_resolution_and_change_pixels() {
+    let mut d = document(json!({"t":{"id":"t","artboard_id":"a","kind":"text","frame":{"x":0,"y":2,"w":64,"h":60},"text":{"runs":[{"text":"Ab","font_id":"font:manrope","font_size":28}]}}}));
+    let render = |doc: &design_core::DesignDocument| render_scene_cpu(&resolve_document(doc).unwrap(), &Default::default(), &AssetStore::default()).unwrap();
+    let original = render(&d);
+    d.nodes.get_mut("t").unwrap().metadata.insert("outdeck.textSpans".into(), json!({"version":1,"runs":[{"underline":true,"strikethrough":true}]}));
+    let scene = resolve_document(&d).unwrap();
+    let svg = design_renderer::scene_artboard_svg(&scene,"a",&AssetStore::default()).unwrap();
+    assert!(svg.contains("text-decoration=\"underline line-through\""));
+    assert_ne!(original.rgba, render(&d).rgba);
+}
+
+#[test]
 fn accented_capitals_keep_the_same_ink_at_the_top_of_an_artboard() {
     let mut d = document(json!({
         "t":{"id":"t","artboard_id":"a","kind":"text","frame":{"x":4,"y":0,"w":180,"h":80},"text":{"runs":[{"text":"ÁÉ","font_id":"font:manrope","font_size":60,"fill":{"type":"solid","color":[0,0,1,1]}}],"wrap":false,"line_height":1}}

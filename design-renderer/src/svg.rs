@@ -259,9 +259,9 @@ impl<'a> SvgContext<'a> {
             }
         }
         let wrap = text.get("wrap").and_then(Value::as_bool).unwrap_or(true);
-        let mut lines: Vec<Vec<(String, &Value, f64)>> = vec![vec![]];
+        let mut lines: Vec<Vec<(String, &Value, f64, usize)>> = vec![vec![]];
         let mut line_width = 0.0;
-        for run in runs {
+        for (run_index, run) in runs.iter().enumerate() {
             let content = string(run, "text", "");
             let mut token = String::new();
             for ch in content.chars().chain(std::iter::once('\0')) {
@@ -275,7 +275,7 @@ impl<'a> SvgContext<'a> {
                         lines
                             .last_mut()
                             .unwrap()
-                            .push((std::mem::take(&mut token), run, width));
+                            .push((std::mem::take(&mut token), run, width, run_index));
                         line_width += width;
                     }
                     if ch == '\n' {
@@ -284,7 +284,7 @@ impl<'a> SvgContext<'a> {
                     } else if ch != '\0' {
                         let s = ch.to_string();
                         let width = self.measure(&s, run)?;
-                        lines.last_mut().unwrap().push((s, run, width));
+                        lines.last_mut().unwrap().push((s, run, width, run_index));
                         line_width += width;
                     }
                 } else {
@@ -307,7 +307,7 @@ impl<'a> SvgContext<'a> {
                 _ => 0.0,
             };
             let y = offset + ascent + index as f64 * line_h;
-            for (content, run, advance) in line {
+            for (content, run, advance, run_index) in line {
                 let (font, bytes) = self.font(string(run, "font_id", "font:manrope"))?;
                 // Static Google instances may keep a different internal family name.
                 // Match fontdb using the actual bytes, preserving the catalog's display name.
@@ -326,8 +326,15 @@ impl<'a> SvgContext<'a> {
                     .or_else(|| array(&node["style"]["fills"]).first())
                     .unwrap_or(&fallback);
                 let (fill, alpha) = self.paint(p)?;
+                let span = &node["metadata"]["outdeck.textSpans"]["runs"][*run_index];
+                let mut decorations = Vec::new();
+                if node["metadata"]["outdeck.textSpans"]["version"] == 1 {
+                    if span["underline"] == true { decorations.push("underline"); }
+                    if span["strikethrough"] == true { decorations.push("line-through"); }
+                }
+                let decoration = if decorations.is_empty() { String::new() } else { format!(" text-decoration=\"{}\"", decorations.join(" ")) };
                 result += &format!(
-                    "<text x=\"{x}\" y=\"{y}\" font-family=\"{family}\" font-size=\"{}\" font-weight=\"{weight}\" font-style=\"{style}\" letter-spacing=\"{}\" fill=\"{fill}\" fill-opacity=\"{alpha}\" xml:space=\"preserve\">{}</text>",
+                    "<text x=\"{x}\" y=\"{y}\" font-family=\"{family}\" font-size=\"{}\" font-weight=\"{weight}\" font-style=\"{style}\" letter-spacing=\"{}\" fill=\"{fill}\" fill-opacity=\"{alpha}\"{decoration} xml:space=\"preserve\">{}</text>",
                     num(run, "font_size", 16.0),
                     num(run, "letter_spacing", 0.0),
                     xml(content)

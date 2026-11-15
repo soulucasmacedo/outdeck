@@ -10,6 +10,7 @@ import { getClient, query } from "../db/index.js";
 import { designCore, DesignError } from "./design-core.js";
 import {planAutoLayout,DesignToolError} from '@outdeck/design-model';
 import {componentSnapshotOperations,planComponentUpdates} from './design-styles.js';
+import {planTextSizing} from './design-text-sizing.js';
 
 export interface DesignState {
   document: DesignDocument;
@@ -257,10 +258,11 @@ export async function mutateDesign(
         if(!result.document||!result.receipt)throw new DesignError(502,'DESIGN_RUNTIME_OUTPUT','O núcleo não confirmou a reorganização dos objetos.');
       };
       const layout=()=>{try{return planAutoLayout(result.document!);}catch(error){if(error instanceof DesignToolError)throw new DesignError(422,error.code,error.message);throw error;}};
-      await derive(layout());
+      const settle=async()=>{for(let pass=0;pass<8;pass++){const sizing=await planTextSizing(result.document!,result.receipt!.changed_nodes);await derive(sizing);const positions=layout();await derive(positions);if(!sizing.length&&!positions.length)return;}throw new DesignError(422,'DESIGN_LAYOUT_CYCLE','A caixa de texto e o grupo não convergiram. Use largura fixa no texto ou no grupo.');};
+      await settle();
       const allowed=input.actor==='agent'?[...new Set(operations.flatMap(op=>op.op==='node.add'||op.op==='node.replace'?[op.node.artboard_id]:op.op==='node.update'?[result.document!.nodes[op.id]?.artboard_id].filter(Boolean):[]))]:result.document!.artboards.map(b=>b.id);
       await derive(planComponentUpdates(result.document!,row.document,allowed,input.actor==='agent'?input.editable_node_ids??[]:undefined));
-      await derive(layout());
+      await settle();
       await derive(componentSnapshotOperations(result.document!,row.document));
     }
     if (signal?.aborted)

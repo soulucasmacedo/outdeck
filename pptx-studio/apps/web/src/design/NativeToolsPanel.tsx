@@ -3,12 +3,17 @@ import './native-tools.css';
 import {DESIGN_FORMATS,nodeConstraints,LAYOUT_KEY,stackLayout,type Artboard,type DesignDocument,type Node,type StackLayout} from '@outdeck/design-model';
 export type RunDesignTool=(tool:Record<string,unknown>)=>Promise<void>;
 const apply=(run:RunDesignTool,tool:Record<string,unknown>)=>void run(tool).catch(()=>undefined);
+export function TextSizingTools({node,run}:{node:Node;run:RunDesignTool}){
+ if(node.kind!=='text')return null;
+ const mode=(node.metadata?.['outdeck.textSizing'] as any)?.mode??'fixed';
+ return <section className="design-native-section"><label className="design-field"><span>Tamanho da caixa de texto</span><select aria-label="Tamanho da caixa de texto" value={mode} onChange={e=>apply(run,{name:'set_text_sizing',node_ids:[node.id],mode:e.target.value})}><option value="fixed">Caixa fixa</option><option value="auto_width">Largura automática · sem quebra</option><option value="auto_height">Altura automática · quebra na largura</option></select></label><p>Arraste o canto para escalar o texto. Arraste a lateral para refazer as linhas sem mudar a fonte.</p></section>;
+}
 export function FormatTools({board,run}:{board:Artboard;run:RunDesignTool}){
  const [format,setFormat]=useState<string>('story'),[targets,setTargets]=useState<Array<{width:number;height:number;label:string}>>([]),[width,setWidth]=useState('1080'),[height,setHeight]=useState('1920'),[mode,setMode]=useState('constraints');
  const valid=Number(width)>0&&Number(height)>0&&Number(width)<=100000&&Number(height)<=100000;
  const add=()=>{const selected=DESIGN_FORMATS.find(item=>item.id===format);if(selected&&!targets.some(t=>t.width===selected.w&&t.height===selected.h))setTargets(previous=>[...previous,{width:selected.w,height:selected.h,label:selected.name}]);};
  return <section className="design-native-section"><h3>Magic Resize</h3><p>Crie versões em outros formatos. As âncoras de cada objeto orientam a adaptação.</p>
-  <label className="design-field"><span>Formato de destino</span><select value={format} onChange={event=>{setFormat(event.target.value);const selected=DESIGN_FORMATS.find(item=>item.id===event.target.value);if(selected){setWidth(String(selected.w));setHeight(String(selected.h));}}}>{DESIGN_FORMATS.map(item=><option key={item.id} value={item.id}>{item.name} · {item.w} × {item.h}</option>)}</select></label>
+  <label className="design-field"><span>Formato de destino</span><select aria-label="Formato de destino" value={format} onChange={event=>{setFormat(event.target.value);const selected=DESIGN_FORMATS.find(item=>item.id===event.target.value);if(selected){setWidth(String(selected.w));setHeight(String(selected.h));}}}>{DESIGN_FORMATS.map(item=><option key={item.id} value={item.id}>{item.name} · {item.w} × {item.h}</option>)}</select></label>
   <button className="design-secondary" onClick={add}>Adicionar formato à lista</button>
   <div className="design-format-targets">{targets.map((target,index)=><button key={`${target.width}-${target.height}`} onClick={()=>setTargets(items=>items.filter((_,i)=>i!==index))} title="Remover formato">{target.label} ×</button>)}</div>
   <div className="design-fields-grid"><label className="design-field"><span>Largura de destino (px)</span><input type="number" min="1" max="100000" value={width} onChange={e=>setWidth(e.target.value)}/></label><label className="design-field"><span>Altura de destino (px)</span><input type="number" min="1" max="100000" value={height} onChange={e=>setHeight(e.target.value)}/></label></div>
@@ -44,4 +49,13 @@ export function ComponentTools({document,node,board,run}:{document:DesignDocumen
   {masters.length>0&&board&&<><p>Inserir uma cópia editável:</p>{masters.map(master=><button className="design-component-item" key={master.id} onClick={()=>apply(run,{name:'place_component',source_id:master.id,artboard_id:board.id,x:80,y:80})}>{(master.metadata?.component_definition as any)?.name??master.name}</button>)}</>}
   {!node&&!masters.length&&<p>Selecione um objeto ou grupo para criar um componente reutilizável.</p>}
  </details>;
+}
+export function TextStyleTools({document,node,run}:{document:DesignDocument;node:Node;run:RunDesignTool}){
+ const [label,setLabel]=useState(node.name??'Meu estilo');if(node.kind!=='text')return null;
+ const masters=Object.values(document.nodes).filter(n=>n.kind==='text'&&n.metadata?.design_style&&n.id!==node.id);
+ return <details className="design-native-section"><summary>Estilos de texto</summary><p>Reutilize a tipografia preservando o conteúdo de cada caixa.</p><label className="design-field"><span>Nome do estilo</span><input value={label} maxLength={80} onChange={e=>setLabel(e.target.value)}/></label><button disabled={!label.trim()} onClick={()=>apply(run,{name:'create_text_style',node_id:node.id,label})}>Definir este texto como estilo</button>{node.metadata?.design_style&&<button onClick={()=>apply(run,{name:'refresh_text_style',source_id:node.id})}>Atualizar textos vinculados</button>}{masters.length>0&&<label className="design-field"><span>Aplicar estilo salvo</span><select value="" onChange={e=>apply(run,{name:'apply_text_style',source_id:e.target.value,node_ids:[node.id]})}><option value="" disabled>Escolha um estilo…</option>{masters.map(master=><option key={master.id} value={master.id}>{(master.metadata?.design_style as any)?.name??master.name}</option>)}</select></label>}</details>;
+}
+export function LayoutChildTools({document,node,run}:{document:DesignDocument;node:Node;run:RunDesignTool}){
+ const parent=node.parent_id&&document.nodes[node.parent_id];if(!parent||!parent.metadata?.[LAYOUT_KEY])return null;const child=(node.metadata?.['outdeck.layoutChild']??{}) as any;
+ return <section className="design-native-section"><h3>Objeto no Auto Layout</h3><label className="design-check"><input type="checkbox" checked={child.absolute===true} onChange={e=>apply(run,{name:'set_layout_child',node_ids:[node.id],grow:child.grow??0,absolute:e.target.checked,...(child.align_self?{align_self:child.align_self}:{})})}/>Posição livre dentro do grupo</label><label className="design-field"><span>Expansão no espaço disponível</span><select value={child.grow??0} onChange={e=>apply(run,{name:'set_layout_child',node_ids:[node.id],absolute:child.absolute??false,grow:Number(e.target.value),...(child.align_self?{align_self:child.align_self}:{})})}><option value="0">Manter tamanho</option><option value="1">Preencher espaço restante</option></select></label></section>;
 }

@@ -8,7 +8,7 @@ import type {
 import type { DesignDispatch } from "./types";
 import { colorHex, rgb } from "./types";
 import FontPicker from "./FontPicker";
-import {FormatTools,ConstraintTools,LayoutTools,ComponentTools,type RunDesignTool} from './NativeToolsPanel';
+import {FormatTools,ConstraintTools,LayoutTools,ComponentTools,TextSizingTools,TextStyleTools,LayoutChildTools,type RunDesignTool} from './NativeToolsPanel';
 
 function Field({
   label,
@@ -222,6 +222,7 @@ export default function Inspector({
           <div hidden={tab !== "design"}>
           {node.kind==='image'&&<button className="design-edit-text" onClick={()=>onEditImage(node.id)}>Editar imagem · luz e cor</button>}
           <LayoutTools key={`layout-${node.id}`} node={node} run={onTool}/>
+          <LayoutChildTools document={document} node={node} run={onTool}/>
           <ComponentTools key={`components-${node.id}`} document={document} node={node} board={artboard} run={onTool}/>
           {node.kind === "text" && (
             <>
@@ -229,6 +230,8 @@ export default function Inspector({
               <button className="design-edit-text" onClick={() => onEditText(node.id)}>Editar texto no canvas</button>
               <p className="design-property-hint">Dê dois cliques no texto para escrever. Enter cria uma nova linha.</p>
               <FontPicker document={document} node={node} dispatch={dispatch} />
+              <TextSizingTools node={node} run={onTool}/>
+              <TextStyleTools key={`text-style-${node.id}`} document={document} node={node} run={onTool}/>
               <Field
                 label="Tamanho do texto (px)"
                 value={node.text.runs[0]?.font_size ?? 32}
