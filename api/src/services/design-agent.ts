@@ -540,11 +540,15 @@ export async function runDesignAgentTurn(
     if (!operations.length)
       return { changed: false, version: state.document.version };
     const before=state.document;
-    if(!activeEdit&&createModelEdit&&operations.some(op=>op.op.startsWith('node.')||op.op.startsWith('artboard.'))){activeEdit=createModelEdit();task.context.edit_contract=activeEdit;}
+    let candidate:DesignDocument|undefined;
+    if(!activeEdit&&createModelEdit&&operations.some(op=>op.op.startsWith('node.')||op.op.startsWith('artboard.'))){
+      candidate=(await deps.core({action:'apply',document:before,base_version:before.version,transaction_id:randomUUID(),actor:'agent',operations,editable_node_ids:editable()},signal)).document;
+      if(candidate&&before.artboards.some(board=>editBoardHash(before,board.id)!==editBoardHash(candidate!,board.id))){activeEdit=createModelEdit();task.context.edit_contract=activeEdit;}
+    }
     if(activeEdit){
-      const preview=await deps.core({action:'apply',document:before,base_version:before.version,transaction_id:randomUUID(),actor:'agent',operations,editable_node_ids:editable()},signal);
-      if(!preview.document)throw new DesignError(502,'DESIGN_EDIT_PREVIEW','O núcleo não confirmou a edição JSON.');
-      assertEditCandidate(activeEdit,before,preview.document);
+      candidate??=(await deps.core({action:'apply',document:before,base_version:before.version,transaction_id:randomUUID(),actor:'agent',operations,editable_node_ids:editable()},signal)).document;
+      if(!candidate)throw new DesignError(502,'DESIGN_EDIT_PREVIEW','O núcleo não confirmou a edição JSON.');
+      assertEditCandidate(activeEdit,before,candidate);
     }
     emit("activity", {
       phase: "applying",
@@ -1146,8 +1150,9 @@ export async function runDesignAgentTurn(
     };
     const continuingEdit=/^(?:pode\s+)?(?:continue|continuar|prossiga|reanalisar capturas)[.!\s]*$/.test(message);
     const previousEdit=task.context.edit_contract;
+    const structuralSetup=/\b(?:componentes?|ancoras?|constraints|estilo de texto|estilo reutilizavel)\b/.test(message)&&!/\b(?:olhos?|vetores?|svg|cores?|fundo|fontes?|imagens?|redesenhe|desenho|layout)\b/.test(message);
     if(!generation&&!discussionOnly&&!deliveryIntent)createModelEdit=()=>{const contract=createEditContract(state.document,input.message_id,input.message,allowedBoards(),input.scope==='selection'||scopedSelection().length?'selection':all?'document':'page',scopedSelection(),editable());if(contract.kind!=='add_visuals'&&(textEditOnly||semanticTextRoles.some(role=>role!=='document_title')&&!/\b(?:fonte|cor|cores|tamanho|posicao|alinhe)\b/.test(message)))contract.preserve_text=false;return contract;};
-    if(!generation&&!discussionOnly&&!deliveryIntent&&(expectedMutation||continuingEdit&&previousEdit&&previousEdit.status!=='verified')){
+    if(!generation&&!discussionOnly&&!deliveryIntent&&(expectedMutation&&!structuralSetup||continuingEdit&&previousEdit&&previousEdit.status!=='verified')){
       if(continuingEdit&&previousEdit&&previousEdit.status!=='verified'&&(!input.scope||input.scope===previousEdit.scope)){activeEdit=previousEdit;if(message==='reanalisar capturas'){activeEdit.review_round=(activeEdit.review_round??0)+1;for(const page of activeEdit.targets.filter(t=>t.status!=='verified')){page.verification_error=undefined;page.evidence=undefined;}}}
       else activeEdit=createModelEdit!();
       task.context.edit_contract=activeEdit;evaluateEditContract(activeEdit,state.document);await setTask();

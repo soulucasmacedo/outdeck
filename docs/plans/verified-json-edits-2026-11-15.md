@@ -19,6 +19,7 @@ Um pedido como “adicione olhos em todos os slides” agora fixa uma obrigaçã
 - Capturas privadas usam o armazenamento de provas existente, com expiração de 24 horas. O snapshot anterior nunca é enviado pelo endpoint público das tarefas.
 - Cada lote é atômico. Alterações de chamadas distintas são salvas incrementalmente, podem ser desfeitas pelo histórico e podem terminar parcialmente aplicadas.
 - Criação de novos decks e atalhos determinísticos anteriores seguem seus fluxos existentes. Esta entrega cobre a edição de documentos pelo agente; não atribui análise visual nova a todos os caminhos do produto.
+- Configurações sem efeito visual, como definir componente, âncoras ou estilo reutilizável, continuam comprovadas pelo recibo nativo. Se uma dessas operações também mudar a aparência, entra na conferência de capturas. Metadados nunca satisfazem um pedido de acrescentar vetores.
 - Parecer visual probabilístico não é garantia de ausência de erros. Falhas observáveis, ausência de alteração, cobertura incompleta e inconsistências de resposta impedem a conclusão; julgamento estético e interpretação semântica continuam dependentes do modelo.
 
 ## Validação sem chamadas à IA
