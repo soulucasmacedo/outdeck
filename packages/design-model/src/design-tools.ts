@@ -43,6 +43,8 @@ export function scaleNodeContents(node:Node,frame:Frame):Node{
  next.frame=frame;next.style=scaledStyle(node.style,sx,sy);
  if(next.kind==='text')next.text.runs=next.text.runs.map(run=>({...run,font_size:run.font_size*scale,...(run.letter_spacing!==undefined?{letter_spacing:run.letter_spacing*scale}:{}),...(run.fill?{fill:scalePaint(run.fill,sx,sy)}:{})}));
  if(next.kind==='path')next.path.commands=next.path.commands.map(command=>Object.fromEntries(Object.entries(command).map(([key,value])=>[key,typeof value==='number'?value*(key.startsWith('x')?sx:sy):value])) as typeof command);
+ const layout=next.metadata?.[LAYOUT_KEY] as unknown as StackLayout|undefined;
+ if(layout?.version===1)next.metadata={...next.metadata,[LAYOUT_KEY]:{...layout,gap:(layout.gap??24)*(layout.direction==='horizontal'?sx:sy),cross_gap:(layout.cross_gap??layout.gap??24)*(layout.direction==='horizontal'?sy:sx),padding:(layout.padding??[24,24,24,24]).map((value,i)=>value*(i%2?sx:sy))} as unknown as Json};
  if(node.metadata?.component_snapshot===componentVisualSignature(node))next.metadata={...next.metadata,component_snapshot:componentVisualSignature(next)};
  return next;
 }
@@ -82,8 +84,14 @@ export function planArtboardResize(doc:DesignDocument,boardId:string,width:numbe
   result.id=map.get(node.id)!;result.artboard_id=destination;result.parent_id=node.parent_id?map.get(node.parent_id):node.parent_id;
   if(result.kind==='group'&&result.mask)result.mask={...result.mask,node_id:map.get(result.mask.node_id)??result.mask.node_id};
   const layout=result.metadata?.[LAYOUT_KEY] as unknown as StackLayout|undefined;
-  if(layout)result.metadata={...result.metadata,[LAYOUT_KEY]:{...layout,order:layout.order.map(id=>map.get(id)??id)} as unknown as Json};
-  if(options.duplicateId){result.locked=false;result.user_edited=false;}
+  if(layout)result.metadata={...result.metadata,[LAYOUT_KEY]:{...layout,order:(layout.order??[]).map(id=>map.get(id)??id)} as unknown as Json};
+  if(options.duplicateId){
+   result.locked=false;result.user_edited=false;const metadata={...result.metadata} as Record<string,any>;
+   for(const key of ['component_master_id','style_source_id'])if(typeof metadata[key]==='string')metadata[key]=map.get(metadata[key])??metadata[key];
+   if(metadata.component_source){const link={...metadata.component_source};for(const key of ['master','node','instance'])link[key]=map.get(link[key])??link[key];metadata.component_source=link;delete metadata.component_snapshot;}
+   if(metadata.component_definition)metadata.component_definition={...metadata.component_definition,id:'component:'+result.id};
+   if(metadata.design_style)metadata.design_style={...metadata.design_style,id:'style:'+result.id};result.metadata=metadata;
+  }
   visiting.delete(node.id);updated.set(node.id,result);
   if(options.duplicateId)operations.push({op:'node.add',node:result});else if(changed(node,result))operations.push({op:'node.replace',node:result});
   return result;

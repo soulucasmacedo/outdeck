@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync,rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -30,6 +30,8 @@ const {chromium}=await import(path.isAbsolute(moduleName)?pathToFileURL(moduleNa
 const executable=process.env.DESIGN_BROWSER_EXECUTABLE??(process.platform==='win32'?'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe':undefined);
 const output=path.resolve(process.env.DESIGN_SMOKE_OUTPUT??path.join(root,'tmp/design-browser-qa'));
 mkdirSync(output,{recursive:true});
+const nativeStorage=testNative?mkdtempSync(path.join(output,'native-assets-')):null;
+if(nativeStorage)process.env.OUTDECK_STORAGE_ROOT=nativeStorage;
 function core(request){
   const result=spawnSync(binary,[],{input:JSON.stringify(request),encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024});
   if(result.error)throw result.error;
@@ -43,6 +45,7 @@ document=core({action:'apply',document,base_version:0,transaction_id:randomUUID(
   {op:'asset.put',asset:{id:'asset:unused',kind:'image',uri:`/api/v1/media/assets/${randomUUID()}`,media_type:'image/png'}},
 ]}).document;
 const applied=[],undone=[];
+const receipts=new Map();let lostAcks=0;
 const state=(receipt)=>({document,receipt,canUndo:applied.length>0,canRedo:undone.length>0});
 function apply(operations,actor='user',transaction_id=randomUUID(),editable_node_ids=[]){
   const result=core({action:'apply',document,base_version:document.version,transaction_id,actor,operations,editable_node_ids});document=result.document;
@@ -58,15 +61,16 @@ const api=createServer(async(req,res)=>{
     const send=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
     if(req.method==='POST'){
       const chunks=[];for await(const part of req)chunks.push(part);const body=Buffer.concat(chunks);
-      if(testTexture&&url.pathname==='/api/v1/media/uploads'){
+      if((testTexture||testNative)&&url.pathname==='/api/v1/media/uploads'){
         assert.deepEqual(body.subarray(0,8),Buffer.from([137,80,78,71,13,10,26,10]));
-        const assetId=randomUUID();uploads.set(assetId,body);
+        const assetId=testNative?(await require(path.join(root,'api/dist/services/design-assets.js')).saveDesignAsset(body,'png','image/png',{}, {width:body.readUInt32BE(16),height:body.readUInt32BE(20)})).id:randomUUID();uploads.set(assetId,body);
         return send({asset_id:assetId,storage_key:`assets/${assetId}.png`,source:'upload',alt_text:''},201);
       }
       input=JSON.parse(body.toString('utf8')||'{}');
     }
-    if(testTexture&&req.method==='GET'&&url.pathname.startsWith('/api/v1/media/assets/')){
-      const asset=uploads.get(url.pathname.split('/').pop());
+    if((testTexture||testNative)&&req.method==='GET'&&url.pathname.startsWith('/api/v1/media/assets/')){
+      const key=url.pathname.split('/').pop();let asset=uploads.get(key);
+      if(!asset&&testNative&&/^[a-f0-9-]{36}$/.test(key)){const file=path.join(nativeStorage,'assets',key+'.png');if(existsSync(file))asset=readFileSync(file);}
       if(asset){resourceReads++;res.writeHead(200,{'Content-Type':'image/png'});res.end(asset);return;}
     }
     if(url.pathname.endsWith('/overview'))return send({totals:{activeJobs:0,presentations:0,projects:0,completedJobs:0},recentJobs:[],recentPresentations:[]});
@@ -111,9 +115,10 @@ const api=createServer(async(req,res)=>{
       }
     }
     if(url.pathname===`/api/v1/designs/${id}/ops`){
+      if(receipts.has(input.operation_id)){if(lostAcks){lostAcks--;req.socket.destroy();return;}return send(receipts.get(input.operation_id));}
       if(input.base_version!==document.version)return send({error:'DESIGN_VERSION_CONFLICT',message:'Version conflict'},409);
       if(testNative){const draft=core({action:'apply',document,base_version:document.version,transaction_id:input.operation_id,actor:'user',operations:input.operations}).document;input.operations.push(...await textSizing.planTextSizing(draft));}
-      return send(apply(input.operations,'user',input.operation_id));
+      const result=apply(input.operations,'user',input.operation_id);receipts.set(input.operation_id,structuredClone(result));if(lostAcks){lostAcks--;req.socket.destroy();return;}return send(result);
     }
     if(url.pathname===`/api/v1/designs/${id}/undo`||url.pathname===`/api/v1/designs/${id}/redo`){
       if(input.base_version!==document.version)return send({error:'DESIGN_VERSION_CONFLICT',message:'Version conflict'},409);
@@ -508,6 +513,23 @@ try{
       await page.getByLabel('Tamanho da caixa de texto',{exact:true}).selectOption('auto_width');
       await eventually(()=>document.nodes[textNode.id].metadata?.['outdeck.textSizing']?.mode==='auto_width','Text box semantics were not saved');
       assert.equal(document.nodes[textNode.id].text.wrap,false);
+      const versionBeforeLostAck=document.version;lostAcks=2;
+      await page.getByLabel('Tamanho do texto (px)',{exact:true}).fill('39');await page.getByLabel('Tamanho do texto (px)',{exact:true}).press('Enter');
+      await page.getByRole('button',{name:'Confirmar salvamento',exact:true}).waitFor();
+      assert.equal(document.version,versionBeforeLostAck+1,'Lost acknowledgement must not duplicate the mutation');
+      const backups=await page.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith('outdeck.backup.v1:')).map(key=>JSON.parse(localStorage.getItem(key))));assert.equal(backups.length,1);assert.match(backups[0].checksum,/^[a-f0-9]{64}$/);
+      await page.getByRole('button',{name:'Confirmar salvamento',exact:true}).click();
+      await page.getByRole('button',{name:'Confirmar salvamento',exact:true}).waitFor({state:'detached'});
+      assert.equal(document.version,versionBeforeLostAck+1,'Receipt replay must retain the version');
+      await page.getByText('Componentes',{exact:true}).click();
+      await page.getByRole('button',{name:'Definir como componente',exact:true}).click();
+      await eventually(()=>!!document.nodes[textNode.id].metadata?.component_definition,'Master component was not created');
+      await page.locator('.design-component-item').first().click();
+      await eventually(()=>Object.values(document.nodes).some(node=>node.metadata?.component_master_id===textNode.id),'Component instance was not created');
+      const instance=Object.values(document.nodes).find(node=>node.metadata?.component_master_id===textNode.id),instanceFrame=structuredClone(instance.frame);
+      await page.getByText('Componentes',{exact:true}).click();
+      await page.getByRole('button',{name:'Desvincular e preservar aparência',exact:true}).click();
+      await eventually(()=>!document.nodes[instance.id].metadata?.component_master_id,'Component was not detached');assert.deepEqual(document.nodes[instance.id].frame,instanceFrame);
       await page.getByRole('button',{name:'Slide 1: Apresentação 1',exact:true}).click();
       await page.getByLabel('Formato de destino',{exact:true}).selectOption('story');
       const original=JSON.stringify(document.nodes);
@@ -516,8 +538,27 @@ try{
       assert.equal(document.artboards[1].frame.w,1080);assert.equal(document.artboards[1].frame.h,1920);
       await page.getByRole('button',{name:'Desfazer',exact:true}).click();
       await eventually(()=>document.artboards.length===1,'One undo must remove the copied page');assert.equal(JSON.stringify(document.nodes),original);
+      await page.getByRole('button',{name:'Imagens',exact:true}).last().click();
+      await page.locator('input[type="file"][accept="image/png,image/jpeg,image/webp"]:not([multiple])').setInputFiles(path.join(web,'public/design-textures/tiny-grid.png'));
+      await eventually(()=>Object.values(document.nodes).some(node=>node.kind==='image'),'Image was not inserted');
+      const image=Object.values(document.nodes).find(node=>node.kind==='image'),sourceId=image.image.asset_id,sourceKey=document.assets[sourceId].uri.split('/').pop().replace(/\.png$/,''),sourceBytes=uploads.get(sourceKey),versionBeforePreview=document.version;
+      await page.getByRole('button',{name:'Ajustar imagem',exact:true}).click();
+      let modal=page.getByRole('dialog',{name:'Ajustes de imagem'});
+      await modal.getByRole('button',{name:'Aplicar ajustes',exact:true}).waitFor();
+      await modal.getByRole('slider',{name:'Exposição (EV)',exact:true}).press('End');
+      await eventually(async()=>await modal.getByRole('button',{name:'Aplicar ajustes',exact:true}).isEnabled(),'Image preview did not finish');
+      assert.equal(document.version,versionBeforePreview,'Preview must not mutate the design');
+      await modal.getByRole('button',{name:'Cancelar',exact:true}).click();assert.equal(document.nodes[image.id].image.asset_id,sourceId);
+      await page.getByRole('button',{name:'Ajustar imagem',exact:true}).click();modal=page.getByRole('dialog',{name:'Ajustes de imagem'});
+      await modal.getByRole('slider',{name:'Exposição (EV)',exact:true}).press('End');
+      await eventually(async()=>await modal.getByRole('button',{name:'Aplicar ajustes',exact:true}).isEnabled(),'Image preview did not finish');
+      await modal.getByRole('button',{name:'Aplicar ajustes',exact:true}).click();
+      await eventually(()=>document.nodes[image.id].image.asset_id!==sourceId,'Adjusted image was not applied');
+      assert.equal(document.nodes[image.id].metadata['outdeck.imageAdjustments'].source_asset_id,sourceId);
+      assert.deepEqual(readFileSync(path.join(nativeStorage,'assets',sourceKey+'.png')),sourceBytes,'The original bytes must remain unchanged');
+      await page.getByRole('button',{name:'Desfazer',exact:true}).click();await eventually(()=>document.nodes[image.id].image.asset_id===sourceId,'Undo must restore original pixels');
     }
-    textResult={manualDrawing:true,multiline:true,catalog:true,weight:true,preservedRuns:true,cancel:true,floatingToolbar:true,...(testNative?{selectedDecoration:true,textSizing:true,magicResize:true}: {})};
+    textResult={manualDrawing:true,multiline:true,catalog:true,weight:true,preservedRuns:true,cancel:true,floatingToolbar:true,...(testNative?{selectedDecoration:true,textSizing:true,magicResize:true,lostAcknowledgement:true,components:true}: {})};
   }
   await page.screenshot({path:path.join(output,'design-smoke.png'),fullPage:true});
   assert.deepEqual(errors,[],'No uncaught errors in the browser');
@@ -529,5 +570,5 @@ try{
   }
   throw error;
 }finally{
-  await browser?.close();vite.kill();await new Promise((resolve)=>api.close(resolve));
+  await browser?.close();vite.kill();await new Promise((resolve)=>api.close(resolve));if(nativeStorage){assert.equal(path.dirname(nativeStorage),output);rmSync(nativeStorage,{recursive:true});}
 }
