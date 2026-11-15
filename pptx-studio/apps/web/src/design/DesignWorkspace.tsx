@@ -188,10 +188,10 @@ export default function DesignWorkspace({ id, initialRequest, onInitialConsumed 
     [id, adopt],
   );
   async function retrySave(){const save=unconfirmed.current,opened=session.current;if(!save||pending.current)return;pending.current=true;setBusy(true);try{const next=await sendDesignSave(save);clearDesignBackup(save.document.id);if(opened!==session.current)return;unconfirmed.current=null;setRecovery(null);adopt(next);setError('');}catch(error){if(opened===session.current)setError((error as {status?:number}).status===409?'Há uma edição mais recente no servidor. Salve sua edição como cópia para preservá-la.':error instanceof Error?error.message:'A confirmação ainda não chegou.');}finally{if(opened===session.current){pending.current=false;setBusy(false);}}}
-  async function saveCopy(){const source=unconfirmed.current?.document??current.current?.document;if(!source||pending.current)return;pending.current=true;setBusy(true);try{const copy=await api<DesignState>('/designs/import',{method:'POST',body:JSON.stringify({document:{...source,title:`${source.title} · cópia`}})}),operations=unconfirmed.current?.payload.operations;
+  async function saveCopy(){const save=unconfirmed.current,source=save?.document??current.current?.document,opened=session.current;if(!source||pending.current)return;if(save?.payload.history){setError('Confirme o pedido de desfazer/refazer antes de salvar uma cópia.');return;}pending.current=true;setBusy(true);try{const copy=await api<DesignState>('/designs/import',{method:'POST',body:JSON.stringify({document:{...source,title:`${source.title} · cópia`}})}),operations=save?.payload.operations;
     if(Array.isArray(operations)&&operations.length)await sendDesignSave({path:`/designs/${copy.document.id}/ops`,document:copy.document,payload:{operation_id:crypto.randomUUID(),base_version:copy.document.version,operations,summary:'Recuperar edição como cópia'}});
-    clearDesignBackup(source.id);unconfirmed.current=null;setRecovery(null);location.hash=`/design/${copy.document.id}`;
-   }catch(error){setError(error instanceof Error?error.message:'Não foi possível salvar a cópia.');}finally{pending.current=false;setBusy(false);}}
+    clearDesignBackup(source.id);if(opened!==session.current)return;unconfirmed.current=null;setRecovery(null);location.hash=`/design/${copy.document.id}`;
+   }catch(error){if(opened===session.current)setError(error instanceof Error?error.message:'Não foi possível salvar a cópia.');}finally{if(opened===session.current){pending.current=false;setBusy(false);}}}
   const dispatch: DesignDispatch = useCallback(
     async (operations, summary) => {
       const snapshot = current.current;
