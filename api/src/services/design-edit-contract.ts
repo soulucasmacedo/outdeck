@@ -21,9 +21,11 @@ const plain=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowe
 export const editHash=(value:unknown)=>createHash('sha256').update(stableJson(JSON.parse(JSON.stringify(value)))).digest('hex');
 function visualNode(node:Node){
  const {id,artboard_id,parent_id,kind,frame,rotation,z_index,visible,style}=node;
- return {id,artboard_id,parent_id,kind,frame,rotation:rotation??0,z_index:z_index??0,visible:visible!==false,style,payload:node.kind==='text'?node.text:node.kind==='path'?node.path:node.kind==='image'?node.image:node.kind==='group'?{mask:node.mask,clip_content:node.clip_content}:null};
+ const spans=node.metadata?.['outdeck.textSpans'] as {version?:number;runs?:Array<{underline?:boolean;strikethrough?:boolean}>}|undefined;
+ const decorations=node.kind==='text'?node.text.runs.map((_,i)=>({underline:spans?.version===1&&spans.runs?.[i]?.underline===true,strikethrough:spans?.version===1&&spans.runs?.[i]?.strikethrough===true})):undefined;
+ return {id,artboard_id,parent_id,kind,frame,rotation:rotation??0,z_index:z_index??0,visible:visible!==false,style,decorations,payload:node.kind==='text'?node.text:node.kind==='path'?node.path:node.kind==='image'?node.image:node.kind==='group'?{mask:node.mask,clip_content:node.clip_content}:null};
 }
-/** Only data consumed by rendering counts; metadata/name/protection flags do not. */
+/** Only rendering data counts, including native text decorations. Bookkeeping does not. */
 export function editBoardHash(document:DesignDocument,id:string){
  const board=document.artboards.find(b=>b.id===id),nodes=Object.values(document.nodes).filter(n=>n.artboard_id===id).sort((a,b)=>a.id<b.id?-1:1),fontIds=new Set(nodes.flatMap(n=>n.kind==='text'?n.text.runs.map(r=>r.font_id):[])),assetIds=new Set(nodes.flatMap(n=>n.kind==='image'?[n.image.asset_id]:[]));
  for(const font of fontIds){const f=document.fonts[font];if(f)assetIds.add(f.asset_id);}
