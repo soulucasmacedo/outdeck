@@ -3,6 +3,7 @@ import {decodeJsonObject} from './llm.js';
 import {referenceSchema,type DesignReference} from './reference-contract.js';
 import {reserveAcceptanceCall} from './design-ai-budget.js';
 import {publicDesignModelText} from './design-model-public-text.js';
+import {workerFailovers,availableAiProviders,recordAiRejection,classifyAiRejection} from './ai-account-router.js';
 export type ReferenceMode='text'|'vision';
 export const MAX_REFERENCE_IMAGE_BYTES=8*1024*1024;
 export function referenceAiConfig(){
@@ -31,17 +32,26 @@ export async function referenceModelRequest(prompt:string,image?:Buffer,signal?:
   if(image&&!mime)throw new DesignError(422,'REFERENCE_IMAGE','A imagem precisa ser PNG, JPG ou WebP válido.');
   const reasoningEffort=process.env.WORKERS_AI_VISION_REASONING_EFFORT?.trim();
   if(reasoningEffort&&!['low','medium','xhigh'].includes(reasoningEffort))throw new DesignError(503,'REFERENCE_AI_CONFIG','O esforço de raciocínio visual deve ser low, medium ou xhigh.');
-  let response:Response;
+  let response:Response|undefined;
   const requestContent=image?[{type:'text',text:prompt},{type:'image_url',image_url:{url:`data:${mime};base64,${image.toString('base64')}`}}]:prompt;
   if(signal?.aborted)throw new DesignError(499,'DESIGN_CANCELLED','Leitura da referência interrompida.');
-  await reserveAcceptanceCall('vision',c.model);
-  try{response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${c.account}/ai/run/${c.model}`,{method:'POST',headers:{Authorization:`Bearer ${c.token}`,'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:requestContent}],max_tokens:maxTokens,temperature:.2,stream:false,...(reasoningEffort?{reasoning_effort:reasoningEffort}:{})}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(90000)]):AbortSignal.timeout(90000)});}
+  const primary={account:c.account!,token:c.token!,model:c.model,workers:true,label:'VISION',url:`https://api.cloudflare.com/client/v4/accounts/${c.account}/ai/run/${c.model}`},configured=[primary,...workerFailovers('vision',primary)];
+  const providers=await availableAiProviders(configured);
+  for(let index=0;index<providers.length;index++){
+  const provider=providers[index];
+  if(signal?.aborted)throw new DesignError(499,'DESIGN_CANCELLED','Leitura da referência interrompida.');
+  await reserveAcceptanceCall('vision',provider.model);
+  try{response=await fetch(provider.url,{method:'POST',headers:{Authorization:`Bearer ${provider.token}`,'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:requestContent}],max_tokens:maxTokens,temperature:.2,stream:false,...(reasoningEffort?{reasoning_effort:reasoningEffort}:{})}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(90000)]):AbortSignal.timeout(90000)});}
   catch{throw new DesignError(504,'REFERENCE_AI_UNKNOWN','A tentativa pode ter sido recebida pelo provedor. Não repetimos automaticamente; o original foi preservado.');}
   if(!response.ok){
     const rejected=await response.json().catch(()=>null) as any;
+    const reason=classifyAiRejection(response.status,rejected);if(configured.length>1&&reason&&['quota','rate_limit','busy','unavailable'].includes(reason)){await recordAiRejection(provider,reason,response.headers.get('retry-after'));if(index<providers.length-1)continue;}
     if(response.status===403&&rejected?.errors?.some((error:any)=>error.code===5016))throw new DesignError(503,'REFERENCE_AI_LICENSE','A Cloudflare ainda não confirmou o aceite dos termos deste modelo na conta de visão. O original foi preservado; não houve nova tentativa.');
     throw new DesignError(response.status===429?429:502,'REFERENCE_AI_UNAVAILABLE','A conta de referências não concluiu a tentativa. O original foi preservado; não houve repetição automática.');
   }
+  break;
+  }
+  if(!response)throw new DesignError(503,'REFERENCE_AI_UNAVAILABLE','Nenhuma conta visual está disponível.');
   let body:any;try{body=await response.json();}catch{throw new DesignError(502,'REFERENCE_AI_FORMAT','O provedor retornou uma leitura visual incompleta. A imagem foi preservada.');}
   // Workers AI supports both the legacy response string (Llama Vision) and
   // OpenAI-shaped choices (including Qwen). Never use reasoning fields.
