@@ -1,4 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import {workerFailovers,availableAiProviders,recordAiRejection,classifyAiRejection} from './ai-account-router.js';
+import {reserveAcceptanceCall} from './design-ai-budget.js';
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
@@ -76,19 +78,26 @@ export async function completeChat(messages: ChatMessage[], options: ChatOptions
   checkCancelled(options.signal);
   const account = process.env.WORKERS_AI_ACCOUNT_ID;
   const token = process.env.WORKERS_AI_API_TOKEN || process.env.TOKEN_WORKERAI;
-  const model = process.env.WORKERS_AI_MODEL || '@cf/openai/gpt-oss-120b';
+  const primaryModel = process.env.WORKERS_AI_MODEL || '@cf/openai/gpt-oss-120b';
   if (!account || !token) throw new LlmError('AI_NOT_CONFIGURED', 'O agente ainda não está conectado ao modelo de IA.');
+  const primary={account,token,model:primaryModel,workers:true,label:'PRIMARY',url:`https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1/chat/completions`};
+  const configured=[primary,...workerFailovers('chat',primary)];
+  let providers;
+  try{providers=await availableAiProviders(configured);}catch(error){throw new LlmError((error as any).code==='DESIGN_AI_QUOTA'?'AI_QUOTA':'AI_BUSY',error instanceof Error?error.message:'As contas estão indisponíveis.');}
   // GPT-OSS /ai/run silently falls back to a non-streaming answer. The compatible endpoint streams.
   const native = process.env.WORKERS_AI_API_STYLE === 'native';
-  const effort = process.env.WORKERS_AI_REASONING_EFFORT || (model.includes('gpt-oss') ? 'medium' : undefined);
+  const effort = process.env.WORKERS_AI_REASONING_EFFORT || (primaryModel.includes('gpt-oss') ? 'medium' : undefined);
   if (effort && !['low','medium','high','none','max'].includes(effort)) throw new LlmError('AI_CONFIGURATION', 'Esforço de raciocínio inválido na configuração do agente.');
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  const maxAttempts=configured.length>1?providers.length:3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const provider=providers[configured.length>1?attempt-1:0],model=provider.model;
     checkCancelled(options.signal);
     const timeout = AbortSignal.timeout(180_000);
     const signal = options.signal ? AbortSignal.any([options.signal,timeout]) : timeout;
-    const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/${native ? `run/${model}` : 'v1/chat/completions'}`, {
+    await reserveAcceptanceCall('chat',model);
+    const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${provider.account}/ai/${native ? `run/${model}` : 'v1/chat/completions'}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${provider.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...(!native ? { model } : {}),
         messages, temperature: options.temperature ?? 0.3, max_tokens: options.maxTokens ?? 6000, stream: true,
@@ -115,6 +124,8 @@ export async function completeChat(messages: ChatMessage[], options: ChatOptions
         return answer;
       }
       const error = providerError(response.status,body);
+      const reason=classifyAiRejection(response.status,body);
+      if(configured.length>1&&reason&&['quota','rate_limit','busy','unavailable'].includes(reason)){await recordAiRejection(provider,reason,response.headers.get('retry-after'));if(attempt<maxAttempts)continue;throw error;}
       if (error.code !== 'AI_BUSY' || attempt === 3) throw error;
       const retryAfter = Number(response.headers.get('retry-after'));
       await delay(Math.min(30, Math.max(attempt * 5, Number.isFinite(retryAfter) ? retryAfter : 0))*1000, undefined, { signal: options.signal }).catch(() => { checkCancelled(options.signal); });

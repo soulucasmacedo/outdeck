@@ -7,9 +7,10 @@ import { resolve, sep } from "node:path";
 import {publicDesignModelText} from './design-model-public-text.js';
 import {reserveAcceptanceCall} from './design-ai-budget.js';
 import { randomUUID } from "node:crypto";
+import {workerFailovers,availableAiProviders,recordAiRejection,classifyAiRejection,type AiProvider} from './ai-account-router.js';
 
 export type DesignModelKind = "chat" | "generation";
-type DesignProvider = {url:string;token:string;model:string;workspace?:string;workers:boolean};
+type DesignProvider = AiProvider;
 
 function externalProvider(kind:DesignModelKind,fallback=false):DesignProvider|undefined {
   const prefix=`DESIGN_AI_${kind.toUpperCase()}_${fallback?'FALLBACK_':''}`;
@@ -30,12 +31,13 @@ function designProviders(kind:DesignModelKind):DesignProvider[]{
   const account=process.env[`${prefix}ACCOUNT_ID`],token=process.env[`${prefix}API_TOKEN`]||(kind==='chat'?process.env.TOKEN_WORKERAI:undefined);
   const model=process.env[`${prefix}MODEL`]||process.env.WORKERS_AI_MODEL||'@cf/openai/gpt-oss-120b';
   if(!account||!token)throw new DesignError(503,'DESIGN_AI_NOT_CONFIGURED',kind==='generation'?'A conta de geração ainda não foi configurada. O briefing foi preservado.':'A conta de conversa ainda não foi configurada.');
-  const workers={url:`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/v1/chat/completions`,token,model,workers:true};
-  return fallback?[workers,fallback]:[workers];
+  const workers={url:`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/v1/chat/completions`,token,model,workers:true,account,label:kind==='generation'?'GENERATION':'PRIMARY'};
+  return [workers,...workerFailovers(kind,workers),...(fallback?[fallback]:[])];
 }
 
 /** Keep the public explanation useful without exposing provider payloads or credentials. */
 export function designProviderFailure(status: number, body: any): DesignError {
+  if(status===401||status===403)return new DesignError(503,'DESIGN_AI_ACCESS','O provedor recusou o acesso da conta de IA. É necessário revisar a configuração de acesso.');
   const errors = Array.isArray(body?.errors) ? body.errors : body?.error ? [body.error] : [];
   const codes = new Set(errors.map((error: any) => String(error?.code ?? "")));
   const message = errors.map((error: any) => String(error?.message ?? "")).join(" ").toLowerCase();
@@ -51,13 +53,14 @@ export function designProviderFailure(status: number, body: any): DesignError {
     return new DesignError(502, "DESIGN_AI_REQUEST", "O provedor não aceitou o formato da solicitação. Seu pedido e as alterações confirmadas foram preservados.");
   return new DesignError(503, "DESIGN_AI_UNAVAILABLE", "O serviço de IA está indisponível no momento. Seu pedido e as alterações confirmadas foram preservados.");
 }
-/** One bounded request. Generation never borrows the conversational account. */
+/** Bounded failover only after explicit rejection; never replay uncertain requests. */
 export async function designAgentModel(
   messages: ChatMessage[],
   kind: DesignModelKind,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const providers=designProviders(kind);
+  if(signal?.aborted)throw new DesignError(499,'DESIGN_CANCELLED','Pedido interrompido. As alterações confirmadas foram preservadas.');
+  const configured=designProviders(kind),providers=await availableAiProviders(configured);
   const context=[...messages].reverse().flatMap(message=>{
     if(message.role!=='user')return[];
     try{const value=JSON.parse(message.content);return typeof value.text_edit_only==='boolean'?[value]:[];}catch{return[];}
@@ -101,12 +104,13 @@ export async function designAgentModel(
     catch{
       if(signal?.aborted)throw new DesignError(499,'DESIGN_CANCELLED','Pedido interrompido. As alterações confirmadas foram preservadas.');
       if(timeout.aborted)throw new DesignError(504,'DESIGN_AI_TIMEOUT','O modelo demorou demais para responder. Seu pedido e as alterações confirmadas foram preservados.');
-      if(!response.ok)throw designProviderFailure(response.status,{});
+      if(!response.ok){const error=designProviderFailure(response.status,{}),reason=classifyAiRejection(response.status,{});if(configured.length>1&&reason&&['quota','rate_limit','busy','unavailable'].includes(reason)){await recordAiRejection(provider,reason,response.headers.get('retry-after'));if(index<providers.length-1)continue;}throw error;}
       throw new DesignError(502,'DESIGN_AI_PROTOCOL','O provedor retornou uma resposta incompleta. Nenhum comando foi aplicado; o briefing foi preservado.');
     }
     if(!body||typeof body!=='object')throw new DesignError(502,'DESIGN_AI_PROTOCOL','O provedor retornou uma resposta incompleta. Nenhum comando foi aplicado; o briefing foi preservado.');
     if(!response.ok||body.success===false||body.error||body.errors?.length){
       const error=designProviderFailure(response.status,body);
+      const reason=classifyAiRejection(response.status,body);if(configured.length>1&&reason&&['quota','rate_limit','busy','unavailable'].includes(reason))await recordAiRejection(provider,reason,response.headers.get('retry-after'));
       if(index<providers.length-1&&['DESIGN_AI_QUOTA','DESIGN_AI_RATE_LIMIT','DESIGN_AI_BUSY','DESIGN_AI_UNAVAILABLE'].includes(error.code))continue;
       throw error;
     }
