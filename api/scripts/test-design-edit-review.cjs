@@ -1,5 +1,6 @@
 // Isolated PostgreSQL + real Rust mutations/captures. Vision is simulated; never call a provider.
 const {test,after}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
+process.env.OUTDECK_STORAGE_ROOT??=require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'outdeck-edit-review-'));
 const db=require('../dist/db/index.js'),{createDesign,mutateDesign,readDesign}=require('../dist/services/design-documents.js');
 const {createEditContract,editBoardHash,evaluateEditContract}=require('../dist/services/design-edit-contract.js');
 const {beginDesignAgentTurn,finishDesignAgentTurn,listDesignAgentTasks}=require('../dist/services/design-agent-store.js');

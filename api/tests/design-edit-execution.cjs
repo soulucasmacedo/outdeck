@@ -1,5 +1,6 @@
 // Provider/judge outputs are simulated. All JSON mutations use the real Rust core.
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),{mkdtempSync}=require('node:fs'),path=require('node:path'),{tmpdir}=require('node:os');
+process.env.OUTDECK_STORAGE_ROOT??=mkdtempSync(path.join(tmpdir(),'outdeck-edit-tests-'));
 const {designCore}=require('../dist/services/design-core.js'),{runDesignAgentTurn}=require('../dist/services/design-agent.js');
 const {editBoardHash,createEditContract,recordEditCommit,evaluateEditContract,assertEditCandidate,publicEditTask}=require('../dist/services/design-edit-contract.js');
 const {captureDesignArtboard}=require('../dist/services/design-capture.js'),{comparisonCapture,parseEditVisualVerdict}=require('../dist/services/design-edit-vision.js');
