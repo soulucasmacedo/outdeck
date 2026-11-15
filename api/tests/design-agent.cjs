@@ -10,6 +10,7 @@ const {designAgentModel}=require('../dist/services/design-agent-model.js');
 const {beginDesignAgentTurn,finishDesignAgentTurn}=require('../dist/services/design-agent-store.js');
 const db=require('../dist/db/index.js');
 const {createHash}=require('node:crypto');
+const {mockEditReview}=require('./helpers/edit-review.cjs');
 const principal={kind:'user',id:randomUUID(),email:'test@example.invalid',name:'Test',role:'member'};
 const composition=count=>({reply:'',tools:[{name:'compose_deck',title:'OutDeck: ideias ganham forma',theme:'citrus',direction:{concept:'Da conversa ao design com objetos editáveis.',typography:'Títulos amplos e apoio legível.',imagery:'Grafismos vetoriais com sobreposição de cartões.',rhythm:'Alternar destaque, conteúdo e fechamento.',palette:{paper:'#F4F4EC',ink:'#19302B',accent:'#D5F470',muted:'#728077',card:'#E6E9DE',alternate:'#C7D6F3'}},slides:Array.from({length:count},(_,i)=>({layout:['cover','split','cards','statement','steps','closing'][i%6],title:i===0?'OutDeck, da ideia ao design':`Uma nova possibilidade ${i+1}`,subtitle:'Crie apresentações e peças editáveis no mesmo espaço.',items:[{title:'Conte sua ideia',body:'Uma conversa orienta a criação.'},{title:'Ajuste o design',body:'Texto, formas e efeitos editáveis.'},{title:'Compartilhe',body:'Escolha o formato de exportação.'}]}))}],done:true});
 
@@ -153,7 +154,7 @@ async function fixture(boards=1,withCard=false,withImage=false,withText=false){
   const events=[],calls=[];
   async function run(message,{selection_ids,artboard_id,scope,proposal_action,attachment_ids,visualReference,model,core,media,references,signal,onEvent}={}){
     const outcome=await runDesignAgentTurn({input:{message_id:randomUUID(),message,selection_ids,artboard_id,scope,proposal_action,attachment_ids},principal,state,task,signal,emit:(event,value)=>{events.push({event,value});onEvent?.(event,value);}},{
-      core:core??designCore,
+      core:core??designCore,verifyEdit:mockEditReview,
       media,
       references,
       visualReference,

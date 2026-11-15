@@ -12,6 +12,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 const web=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=path.resolve(web,'../../..');
 const require=createRequire(import.meta.url),{runDesignAgentTurn}=require(path.join(root,'api/dist/services/design-agent.js'));
+const {mockEditReview}=require(path.join(root,'api/tests/helpers/edit-review.cjs'));
 const approval=process.env.DESIGN_SMOKE_APPROVAL==='1';
 if(approval)process.env.DESIGN_ART_DIRECTION_APPROVAL='1';
 const {referenceSchema}=require(path.join(root,'api/dist/services/reference-contract.js'));
@@ -58,6 +59,7 @@ const api=createServer(async(req,res)=>{
     checkpoint:async()=>{},
     visualReference:async imageId=>{visionCalls++;assert.ok(briefingImages.some(image=>image.id===imageId));return{id:imageId,name:'moodboard.png',summary:'Contraste editorial com acento azul.',palette:['#1144AA'],typography:'Títulos amplos.',layout:'Assimetria e respiro.',imagery:'Formas e recortes.',adaptation:'Adaptar o ritmo ao briefing.',uncertainties:[]};},
     references:async()=>approval?[{id:randomUUID(),revision:1,title:'Editorial autoral',concept:'Uma narrativa com hierarquia e respiro.'}]:[],
+    verifyEdit:mockEditReview,
     mutate:async c=>{const r=core({action:'apply',document,base_version:c.base_version,transaction_id:c.operation_id,actor:c.actor,operations:c.operations,editable_node_ids:c.editable_node_ids});document=r.document;return state(r.receipt);},
     model:async(messages,kind)=>{
      modelCalls++;

@@ -155,6 +155,10 @@ jobs:
         run: node scripts/design-conversation-smoke.mjs
         env:
           DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
+      - name: JSON edits, persisted coverage and image proofs without AI
+        run: node scripts/design-edit-smoke.mjs
+        env:
+          DESIGN_PLAYWRIGHT_MODULE: ${{ runner.temp }}/design-browser/node_modules/playwright/index.mjs
       - name: Reference library and persisted approval in the browser without AI
         run: node scripts/design-conversation-smoke.mjs
         env:
@@ -229,6 +233,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --locked --manifest-path design-core/Cargo.toml
       - run: cd api && node --test scripts/test-design-documents.cjs
+      - run: cargo build --locked --manifest-path design-export/Cargo.toml
+      - run: cd api && node --test scripts/test-design-edit-review.cjs
       - run: cd api && node --test scripts/test-design-references.cjs
       - run: cd api && node --test scripts/test-design-briefing.cjs
       - name: Upgrade an existing visual-analysis job from schema 006

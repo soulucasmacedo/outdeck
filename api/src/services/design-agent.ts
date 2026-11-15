@@ -46,6 +46,8 @@ import {convertDesignText} from './design-text-conversion.js';
 import {scenePaint} from './design-scene.js';
 import {compileReferenceComposition,referenceGuidanceRequested} from './design-reference-composition.js';
 import {createDesignDelivery,designDeliveryIntent,deliveryFromMessage,type DesignArtifact,type DeliveryInput,type DesignRender} from './design-delivery.js';
+import {createEditContract,evaluateEditContract,recordEditCommit,editContractSummary,assertEditCandidate,editBoardHash,publicEditTask,type DesignEditContract,type EditTarget,type EditPageEvidence} from './design-edit-contract.js';
+import {nativeEditFormat} from './design-edit-format.js';
 
 export interface AgentInput {
   message_id: string;
@@ -58,6 +60,7 @@ export interface AgentInput {
   proposal_action?: ProposalAction;
 }
 export interface AgentContext {
+  edit_contract?:DesignEditContract;
   artifacts?:DesignArtifact[];
   brief?: string;
   visual_references?:ChatVisualReference[];
@@ -112,6 +115,7 @@ export interface AgentOutcome {
   reply: string;
   receipts: ApplyReceipt[];
   error_code?: string;
+  edit_contract_id?:string;
 }
 export type DesignAgentEvent =
   | "artifact"
@@ -123,6 +127,8 @@ export type DesignAgentEvent =
   | "error";
 type Success = Extract<CoreResponse, { ok: true }>;
 export interface AgentDependencies {
+  verifyEdit?:(contract:DesignEditContract,document:DesignDocument,target:EditTarget,signal?:AbortSignal)=>Promise<EditPageEvidence>;
+  readCurrent?:()=>Promise<DesignState>;
   exportDesign?:DesignRender;
   previewProposal?:(document:DesignDocument,boardIds:string[],signal?:AbortSignal)=>Promise<DesignProposalPreview[]>;
   core: (
@@ -138,6 +144,7 @@ export interface AgentDependencies {
       actor: "agent";
       task_id: string;
       editable_node_ids: string[];
+      edit_contract?:DesignEditContract;
     },
     signal?: AbortSignal,
   ) => Promise<DesignState>;
@@ -370,9 +377,12 @@ export async function runDesignAgentTurn(
     model: designAgentModel,
     ...dependencies,
   };
-  const { input, task, emit, signal } = turn;
+  const { input, task, signal } = turn;
+  const emit=(event:DesignAgentEvent,value:unknown)=>turn.emit(event,event==='task'?publicEditTask(value):value);
   let state = turn.state,
     sequence = 0;
+  let activeEdit:DesignEditContract|undefined;
+  let createModelEdit:(()=>DesignEditContract)|undefined;
   const inventedDataAllowed=()=>allowsInventedData([turn.input.message,...(turn.history??[]).map(item=>item.message)]);
   const factualSources=()=>[turn.task.context.brief??'',turn.input.message,...(turn.history??[]).map(item=>item.message),...Object.values(state.document.nodes).flatMap(node=>node.kind==='text'?node.text.runs.map(run=>run.text):[])];
   const receipts: ApplyReceipt[] = [];
@@ -497,6 +507,7 @@ export async function runDesignAgentTurn(
     );
   const textEditOnly=!discussionOnly&&!generation&&Boolean(semanticTextRole)&&clauses.length===1&&!/\b(?:cor|cores|fonte|tamanho|posicao|alinhe|borda|sombra|gradiente|imagem|foto|apague|remova|exclua|adicione)\b/.test(message);
   const scopedSelection = () => {
+    if(activeEdit)return activeEdit.scope==='selection'?activeEdit.selection_ids:[];
     if(generation||all||redesignPage||semanticTextRole==='document_title')return [];
     const semantic=semanticTextRoles.flatMap(role=>{const node=resolveTextNode(state.document,target,role,selected);return node?[node.id]:[];});
     if(cardsRequested)semantic.push(...Object.values(state.document.nodes).filter(n=>n.artboard_id===target&&n.kind==='rect'&&(n.metadata?.semantic_role==='card'||n.id.endsWith(':card')||/card/i.test(n.name||n.id))).map(n=>n.id));
@@ -506,7 +517,7 @@ export async function runDesignAgentTurn(
         );
   };
   const editable = () =>
-    scopedSelection().length
+    activeEdit?[...new Set([...activeEdit.editable_node_ids,...activeEdit.targets.flatMap(t=>t.applied_node_ids)])].filter(id=>!!state.document.nodes[id]):scopedSelection().length
       ? scopedSelection()
       : explicitBoard || all || task.context.target_authorized
         ? Object.values(state.document.nodes)
@@ -528,6 +539,13 @@ export async function runDesignAgentTurn(
     cancelled(signal);
     if (!operations.length)
       return { changed: false, version: state.document.version };
+    const before=state.document;
+    if(!activeEdit&&createModelEdit&&operations.some(op=>op.op.startsWith('node.')||op.op.startsWith('artboard.'))){activeEdit=createModelEdit();task.context.edit_contract=activeEdit;}
+    if(activeEdit){
+      const preview=await deps.core({action:'apply',document:before,base_version:before.version,transaction_id:randomUUID(),actor:'agent',operations,editable_node_ids:editable()},signal);
+      if(!preview.document)throw new DesignError(502,'DESIGN_EDIT_PREVIEW','O núcleo não confirmou a edição JSON.');
+      assertEditCandidate(activeEdit,before,preview.document);
+    }
     emit("activity", {
       phase: "applying",
       label: summary,
@@ -542,6 +560,7 @@ export async function runDesignAgentTurn(
         actor: "agent",
         task_id: task.id,
         editable_node_ids: editable(),
+        edit_contract:activeEdit,
       },
       signal,
     );
@@ -552,6 +571,7 @@ export async function runDesignAgentTurn(
         "Nenhuma alteração foi confirmada pelo núcleo.",
       );
     state = result;
+    if(activeEdit)recordEditCommit(activeEdit,before,result.document,result.receipt);
     receipts.push(result.receipt);
     for(const id of result.receipt.changed_nodes)addressedTextIds.add(id);
     if (result.receipt.changed)
@@ -579,11 +599,12 @@ export async function runDesignAgentTurn(
     reply: string,
     status: AgentTask["status"] = "completed",
   ): Promise<AgentOutcome> => {
+    if(status==='completed'&&activeEdit&&deps.readCurrent){const current=await deps.readCurrent();if(current.document.version!==state.document.version)throw new DesignError(409,'DESIGN_VERSION_CONFLICT','O documento mudou durante a verificação. Confira novamente as páginas antes de concluir.');}
     task.status = status;
     await setTask();
     emit("message", { text: reply });
     emit("task", task);
-    return { status, reply, receipts, ...(status==='waiting'&&task.context.last_failure?{error_code:task.context.last_failure.code}:{}) };
+    return { status, reply, receipts,...(activeEdit?{edit_contract_id:activeEdit.id}:{}), ...(status==='waiting'&&task.context.last_failure?{error_code:task.context.last_failure.code}:{}) };
   };
   const failureReply=()=>{
     const code=task.context.last_failure?.code;
@@ -1044,7 +1065,7 @@ export async function runDesignAgentTurn(
     }
     await setTask();
     const allowedBoards = () =>
-      generation
+      activeEdit?activeEdit.targets.filter(t=>t.status!=='verified').map(t=>t.artboard_id):generation
         ? [...createdBoards]
         : target && !all
           ? [target]
@@ -1123,6 +1144,30 @@ export async function runDesignAgentTurn(
       }
       return operations as Operation[];
     };
+    const continuingEdit=/^(?:pode\s+)?(?:continue|continuar|prossiga|reanalisar capturas)[.!\s]*$/.test(message);
+    const previousEdit=task.context.edit_contract;
+    if(!generation&&!discussionOnly&&!deliveryIntent)createModelEdit=()=>{const contract=createEditContract(state.document,input.message_id,input.message,allowedBoards(),input.scope==='selection'||scopedSelection().length?'selection':all?'document':'page',scopedSelection(),editable());if(contract.kind!=='add_visuals'&&(textEditOnly||semanticTextRoles.some(role=>role!=='document_title')&&!/\b(?:fonte|cor|cores|tamanho|posicao|alinhe)\b/.test(message)))contract.preserve_text=false;return contract;};
+    if(!generation&&!discussionOnly&&!deliveryIntent&&(expectedMutation||continuingEdit&&previousEdit&&previousEdit.status!=='verified')){
+      if(continuingEdit&&previousEdit&&previousEdit.status!=='verified'&&(!input.scope||input.scope===previousEdit.scope)){activeEdit=previousEdit;if(message==='reanalisar capturas'){activeEdit.review_round=(activeEdit.review_round??0)+1;for(const page of activeEdit.targets.filter(t=>t.status!=='verified')){page.verification_error=undefined;page.evidence=undefined;}}}
+      else activeEdit=createModelEdit!();
+      task.context.edit_contract=activeEdit;evaluateEditContract(activeEdit,state.document);await setTask();
+    }else if(generation)delete task.context.edit_contract;
+    const verifyEditProgress=async()=>{
+      if(!activeEdit)return;
+      evaluateEditContract(activeEdit,state.document);
+      for(const page of activeEdit.targets.filter(t=>t.status==='changed')){
+        cancelled(signal);emit('activity',{phase:'visual_review',label:`Conferindo a captura: ${page.name}`});
+        try{
+          if(!deps.verifyEdit)throw new DesignError(503,'DESIGN_EDIT_REVIEW_UNAVAILABLE','A conferência das capturas não está disponível nesta execução.');
+          page.evidence=await deps.verifyEdit(activeEdit,state.document,page,signal);
+          if(deps.readCurrent){const current=await deps.readCurrent();if(current.document.version!==state.document.version)throw new DesignError(409,'DESIGN_VERSION_CONFLICT','O documento mudou durante a análise da captura.');}
+          evaluateEditContract(activeEdit,state.document);
+        }catch(error){if(signal?.aborted)throw error;page.status='uncertain';page.reason=error instanceof Error?error.message:'Não foi possível confirmar a captura.';page.verification_error={after_hash:editBoardHash(state.document,page.artboard_id),message:page.reason};if(error instanceof DesignError&&error.status===409&&error.code==='DESIGN_VERSION_CONFLICT')throw error;}
+        await setTask();emit('activity',{phase:'edit_progress',label:`${activeEdit.targets.filter(t=>t.status==='verified').length} de ${activeEdit.targets.length} páginas verificadas`});
+      }
+    };
+    const editPendingReply=()=>{if(!activeEdit)return failureReply();const count=activeEdit.targets.filter(t=>t.status==='verified').length,pending=activeEdit.targets.filter(t=>t.status!=='verified');return `${!activeEdit.targets.some(t=>t.touched)?'Não consegui aplicar e verificar a alteração pedida.\n':''}${count} de ${activeEdit.targets.length} página(s) verificadas. O pedido ainda não está concluído.\n${pending.map(t=>`${t.name}: ${t.reason??'edição pendente'}`).join('\n')}${task.context.last_failure?'\nImpedimento: '+(task.context.last_failure.code==='LOCKED'?failureReply():task.context.last_failure.message):''}`;};
+    if(continuingEdit&&activeEdit){await verifyEditProgress();if(activeEdit.targets.every(t=>t.status==='verified'))return finish(`Conferi as capturas: ${activeEdit.targets.length} de ${activeEdit.targets.length} página(s) verificadas. O pedido foi concluído.`);if(activeEdit.targets.some(t=>t.status==='blocked'||t.status==='uncertain'))return finish(editPendingReply(),'waiting');}
     const configuredCalls = process.env.DESIGN_AGENT_MAX_MODEL_CALLS_PER_TURN;
     const maxModelCalls =
       configuredCalls === undefined ? 8 : Number(configuredCalls);
@@ -1150,7 +1195,7 @@ export async function runDesignAgentTurn(
       allowed_artboard_ids: allowedBoards(),
       pending_chart: task.context.pending_chart,
       synthetic_consent: task.context.synthetic_consent,
-      document: sceneBrief(state.document, generation || all ? undefined : target,textEditOnly?semanticTextRole:undefined),
+      document: sceneBrief(state.document, generation || all || activeEdit?.scope==='document' ? undefined : target,textEditOnly?semanticTextRole:undefined),
       edit_scope:generation||all?'document':input.scope??'page',
       reference_ideas:referenceIdeas,
       reference_guided_creation:generation&&process.env.DESIGN_FREE_COMPOSITION!=='0'&&[...referenceIdeas,...visualReferences].some(source=>Array.isArray((source as any).studies)||(source as any).anatomy)&&/refer[eê]ncia|inspirad|reference/.test((task.context.brief??input.message).toLowerCase()),
@@ -1163,6 +1208,8 @@ export async function runDesignAgentTurn(
       pending_direction:task.context.proposal?.status==='proposed'?task.context.proposal:undefined,
       text_edit_only:textEditOnly,
       already_committed:receipts.map((r)=>({version:r.version,changed:r.changed})),
+      edit_contract:activeEdit?editContractSummary(activeEdit):undefined,
+      native_json_contract:activeEdit?nativeEditFormat:undefined,
       creation_request:generation&&task.context.generation_plan?(({direction_seed,recent_directions,...request})=>request)(task.context.generation_plan):undefined,
       creation_starter:false,
       explicit_text_role:semanticTextRole,
@@ -1187,6 +1234,7 @@ export async function runDesignAgentTurn(
       providerRepair = false;
     const failedCreativeProposals=new Set<string>();
     const preparedImages=new Map<string,NonNullable<DesignDocument['assets'][string]>>();
+    if(activeEdit)conversation[0].content+='\nedit_contract fixa todos os alvos e preservações. Faça o conjunto completo em apply_json_batch ou use_svg_batch quando houver várias páginas, em vez de aplicar um SVG e encerrar. Não invente IDs; consulte inspect_scene. Registrar asset/font não atende a uma página. Seu done é uma sugestão: o servidor confere mudanças e capturas ANTES/DEPOIS em cada alvo. Corrija os motivos de rejeição, preserve o texto e não repita páginas verificadas. Para editar um documento existente, use operações JSON nativas e ferramentas de edição.';
     const proposedSvgs=new Map<string,SceneSvgResource>();
     for (let step = 0; step < maxModelCalls; step++) {
       let repeatedCreativeFailure=false;
@@ -1622,6 +1670,17 @@ export async function runDesignAgentTurn(
         if(repeatedCreativeFailure||step===maxModelCalls-1)return finish(failureReply(),'waiting');
         conversation.push({role:'user',content:'A prévia não foi aprovada: corrija as causas concretas retornadas pela ferramenta e reenvie a cena completa dentro do orçamento deste turno. Se um SVG estiver inválido, produza XML SVG completo e autocontido ou reconstrua o mesmo elemento com formas e caminhos nativos. Preserve o briefing; não repita a proposta recusada nem remova conteúdo para esconder um erro.'});continue;
       }
+      if(activeEdit){
+        await verifyEditProgress();
+        const complete=activeEdit.targets.every(t=>t.status==='verified');
+        if(complete){activeEdit.status='verified';delete task.context.last_failure;return finish(`${appliedDescriptions.join('\n\n')}\n\nConferi as capturas e o JSON salvo: ${activeEdit.targets.length} de ${activeEdit.targets.length} página(s) verificadas. O pedido foi concluído.`);}
+        if(answer.done){
+          const remaining=activeEdit.targets.filter(t=>t.status!=='verified');
+          const noVisualProgress=!activeEdit.targets.some(t=>t.touched);if(step===maxModelCalls-1||remaining.some(t=>['blocked','uncertain'].includes(t.status))||noVisualProgress&&repair)return finish(editPendingReply(),'waiting');if(noVisualProgress)repair=true;
+          const remaining_global_text_targets=semanticTextRoles.some(role=>role!=='document_title')?remaining.flatMap(b=>semanticTextRoles.flatMap(role=>{const n=resolveTextNode(state.document,b.artboard_id,role);return n?[{artboard_id:b.artboard_id,node_id:n.id,role,locked:!!n.locked}]:[];})):undefined;
+          conversation.push({role:'user',content:JSON.stringify({edit_contract:editContractSummary(activeEdit),remaining_global_text_targets,document:sceneBrief(state.document,activeEdit.scope==='page'?target:undefined),instruction:'O contrato ainda não foi cumprido. Complete os alvos pendentes com apply_json_batch ou use_svg_batch em uma única chamada quando possível. Não repita páginas verificadas, não altere texto protegido e corrija as pendências concretas das capturas. Não anuncie conclusão com cobertura parcial.'})});continue;
+        }
+      }
       if(answer.done&&all&&semanticTextRoles.some(role=>role!=='document_title')&&!generation){
         const missing=state.document.artboards.flatMap(b=>semanticTextRoles.filter(role=>role!=='document_title'&&role!=='selected').flatMap(role=>{const n=resolveTextNode(state.document,b.id,role);return n&&!addressedTextIds.has(n.id)?[{artboard_id:b.id,node_id:n.id,role,locked:!!n.locked}]:[];}));
         if(missing.length){
@@ -1672,7 +1731,7 @@ export async function runDesignAgentTurn(
         );
     }
     return finish(
-      receipts.some((r) => r.changed)
+      activeEdit?editPendingReply():receipts.some((r) => r.changed)
         ? `As etapas confirmadas foram salvas na versão ${state.document.version}. O pedido atingiu o limite de etapas deste turno; envie “continue” para concluir o restante.`
         : failureReply(),
       "waiting",
