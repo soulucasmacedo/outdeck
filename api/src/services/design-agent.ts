@@ -29,6 +29,7 @@ import {planDesignContent,assertDesignContentCoverage,resolveDesignContentRefere
 import {extendDesignBrief} from './design-conversation.js';
 import {sampleArtDirection,documentDirectionMemory,directionRecord,assertDistinctDirection,describeDirection,type ArtDirectionSeed,type DirectionMemory} from './design-art-direction.js';
 import {designFontVariant} from './design-fonts.js';
+import {repairSceneArguments} from './design-scene-repair.js';
 import {allowsInventedData,assertFactualClaims,assertSceneFactualClaims,correctSceneTypos,correctSourceTypos} from './design-claims.js';
 import {isDesignExtension,executeDesignExtension} from './design-tool-extensions.js';
 import {historyDesignIntent} from './design-styles.js';
@@ -1246,7 +1247,13 @@ export async function runDesignAgentTurn(
           const normalized=proposal.name==='compose_reference_scene'?{name:'compose_scene',...compileReferenceComposition(proposal,[...referenceIdeas,...visualReferences])}:{...proposal};
           // Some models echo this context flag into a scene. Approval is
           // controlled exclusively by server policy and the user's action.
-          if(normalized.name==='compose_scene')delete (normalized as Record<string,unknown>).approval_required;
+          if(normalized.name==='compose_scene'){
+            delete (normalized as Record<string,unknown>).approval_required;
+            // Repair form (synonyms, defaults, unknown keys, family names) so a
+            // nearly valid artwork is not discarded; content is never shortened.
+            const repaired=repairSceneArguments(normalized as Record<string,any>,{palette:task.context.generation_plan?.direction_seed?.color?.palette,documentFonts:Object.keys(state.document.fonts)});
+            if(repaired.repairs.length){Object.assign(normalized,repaired.value);for(const key of Object.keys(normalized))if(!(key in repaired.value))delete (normalized as Record<string,unknown>)[key];emit('activity',{phase:'scene_repair',label:`Ajustei ${repaired.repairs.length} detalhe(s) de formato da proposta`,repairs:repaired.repairs.slice(0,20)});}
+          }
           const tool=toolSchema.parse(normalized);
           if(discussionOnly&&!['inspect_scene','search_images'].includes(tool.name))throw new DesignError(422,'DESIGN_DISCUSSION_ONLY','O usuário pediu uma explicação ou sugestão. Converse sem alterar o documento.');
           if(tool.name==='start_creation'){
@@ -1652,7 +1659,9 @@ export async function runDesignAgentTurn(
         conversation.push({
           role: "user",
           content:
-            "O usuário pediu execução, mas nenhuma alteração foi confirmada. Use as ferramentas agora ou explique exatamente o impedimento; não prometa que já fez.",
+            generation&&process.env.DESIGN_FREE_COMPOSITION!=='0'&&!task.context.generation_plan?.scene
+              ? "Ainda não existe uma proposta. Chame compose_scene agora, em uma única chamada, com a cena completa: todas as pranchetas de creation_request, a direção de creative_context.art_direction_seed, as fontes em resources.fonts e o texto real. Não responda apenas com texto e não faça novas buscas."
+              : "O usuário pediu execução, mas nenhuma alteração foi confirmada. Use as ferramentas agora ou explique exatamente o impedimento; não prometa que já fez.",
         });
         continue;
       }
