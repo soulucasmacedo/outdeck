@@ -126,7 +126,12 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     });
+    // Completion is observable only after the final database transaction. In
+    // particular, a concurrent edit may invalidate captured hashes at commit.
+    let deferringFinal=!stored.replay;
+    const finalEvents:Array<{event:DesignAgentEvent;value:unknown}>=[];
     const emit = (event: DesignAgentEvent, value: unknown) => {
+      if(deferringFinal&&(event==='message'||event==='task'&&(value as any)?.status==='completed')){finalEvents.push({event,value});return;}
       if (!raw.destroyed && !raw.writableEnded)
         raw.write(`event: ${event}\ndata: ${JSON.stringify(event==='task'?publicEditTask(value):value)}\n\n`);
     };
@@ -222,8 +227,11 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
           stored.task,
           outcome,
         );
+        deferringFinal=false;
+        for(const item of finalEvents)emit(item.event,item.value);
       }
     } catch (error) {
+      finalEvents.length=0;deferringFinal=false;
       request.log.error({ err: error }, "Design agent stream failed");
       status = "failed";
       emit("error", {
