@@ -471,7 +471,7 @@ export async function runDesignAgentTurn(
   // "A foto no slide todo" refers to that page, never to every page in the deck.
   const localScope=/\b(?:nest[ea]|dest[ea]|ness[ea]|dess[ea])\s+(?:slide|pagina|objeto|card)|\b(?:slide|pagina)\s+atual|selecionad[oa]/.test(message);
   const globalStyle=!explicitBoard&&!localScope&&!semanticTextRoles.length&&/\b(?:troque|mude|altere|ajuste|quero|use|aplique)\b/.test(message)&&/\b(?:paleta|fontes?|tipografia|identidade visual|estilo da apresentacao)\b/.test(message);
-  const all = input.scope==='document'||/\b(?:todos?(?:\s+os)?\s+slides|todas?(?:\s+as)?\s+(?:paginas|pranchetas)|(?:deck|documento|apresentacao)\s+inteir[oa])\b/.test(message)||(input.scope!=='page'&&input.scope!=='selection'&&globalStyle);
+  const all = input.scope==='document'||input.scope!=='page'&&input.scope!=='selection'&&(/\b(?:todos?(?:\s+os)?\s+slides|todas?(?:\s+as)?\s+(?:paginas|pranchetas)|cada\s+(?:um(?:a)?\s+d[oa]s?\s+)?(?:slides?|paginas?|pranchetas?)|(?:deck|documento|apresentacao)\s+inteir[oa]|all\s+(?:slides|pages)|every\s+(?:slide|page))\b/.test(message)||globalStyle);
   const createdBoards = new Set<string>(
     continuation
       ? (task.context.generation_artboard_ids ?? []).filter((id) =>
@@ -508,7 +508,7 @@ export async function runDesignAgentTurn(
   const textEditOnly=!discussionOnly&&!generation&&Boolean(semanticTextRole)&&clauses.length===1&&!/\b(?:cor|cores|fonte|tamanho|posicao|alinhe|borda|sombra|gradiente|imagem|foto|apague|remova|exclua|adicione)\b/.test(message);
   const scopedSelection = () => {
     if(activeEdit)return activeEdit.scope==='selection'?activeEdit.selection_ids:[];
-    if(generation||all||redesignPage||semanticTextRole==='document_title')return [];
+    if(generation||all||input.scope==='page'||redesignPage||semanticTextRole==='document_title')return [];
     const semantic=semanticTextRoles.flatMap(role=>{const node=resolveTextNode(state.document,target,role,selected);return node?[node.id]:[];});
     if(cardsRequested)semantic.push(...Object.values(state.document.nodes).filter(n=>n.artboard_id===target&&n.kind==='rect'&&(n.metadata?.semantic_role==='card'||n.id.endsWith(':card')||/card/i.test(n.name||n.id))).map(n=>n.id));
     if(semantic.length)return [...new Set(semantic)];
@@ -519,7 +519,7 @@ export async function runDesignAgentTurn(
   const editable = () =>
     activeEdit?[...new Set([...activeEdit.editable_node_ids,...activeEdit.targets.flatMap(t=>t.applied_node_ids)])].filter(id=>!!state.document.nodes[id]):scopedSelection().length
       ? scopedSelection()
-      : explicitBoard || all || task.context.target_authorized
+      : explicitBoard || all || input.scope==='page' || task.context.target_authorized
         ? Object.values(state.document.nodes)
             .filter((n) => all || n.artboard_id === target)
             .map((n) => n.id)
