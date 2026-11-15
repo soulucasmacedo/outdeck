@@ -11,6 +11,7 @@ import { designCore, DesignError } from "./design-core.js";
 import {planAutoLayout,DesignToolError} from '@outdeck/design-model';
 import {componentSnapshotOperations,planComponentUpdates} from './design-styles.js';
 import {planTextSizing} from './design-text-sizing.js';
+import {assertEditCandidate,recordEditCommit,type DesignEditContract} from './design-edit-contract.js';
 
 export interface DesignState {
   document: DesignDocument;
@@ -171,6 +172,7 @@ export async function mutateDesign(
     actor?: DesignActor;
     task_id?: string;
     editable_node_ids?: string[];
+    edit_contract?:DesignEditContract;
     history?: "undo" | "redo";
   },
   signal?: AbortSignal,
@@ -183,6 +185,7 @@ export async function mutateDesign(
     actor: input.actor ?? "user",
     task_id: input.task_id,
     editable_node_ids: input.editable_node_ids,
+    edit_contract:input.edit_contract?{id:input.edit_contract.id,targets:input.edit_contract.targets.map(t=>t.artboard_id),preserve_text:input.edit_contract.preserve_text,baseline:hash(input.edit_contract.baseline)}:undefined,
   });
   try {
     await client.query("BEGIN");
@@ -264,6 +267,13 @@ export async function mutateDesign(
       await derive(planComponentUpdates(result.document!,row.document,allowed,input.actor==='agent'?input.editable_node_ids??[]:undefined));
       await settle();
       await derive(componentSnapshotOperations(result.document!,row.document));
+    }
+    if(input.edit_contract){
+      assertEditCandidate(input.edit_contract,row.document,result.document);
+      if(input.actor!=='agent'||!input.task_id)throw new DesignError(422,'DESIGN_EDIT_TASK','O contrato precisa pertencer a uma tarefa do agente.');
+      recordEditCommit(input.edit_contract,row.document,result.document,result.receipt);
+      const saved=await client.query("UPDATE design_agent_tasks SET context=jsonb_set(context,'{edit_contract}',$3::jsonb,true),updated_at=now() WHERE id=$1 AND design_id=$2 AND actor_id=$4",[input.task_id,id,JSON.stringify(input.edit_contract),principal.id]);
+      if(!saved.rowCount)throw new DesignError(403,'DESIGN_EDIT_TASK','O contrato não pertence à sua tarefa.');
     }
     if (signal?.aborted)
       throw new DesignError(

@@ -14,6 +14,7 @@ assert.ok(uri);assert.match(new URL(uri).pathname.slice(1),/^outdeck_(design|rel
   await c.query("INSERT INTO design_briefing_images(id,design_id,actor_id,name,mime,sha256,data) VALUES($1,$2,$3,'before.png','image/png','old',$4)",[first,design,owner,Buffer.from('existing')]);
   await c.query("INSERT INTO design_briefing_jobs(message_id,image_id,status,usage) VALUES($1,$2,'completed',$3)",[message,first,JSON.stringify({neurons:42})]);
   await c.query(await readFile(path.resolve(__dirname,'../migrations/007_multiple_briefing_images.sql'),'utf8'));
+  await c.query(await readFile(path.resolve(__dirname,'../migrations/008_design_edit_reviews.sql'),'utf8'));
   const saved=await c.query('SELECT status,usage FROM design_briefing_jobs WHERE message_id=$1 AND image_id=$2',[message,first]);
   assert.deepEqual(saved.rows,[{status:'completed',usage:{neurons:42}}]);
   await c.query("INSERT INTO design_briefing_images(id,design_id,actor_id,name,mime,sha256,data) VALUES($1,$2,$3,'after.png','image/png','new',$4)",[second,design,owner,Buffer.alloc(2*1024*1024+1,1)]);

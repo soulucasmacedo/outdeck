@@ -19,6 +19,8 @@ import {uploadBriefingImage,readBriefingImage,analyzeBriefingImage} from '../ser
 import {readDesignArtifact} from '../services/design-delivery.js';
 import {createProposalPreviews} from '../services/design-proposal-preview.js';
 import {MAX_REFERENCE_IMAGE_BYTES} from '../services/reference-model.js';
+import {publicEditTask} from '../services/design-edit-contract.js';
+import {reviewSavedEdit} from '../services/design-edit-review.js';
 
 const idSchema = z.string().uuid();
 const inputSchema = z
@@ -124,9 +126,14 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     });
+    // Completion is observable only after the final database transaction. In
+    // particular, a concurrent edit may invalidate captured hashes at commit.
+    let deferringFinal=!stored.replay;
+    const finalEvents:Array<{event:DesignAgentEvent;value:unknown}>=[];
     const emit = (event: DesignAgentEvent, value: unknown) => {
+      if(deferringFinal&&(event==='message'||event==='task'&&(value as any)?.status==='completed')){finalEvents.push({event,value});return;}
       if (!raw.destroyed && !raw.writableEnded)
-        raw.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`);
+        raw.write(`event: ${event}\ndata: ${JSON.stringify(event==='task'?publicEditTask(value):value)}\n\n`);
     };
     const heartbeat = setInterval(() => {
       if (!raw.destroyed && !raw.writableEnded) raw.write(": ping\n\n");
@@ -170,6 +177,8 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
               mutateDesign(id.data, principal, change, signal),
             checkpoint: (task, receipts) =>
               checkpointDesignAgent(input.data.message_id, task, receipts),
+            readCurrent:()=>readDesign(id.data),
+            verifyEdit:(contract,document,target,signal)=>reviewSavedEdit(contract,document,target,principal,stored.task.id,input.data.message_id,signal),
             references:process.env.DESIGN_REFERENCES_ENABLED==='1'?findDesignReferences:undefined,
             recentDirections:()=>recentOwnerDirections(principal.id,id.data),
             visualReference:(imageId,signal)=>analyzeBriefingImage(id.data,principal,imageId,input.data.message_id,signal),
@@ -218,8 +227,11 @@ export const designAgentRoutes: FastifyPluginAsync = async (app) => {
           stored.task,
           outcome,
         );
+        deferringFinal=false;
+        for(const item of finalEvents)emit(item.event,item.value);
       }
     } catch (error) {
+      finalEvents.length=0;deferringFinal=false;
       request.log.error({ err: error }, "Design agent stream failed");
       status = "failed";
       emit("error", {

@@ -6,6 +6,7 @@ import { DesignError } from "./design-core.js";
 import {referenceAiStatus} from './reference-model.js';
 import {selectConversationHistory} from './design-conversation.js';
 import {MAX_DESIGN_MESSAGE_CHARACTERS} from '@outdeck/design-model';
+import {publicEditTask,evaluateEditContract} from './design-edit-contract.js';
 import type {
   AgentContext,
   AgentInput,
@@ -84,7 +85,7 @@ export async function beginDesignAgentTurn(
           reply:
             row.reply ||
             "O pedido anterior foi interrompido. As alterações confirmadas foram preservadas; envie uma nova mensagem para continuar.",
-          status: row.status === "running" ? "interrupted" : row.status,
+          status: row.status === "running" ? "interrupted" : row.status==='partial'?'waiting':row.status,
           error_code: row.error_code,
           receipts: row.receipts,
         },
@@ -207,6 +208,10 @@ export async function finishDesignAgentTurn(
   const client = await getClient();
   try {
     await client.query("BEGIN");
+    if(outcome.status==='completed'&&outcome.edit_contract_id&&task.context.edit_contract?.id===outcome.edit_contract_id){
+      const current=await client.query('SELECT d.document FROM design_documents d JOIN design_agent_tasks t ON t.design_id=d.id WHERE t.id=$1 FOR UPDATE OF d',[task.id]);
+      if(!current.rowCount||!evaluateEditContract(task.context.edit_contract,current.rows[0].document).complete)throw new DesignError(409,'DESIGN_EDIT_INCOMPLETE','As capturas não comprovam a edição atual de todas as páginas.');
+    }
     await client.query(
       "UPDATE design_agent_tasks SET context=$2,status=$3,updated_at=now() WHERE id=$1",
       [task.id, JSON.stringify(task.context), outcome.status],
@@ -216,7 +221,7 @@ export async function finishDesignAgentTurn(
       [
         messageId,
         outcome.reply,
-        outcome.status === "waiting" ? (outcome.error_code ? "failed" : "completed") : outcome.status,
+        outcome.status === "waiting" ? (outcome.edit_contract_id&&task.context.edit_contract?.id===outcome.edit_contract_id&&task.context.edit_contract.status!=='verified'?'partial':outcome.error_code ? "failed" : "completed") : outcome.status,
         outcome.error_code ?? null,
         JSON.stringify(outcome.receipts),
       ],
@@ -249,5 +254,5 @@ export async function listDesignAgentTasks(
     [designId, principal.id],
   );
   const images=await query('SELECT id,name,mime,octet_length(data) AS size FROM design_briefing_images WHERE design_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 100',[designId,principal.id]);
-  return { tasks: result.rows, messages: messages.rows.reverse(),attachments:images.rows,vision:referenceAiStatus() };
+  return { tasks: result.rows.map(publicEditTask), messages: messages.rows.reverse(),attachments:images.rows,vision:referenceAiStatus() };
 }

@@ -9,6 +9,7 @@ import "./agent.css";
 
 type Attachment={id:string;name:string;mime:string;size:number;preview?:string};
 type ExportArtifact={id:string;message_id:string;filename:string;format:string;source_version:number;bytes:number;expires_at:string;warnings:Array<{message?:string}|string>};
+type EditReport={id:string;request:string;status:string;verified:number;total:number;targets:Array<{artboard_id:string;name:string;status:string;reason?:string;preview?:ProposalImage;review?:{summary:string;issues:string[]}}>};
 type ProposalImage={artboard_id:string;title:string;width:number;height:number;artifact:ExportArtifact};
 function ProposalPreview({designId,preview}:{designId:string;preview:ProposalImage}){
   const [source,setSource]=useState(''),[error,setError]=useState('');
@@ -55,7 +56,7 @@ type Message = {
 type Task = {
   id: string;
   status: string;
-  context?: { artifacts?:ExportArtifact[]; pending_chart?: unknown; pending_visual_reference?:string; generation_pending?: unknown;edit_scope?:string;creative_draft?:{title:string;previews:ProposalImage[];issues:Array<{code:string;message:string}>};proposal?:{id:string;revision:number;status:string;title:string;summary:string;slides:Array<{title:string;layout:string}>;references:Array<{id:string;title:string;revision:number}>;previews?:ProposalImage[]} };
+  context?: { edit_contract?:EditReport; artifacts?:ExportArtifact[]; pending_chart?: unknown; pending_visual_reference?:string; generation_pending?: unknown;edit_scope?:string;creative_draft?:{title:string;previews:ProposalImage[];issues:Array<{code:string;message:string}>};proposal?:{id:string;revision:number;status:string;title:string;summary:string;slides:Array<{title:string;layout:string}>;references:Array<{id:string;title:string;revision:number}>;previews?:ProposalImage[]} };
 };
 type ProposalAction={action:'approve'|'revise'|'discard';proposal_id:string;revision:number};
 type Activity = {
@@ -90,6 +91,7 @@ export default function AgentPanel({
     bottom = useRef<HTMLDivElement>(null),
     messageHost=useRef<HTMLDivElement>(null);
   const [scope,setScope]=useState<'auto'|'selection'|'page'|'document'>('auto');
+  const [editProofsOpen,setEditProofsOpen]=useState(false);
   const [artifacts,setArtifacts]=useState<ExportArtifact[]>([]);
   const [references,setReferences]=useState<PendingReference[]>([]),[vision,setVision]=useState<{enabled:boolean;licenseAccepted:boolean;licenseReady?:boolean}|null>(null);
   const [loadState,setLoadState]=useState<'loading'|'ready'|'failed'>('loading');
@@ -354,6 +356,18 @@ export default function AgentPanel({
           </div>
         ))}
 
+        {task?.context?.edit_contract&&(()=>{
+          const report=task.context.edit_contract,uncertain=report.targets.some(target=>target.status==='uncertain');
+          return <section className="design-edit-report" aria-label="Verificação da edição">
+            <h3>{report.verified} de {report.total} páginas verificadas</h3>
+            <progress aria-label="Páginas verificadas" max={report.total} value={report.verified}/>
+            <p>{report.status==='verified'?'Todas as páginas deste pedido foram conferidas.':'O pedido ainda tem páginas pendentes.'}</p>
+            {report.status!=='verified'&&!busy&&<><button type="button" onClick={()=>void send(uncertain?'reanalisar capturas':'continue')}>{uncertain?'Reanalisar capturas':'Concluir páginas pendentes'}</button>{uncertain&&<p>Reanalisar solicita uma nova leitura visual das páginas não confirmadas.</p>}</>}
+            <details onToggle={event=>setEditProofsOpen(event.currentTarget.open)}><summary>Conferir capturas e pendências</summary>{report.targets.map(target=><article key={target.artboard_id}>
+              <strong>{target.name}</strong><span>{{verified:'Verificada',pending:'Pendente',changed:'Aguardando captura',rejected:'Precisa de ajuste',blocked:'Bloqueada',uncertain:'Não confirmada'}[target.status]??target.status}</span>
+              {target.reason&&<p>{target.reason}</p>}{target.review&&<p>{target.review.summary}</p>}{editProofsOpen&&target.preview&&<ProposalPreview designId={designId} preview={target.preview}/>}</article>)}</details>
+          </section>;
+        })()}
         {artifacts.map(artifact=><ArtifactDownload key={artifact.id} designId={designId} artifact={artifact}/>)}
         {busy && <div className="design-agent-working" role="status"><span />{[...activity].reverse().find(a=>a.phase!=='rejected')?.label || 'Entendendo sua ideia…'}</div>}
         {activity.length > 0 && !busy && (
