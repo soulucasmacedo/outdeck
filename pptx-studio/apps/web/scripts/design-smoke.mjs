@@ -75,7 +75,7 @@ const api=createServer(async(req,res)=>{
     }
     if(url.pathname.endsWith('/overview'))return send({totals:{activeJobs:0,presentations:0,projects:0,completedJobs:0},recentJobs:[],recentPresentations:[]});
     if(url.pathname.endsWith('/studio/config'))return send({designStudioEnabled:true,families:[],fonts:[],media:{pexels:false}});
-    if(testText&&url.pathname==='/api/v1/design/fonts')return send({families:fontCatalog.map(({id,family,category,variants})=>({id,family,category,variants:variants.map(({id,weight,style})=>({id,weight,style}))})),total_families:50});
+    if(testText&&url.pathname==='/api/v1/design/fonts')return send({families:fontCatalog.map(({id,family,category,variants})=>({id,family,category,variants:variants.map(({id,weight,style})=>({id,weight,style}))})),total_families:fontCatalog.length});
     if(testText&&/^\/api\/v1\/design\/fonts\/gf-[a-z0-9-]+\/(?:registration|file)$/.test(url.pathname)){
       const variantId=url.pathname.split('/').at(-2), family=fontCatalog.find(item=>item.variants.some(variant=>variant.id===variantId));
       assert.ok(family,'The selected font must belong to the real catalog');
@@ -477,6 +477,15 @@ try{
     await editor.press('Control+Enter');
     await eventually(()=>Object.values(document.nodes).some(n=>n.kind==='text'&&n.text.runs.map(r=>r.text).join('')==='Olá\nsegunda linha'),'Multiline text was not saved');
     const textNode=Object.values(document.nodes).find(n=>n.kind==='text');
+    await page.getByLabel('Categoria da fonte',{exact:true}).selectOption('handwriting');
+    await page.getByLabel('Buscar fonte',{exact:true}).fill('Pacifico');
+    await page.getByLabel('Família da fonte',{exact:true}).selectOption('pacifico');
+    await eventually(()=>document.nodes[textNode.id].text.runs[0].font_id==='font:gf-pacifico-400-normal','A new curated family beyond the original catalog must register and apply');
+    const fontPreview=page.getByLabel('Prévia da fonte Pacifico',{exact:true});
+    await fontPreview.getByText('Olhar, espaço e expressão.',{exact:true}).waitFor();
+    assert.equal(await page.getByLabel('Estilo e peso da fonte',{exact:true}).locator('option').count(),1,'Do not simulate a nonexistent bold weight');
+    await page.screenshot({path:path.join(output,'design-font-curation.png'),fullPage:true});
+    await page.getByLabel('Categoria da fonte',{exact:true}).selectOption('sans');
     await page.getByLabel('Buscar fonte',{exact:true}).fill('Inter');
     await page.getByLabel('Família da fonte',{exact:true}).selectOption('inter');
     await eventually(()=>document.nodes[textNode.id].text.runs[0].font_id==='font:gf-inter-400-normal','The selected font was not registered and applied');

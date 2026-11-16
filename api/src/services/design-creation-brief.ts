@@ -1,6 +1,6 @@
 import {z} from 'zod/v3';
 import {DesignError} from './design-core.js';
-import {googleFontFamilies} from './design-fonts.js';
+import {requestedFontFamilies} from './design-fonts.js';
 import {assertDesignContentCoverage,type DesignContentPlan} from './design-content-plan.js';
 import {directionSchema,planHash} from './design-proposals.js';
 import {scenePlanSchema,type ScenePlan} from './design-scene.js';
@@ -17,7 +17,7 @@ export function explicitDesignConstraints(brief:string){
   const palette=[...new Set((paletteLine?.[1]??(heading?visual:brief)).match(/#[a-f\d]{6}\b/giu)?.map(s=>s.toUpperCase())??[])];
   const typography=/(?:^|\n)[ \t*-]*tipografia[ \t]*:[ \t]*([^\n]+)/iu.exec(visual)?.[1]??visual;
   const roleClause=(role:RegExp)=>typography.split(/(?<=[.!?;])\s+|\n/u).find(clause=>role.test(plain(clause)));
-  const available=(clause:string|undefined)=>clause?googleFontFamilies.filter(font=>plain(clause).includes(plain(font.family))).sort((a,b)=>plain(clause).indexOf(plain(a.family))-plain(clause).indexOf(plain(b.family))).map(font=>font.family):[];
+  const available=(clause:string|undefined)=>clause?requestedFontFamilies(clause).map(font=>font.family):[];
   const display=roleClause(/\btitulos?\b|\bdisplay\b|\bheading/),body=roleClause(/\bcorpo\b|\bbody\b|\btexto\s+(?:corrido|de apoio)/);
   return {style:heading?.[1].trim().slice(0,400),visual_direction:heading?visual:undefined,palette,
     typography:{display:{instruction:display,available:available(display)},text:{instruction:body,available:available(body)}}};
