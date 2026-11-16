@@ -26,6 +26,8 @@ O caso de sete páginas usa quatro respostas de modelo: planejamento + páginas 
 
 Os testes usam respostas e transportes simulados, contratos reais e o núcleo nativo. Incluem o pedido original, textos informais, perda de conteúdo, troca de página, contradições de quantidade, evidência inventada, troca de paleta, timeout, aprovação sem inferência e retomada de lote inválido. Nenhuma requisição a modelos reais foi autorizada para esta validação.
 
+O ensaio na VPS usa Fastify, uma cópia isolada do PostgreSQL e prévias nativas reais. Ele encontrou uma diferença importante em relação à memória: JSONB reordena chaves. Identidade do plano e comparações de direção/recursos agora usam serialização estrutural estável. A regressão reproduz a reordenação antes da retomada. No ensaio, os sete slides conservaram o conteúdo por página após timeout e aprovação, com sete prévias reais e zero chamadas externas de IA.
+
 Esses testes demonstram o comportamento da orquestração e das proteções. Não demonstram compreensão perfeita de qualquer frase nem qualidade artística de um modelo real. O mapa de exigências registra uma interpretação; não prova sozinho que todo detalhe visual foi realizado. A criação produz prévias nativas para revisão da proposta; não confundir isso com julgamento visual por IA. A verificação JSON + capturas das edições existentes continua preservada.
 
 O projeto vazio que originou a análise não é regenerado por esta mudança. A implementação corrige o fluxo usado nos próximos pedidos e em retomadas compatíveis; não faz solicitações em nome do usuário para testar a IA.

@@ -67,6 +67,17 @@ function environment(t,calls=4){const keys=['DESIGN_FREE_COMPOSITION','DESIGN_AR
 async function fixture(){let state={document:(await designCore({action:'create',id:randomUUID()})).document,canUndo:false,canRedo:false};const task={id:randomUUID(),status:'running',context:{}},snapshots=[];let commits=0;return{task,snapshots,get state(){return state;},get commits(){return commits;},run:(message,model)=>runDesignAgentTurn({input:{message_id:randomUUID(),message},state,task,principal:{kind:'user',id:randomUUID(),role:'member'},emit:()=>{}},{model:model??(async()=>{throw Error('Approval must not invoke the model');}),checkpoint:async()=>{snapshots.push(structuredClone(task.context));},mutate:async input=>{commits++;const result=await designCore({action:'apply',document:state.document,base_version:input.base_version,transaction_id:input.operation_id,actor:'agent',editable_node_ids:input.editable_node_ids,operations:input.operations});state={document:result.document,canUndo:true,canRedo:false,receipt:result.receipt};return state;}})};}
 function batch(context){const progress=context.creation_progress;return{tools:[{name:'compose_scene',title:progress.title,direction:progress.direction,resources:{fonts:['gf-spacemono-400-normal']},artboards:progress.next_pages.map(page=>({name:page.title,width:1080,height:1350,background:direction.palette.paper,nodes:[{id:'title',kind:'text',box:[80,70,920,100],text:page.title,size:48,role:'title'},...page.content_refs.map((ref,i)=>({id:`body-${i}`,kind:'text',box:[80,240+i*220,920,180],content_ref:ref,size:28,role:'body',font_id:'font:gf-spacemono-400-normal'}))]}))}],done:true};}
 function contextOf(messages){return JSON.parse(messages.findLast(m=>m.role==='user').content);}
+function jsonb(value){return Array.isArray(value)?value.map(jsonb):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().reverse().map(key=>[key,jsonb(value[key])])):value;}
+test('plan identity, direction and resource aliases survive JSONB key reordering',()=>{
+ const progress={outline:outline(),batch_size:3},context={creation_progress:creationProgressContext(progress),creation_request:{content_plan:content()}};
+ const scene=batch(context).tools[0];delete scene.name;
+ scene.resources.svgs=[{id:'eye',svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><circle r="1"/></svg>'}];
+ progress.staged=appendCreationBatch(progress,scene);const persisted=jsonb(progress);
+ assert.equal(creationProgressContext(persisted).plan_id,creationProgressContext(progress).plan_id);
+ const next=batch({creation_progress:creationProgressContext(persisted),creation_request:{content_plan:content()}}).tools[0];delete next.name;next.resources.svgs=scene.resources.svgs;
+ assert.equal(appendCreationBatch(persisted,next).artboards.length,6);
+ const bad=structuredClone(next);bad.resources.svgs[0].svg='<svg/>';assert.throws(()=>appendCreationBatch(persisted,bad),e=>e.code==='DESIGN_PLAN_RESOURCE');
+});
 test('seven pages plan and compose in four bounded calls, checkpoint batches and approve without inference',async t=>{
  environment(t);const f=await fixture();let calls=0;const batches=[];
  const result=await f.run(brief,async messages=>{calls++;const context=contextOf(messages);if(context.planning_required){assert.equal(calls,1);return{tools:[{name:'plan_creation',...outline(context.creation_request.content_plan)}],done:true};}batches.push(context.creation_progress.next_pages.map(p=>p.index));assert.equal(messages.length,2);return batch(context);});
@@ -79,6 +90,7 @@ test('timeout after a saved batch resumes only missing pages and preserves the l
  environment(t);const f=await fixture();let calls=0;
  const failed=await f.run(brief,async messages=>{const context=contextOf(messages);calls++;if(context.planning_required)return{tools:[{name:'plan_creation',...outline(context.creation_request.content_plan)}]};if(calls===3)throw new DesignError(504,'DESIGN_AI_TIMEOUT','Simulated timeout');return batch(context);});
  assert.equal(failed.error_code,'DESIGN_AI_TIMEOUT');assert.equal(f.task.context.generation_plan.creation.staged.artboards.length,3);assert.equal(f.commits,0);
+ f.task.context=jsonb(f.task.context);
  const resumed=[];const result=await f.run('continue',async messages=>{const context=contextOf(messages);assert.equal(context.planning_required,false);resumed.push(context.creation_progress.next_pages.map(p=>p.index));return batch(context);});
  assert.equal(result.status,'waiting',JSON.stringify(f.task.context.last_failure));assert.ok(f.task.context.proposal,JSON.stringify(f.task.context.last_failure));assert.deepEqual(resumed,[[4,5,6],[7]]);assert.equal(f.commits,0);
 });
