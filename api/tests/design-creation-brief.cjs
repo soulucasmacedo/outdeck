@@ -69,10 +69,11 @@ function batch(context){const progress=context.creation_progress;return{tools:[{
 function contextOf(messages){return JSON.parse(messages.findLast(m=>m.role==='user').content);}
 function jsonb(value){return Array.isArray(value)?value.map(jsonb):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().reverse().map(key=>[key,jsonb(value[key])])):value;}
 test('plan identity, direction and resource aliases survive JSONB key reordering',()=>{
- const progress={outline:outline(),batch_size:3},context={creation_progress:creationProgressContext(progress),creation_request:{content_plan:content()}};
+ const progress={outline:outline(),batch_size:3};progress.outline.direction.font_id=undefined;
+ const context={creation_progress:creationProgressContext(progress),creation_request:{content_plan:content()}};
  const scene=batch(context).tools[0];delete scene.name;
  scene.resources.svgs=[{id:'eye',svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><circle r="1"/></svg>'}];
- progress.staged=appendCreationBatch(progress,scene);const persisted=jsonb(progress);
+ progress.staged=appendCreationBatch(progress,scene);const persisted=jsonb(JSON.parse(JSON.stringify(progress)));
  assert.equal(creationProgressContext(persisted).plan_id,creationProgressContext(progress).plan_id);
  const next=batch({creation_progress:creationProgressContext(persisted),creation_request:{content_plan:content()}}).tools[0];delete next.name;next.resources.svgs=scene.resources.svgs;
  assert.equal(appendCreationBatch(persisted,next).artboards.length,6);

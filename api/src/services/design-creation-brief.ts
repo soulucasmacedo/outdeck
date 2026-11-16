@@ -1,13 +1,11 @@
-import {createHash} from 'node:crypto';
 import {z} from 'zod/v3';
 import {DesignError} from './design-core.js';
 import {googleFontFamilies} from './design-fonts.js';
 import {assertDesignContentCoverage,type DesignContentPlan} from './design-content-plan.js';
-import {directionSchema} from './design-proposals.js';
+import {directionSchema,planHash} from './design-proposals.js';
 import {scenePlanSchema,type ScenePlan} from './design-scene.js';
 import {MAX_ARTBOARDS} from './design-limits.js';
 import type {DesignDocument} from '@outdeck/design-model';
-import {stableJson} from './reference-contract.js';
 
 const plain=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 export function explicitDesignConstraints(brief:string){
@@ -105,17 +103,17 @@ export function assertOutlinePageCopy(progress:CreationProgress,content:DesignCo
 export function appendCreationBatch(progress:CreationProgress,scene:ScenePlan):ScenePlan{
   const next=creationNextBatch(progress);
   if(!next.length||scene.artboards.length!==next.length)throw new DesignError(422,'DESIGN_PLAN_BATCH',`Componha somente as próximas ${next.length} páginas do plano, na ordem informada em next_pages.`);
-  if(stableJson(scene.direction)!==stableJson(progress.outline.direction))throw new DesignError(422,'DESIGN_PLAN_DIRECTION','Mantenha a direção aprovada pelo planejamento em todos os lotes.');
+  if(planHash(scene.direction)!==planHash(progress.outline.direction))throw new DesignError(422,'DESIGN_PLAN_DIRECTION','Mantenha a direção aprovada pelo planejamento em todos os lotes.');
   const previous=progress.staged;
   const merge=<T extends {id:string}>(before:T[]=[],after:T[]=[])=>{
     const result=new Map(before.map(item=>[item.id,item]));
-    for(const item of after){if(result.has(item.id)&&stableJson(result.get(item.id))!==stableJson(item))throw new DesignError(422,'DESIGN_PLAN_RESOURCE','Um recurso já usado por outra página não pode ser substituído no meio da composição.');result.set(item.id,item);}
+    for(const item of after){if(result.has(item.id)&&planHash(result.get(item.id))!==planHash(item))throw new DesignError(422,'DESIGN_PLAN_RESOURCE','Um recurso já usado por outra página não pode ser substituído no meio da composição.');result.set(item.id,item);}
     return [...result.values()];
   };
   return scenePlanSchema.parse({title:progress.outline.title,direction:progress.outline.direction,artboards:[...(previous?.artboards??[]),...scene.artboards],resources:{fonts:[...new Set([...(previous?.resources?.fonts??[]),...(scene.resources?.fonts??[])])],svgs:merge(previous?.resources?.svgs,scene.resources?.svgs),images:merge(previous?.resources?.images,scene.resources?.images)}});
 }
 
 export function creationProgressContext(progress:CreationProgress){
-  return {plan_id:createHash('sha256').update(stableJson(progress.outline)).digest('hex').slice(0,16),title:progress.outline.title,direction:progress.outline.direction,requirements:progress.outline.requirements,completed_pages:progress.staged?.artboards.length??0,total_pages:progress.outline.pages.length,next_pages:creationNextBatch(progress),resource_aliases:{fonts:progress.staged?.resources?.fonts,svgs:progress.staged?.resources?.svgs.map(({id})=>({id})),images:progress.staged?.resources?.images.map(({id,source,source_id})=>({id,source,source_id}))},
+  return {plan_id:planHash(progress.outline).slice(0,16),title:progress.outline.title,direction:progress.outline.direction,requirements:progress.outline.requirements,completed_pages:progress.staged?.artboards.length??0,total_pages:progress.outline.pages.length,next_pages:creationNextBatch(progress),resource_aliases:{fonts:progress.staged?.resources?.fonts,svgs:progress.staged?.resources?.svgs.map(({id})=>({id})),images:progress.staged?.resources?.images.map(({id,source,source_id})=>({id,source,source_id}))},
     instruction:'Use compose_scene para somente next_pages, na ordem dada, com a mesma direction. Não reenvie páginas salvas. O servidor reúne os lotes, verifica conteúdo por página e prepara a proposta completa antes de alterar o documento.'};
 }
