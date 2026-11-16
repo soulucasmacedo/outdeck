@@ -15,10 +15,12 @@ export interface DesignContentUnit {
   text: string;
   start: number;
   end: number;
+  /** One-based page explicitly assigned by the user, never an inferred order. */
+  page_index?: number;
 }
 export interface DesignContentPlan {
   version: 1;
-  source_kind: 'labelled' | 'long_form';
+  source_kind: 'labelled' | 'long_form' | 'page_list';
   source_text: string;
   source_hash: string;
   instruction: string;
@@ -74,7 +76,7 @@ function sourceFromMessage(message: string): { text: string; instruction: string
     const text = tagged[2].trim();
     if (text) return { text, instruction: message.slice(0, tagged.index) + message.slice(tagged.index + tagged[0].length), kind: 'labelled' };
   }
-  const label = /(?:^|\n|\b(?:com|use|usando|utilize)\s+(?:o\s+)?)(?:[ \t]*)(?:texto(?:\s+(?:integral|completo|original|base|fonte))?|conte[uú]do(?:\s+(?:integral|completo|original|base|fonte))?|roteiro|material(?:\s+(?:original|base|fonte))?)[ \t]*(?::|\r?\n[ \t]*(?:---+|<<<))[ \t]*/iu.exec(message);
+  const label = /(?:^|\n|\b(?:com|use|usando|utilize)\s+(?:o\s+)?)(?:[ \t#*]*)(?:texto(?:\s+(?:integral|completo|original|base|fonte))?|conte[uú]do(?:\s+(?:integral|completo|original|base|fonte|por\s+(?:slide|p[aá]gina|tela|card)))?|roteiro(?:\s+por\s+(?:slide|p[aá]gina))?|material(?:\s+(?:original|base|fonte))?)[ \t*]*(?::|\r?\n[ \t]*(?:---+|<<<))[ \t]*/iu.exec(message);
   if (label) {
     const start = label.index + label[0].length;
     const remainder = message.slice(start);
@@ -84,10 +86,19 @@ function sourceFromMessage(message: string): { text: string; instruction: string
     if (triple) return { text: triple[2].trim(), instruction: message.slice(0, label.index) + remainder.slice(triple[0].length), kind: 'labelled' };
     const separator = /^\s*(?:---+[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*---+|<<<[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*>>>)(?=\s|$)/.exec(remainder);
     if (separator) return { text: (separator[1] ?? separator[2]).trim(), instruction: message.slice(0, label.index) + remainder.slice(separator[0].length), kind: 'labelled' };
-    const instructionSection = /\r?\n[ \t]*(?:instru[cç][oõ]es|dire[cç][aã]o\s+(?:visual|de\s+arte)|orienta[cç][oõ]es|requisitos\s+(?:visuais|de\s+design))[ \t]*:/iu.exec(remainder);
+    const instructionSection = /\r?\n[ \t#*]*(?:instru[cç][oõ]es|dire[cç][aã]o\s+(?:visual|de\s+(?:arte|design))|design|orienta[cç][oõ]es|requisitos\s+(?:visuais|de\s+design)|evite|restri[cç][oõ]es|paleta|tipografia)[ \t*]*:/iu.exec(remainder);
     const end = instructionSection?.index ?? remainder.length;
     const text = unwrap(remainder.slice(0, end));
-    if (text) return { text, instruction: message.slice(0, label.index) + remainder.slice(end), kind: 'labelled' };
+    if (text) return { text, instruction: message.slice(0, label.index) + remainder.slice(end), kind: /por\s+(?:slide|p[aá]gina|tela|card)/iu.test(label[0]) ? 'page_list' : 'labelled' };
+  }
+
+  // Natural briefs often say "Slide 1: ... Slide 2: ..." without a labelled
+  // content section. Explicit page markers establish ownership as well.
+  const visualStart=/(?:^|\n)[ \t#*]*(?:dire[cç][aã]o\s+(?:visual|de\s+(?:arte|design))|paleta|tipografia|evite)[ \t*]*:/iu.exec(message)?.index??message.length;
+  const pageMarkers=[...message.slice(0,visualStart).matchAll(/\b(?:slide|p[aá]gina|tela|card)[ \t]+\d{1,2}[ \t]*[:.)-][ \t]*/giu)];
+  if(pageMarkers.length){
+    const start=pageMarkers[0].index!,text=message.slice(start,visualStart).trim();
+    if(text)return{text,instruction:message.slice(0,start)+message.slice(visualStart),kind:'page_list'};
   }
 
   // A topic/command is a brief, not copy. Infer source only from substantial
@@ -143,11 +154,41 @@ function contentUnits(source: string, sourceHash: string): DesignContentUnit[] {
   return units;
 }
 
+/** Page labels and production notes are not displayed copy. Quoted copy stays
+ * exact; unquoted prose after the page heading stays exact as well. */
+function pageContentUnits(source: string, sourceHash: string): DesignContentUnit[] {
+  const markers = [...source.matchAll(/(?:\b(?:slide|p[aá]gina|tela|card)[ \t]+|(?:^|\n)[ \t]*)(\d{1,2})[ \t]*[.):\-][ \t]*/giu)];
+  if (!markers.length) return contentUnits(source, sourceHash);
+  const result: DesignContentUnit[] = [];
+  for (const [i, marker] of markers.entries()) {
+    const page = Number(marker[1]);
+    if (page !== i + 1) throw new DesignError(422, 'DESIGN_CONTENT_PAGES', 'A lista de conteúdo precisa numerar as páginas em sequência, sem repetição ou lacunas.');
+    const start = marker.index! + marker[0].length, end = markers[i + 1]?.index ?? source.length;
+    const block = source.slice(start, end).trimEnd();
+    const quotes = [...block.matchAll(/["“]([^"”\n]+)["”]/gu)];
+    // Only treat quotes as complete page fields when they follow a heading,
+    // slash or explicit subtitle, rather than appearing inside ordinary prose.
+    const quoteTail=quotes.length?block.slice(quotes.at(-1)!.index!+quotes.at(-1)![0].length):'';
+    const quotedFields = quotes.length && (!quoteTail.trim()||/^\s*\+\s*(?:espa[cç]o|reservar|deixar|placeholder)\b/iu.test(quoteTail)) && quotes.every((quote, index) => /^(?:[^:\n]{1,65}:\s*|\s*\/\s*(?:subt[ií]tulo:\s*)?|\s*\+\s*|\s*)$/iu.test(block.slice(index ? quotes[index - 1].index! + quotes[index - 1][0].length : 0, quote.index)));
+    const ranges = quotedFields ? quotes.map(quote => ({start: start + quote.index! + 1, end: start + quote.index! + 1 + quote[1].length})) : (() => {
+      const heading = /^[^:\n]{1,65}:[ \t]*/u.exec(block);
+      const from = start + (heading?.[0].length ?? 0), text = source.slice(from, start + block.length).trim();
+      const offset = source.indexOf(text, from);
+      return text ? [{start: offset, end: offset + text.length}] : [];
+    })();
+    for (const range of ranges) result.push({...range, text: source.slice(range.start, range.end), page_index: page, id: 'content_' + hash(`${sourceHash}:${range.start}:${range.end}`).slice(0, 20)});
+  }
+  return result;
+}
+
 /** A source-backed estimate, not a fixed presentation recipe or output cap. */
 export function planDesignContent(message: string, options: DesignContentPlanOptions = {}): DesignContentPlan | undefined {
   const source = sourceFromMessage(message);
   if (!source?.text.trim()) return;
-  const policy = contentPolicy(source.instruction), sourceHash = hash(source.text), units = contentUnits(source.text, sourceHash), words = wordCount(source.text);
+  const requestedPages=options.explicitCount??requestedDesignCount(source.instruction);
+  const numberedLines=[...source.text.matchAll(/(?:^|\n)[ \t]*\d{1,2}[.):\-][ \t]+/gu)].length;
+  const paged=source.kind==='page_list'||/\b(?:slide|p[aá]gina|tela|card)\s+\d{1,2}\s*[:.)-]/iu.test(source.text)||(source.kind==='labelled'&&(requestedPages??0)>1&&numberedLines===requestedPages);
+  const policy = contentPolicy(source.instruction), sourceHash = hash(source.text), units = paged ? pageContentUnits(source.text, sourceHash) : contentUnits(source.text, sourceHash), words = wordCount(units.map(unit => unit.text).join(' '));
   const formats = options.formats?.filter(format => Number.isFinite(format.width) && format.width > 0 && Number.isFinite(format.height) && format.height > 0) ?? [];
   const capacity = (format: { width: number; height: number }) => {
     const size = Math.max(.65, Math.min(1.3, Math.sqrt(format.width * format.height / 1_440_000)));
@@ -160,11 +201,13 @@ export function planDesignContent(message: string, options: DesignContentPlanOpt
   const estimated = Math.max(1, Math.ceil(targetWords / wordsPerPage), structuralPages);
   const minimum = Math.max(1, Math.ceil(targetWords / (wordsPerPage * 1.45)), Math.ceil(units.length / (policy === 'summarize' ? 9 : 5)));
   const maximum = Math.max(estimated, Math.ceil(targetWords / (wordsPerPage * .65)), structuralPages);
-  const explicit = options.explicitCount ?? requestedDesignCount(source.instruction);
+  const assignedPages = Math.max(0, ...units.map(unit => unit.page_index ?? 0));
+  const explicit = options.explicitCount ?? requestedDesignCount(source.instruction) ?? (assignedPages || undefined);
+  if (assignedPages && explicit !== assignedPages) throw new DesignError(422, 'DESIGN_CONTENT_COUNT', `O pedido informa ${explicit} páginas, mas distribui conteúdo em ${assignedPages}. Ajuste essa contradição antes de criar.`);
   if (explicit !== undefined && (!Number.isInteger(explicit) || explicit < 1)) throw new DesignError(422, 'DESIGN_CONTENT_COUNT', 'A quantidade de páginas deve ser um número inteiro positivo.');
   const batchLimit = options.maxArtboards && Number.isInteger(options.maxArtboards) && options.maxArtboards > 0 ? options.maxArtboards : 12;
   const suggested = explicit ?? estimated;
-  return { version: 1, source_kind: source.kind, source_text: source.text, source_hash: sourceHash, instruction: source.instruction, policy, word_count: words, units,
+  return { version: 1, source_kind: paged?'page_list':source.kind, source_text: source.text, source_hash: sourceHash, instruction: source.instruction, policy, word_count: words, units,
     page_count: { mode: explicit === undefined ? 'automatic' : 'explicit', ...(explicit === undefined ? {} : { requested: explicit }), suggested, min: explicit ?? minimum, max: explicit ?? maximum, required_pages_estimate: estimated, words_per_page: wordsPerPage, exceeds_batch_limit: suggested > batchLimit } };
 }
 
@@ -187,7 +230,7 @@ function occurrence(haystack: string, needle: string): number {
 
 /** Check actual rendered/native text, in reading order; declared IDs are never
  * evidence of coverage. Only case and whitespace may vary in preserve mode. */
-export function assertDesignContentCoverage(plan: DesignContentPlan | undefined, texts: string[]): DesignContentCoverage {
+export function assertDesignContentCoverage(plan: Pick<DesignContentPlan,'policy'|'units'> | undefined, texts: string[]): DesignContentCoverage {
   if (!plan) return { policy: 'none', checked_units: 0, covered_units: 0, complete: true };
   let available = canonical(texts.filter(text => typeof text === 'string').join(' '));
   if (plan.policy === 'summarize' && available) return { policy: 'summarize', checked_units: 0, covered_units: 0, complete: true };

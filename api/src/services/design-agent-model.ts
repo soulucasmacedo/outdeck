@@ -68,12 +68,14 @@ export async function designAgentModel(
   let availableFunctions=context?.text_edit_only?designFunctions.filter(tool=>tool.function.name==='edit_text'):designFunctions;
   if(context?.discussion_only)availableFunctions=availableFunctions.filter(tool=>['inspect_scene','search_images',...designReadOnlyExtensions].includes(tool.function.name));
   if(context?.creation_request)availableFunctions=availableFunctions.filter(tool=>tool.function.name!=='start_creation');
+  else availableFunctions=availableFunctions.filter(tool=>tool.function.name!=='plan_creation');
   if(context?.free_composition_required)availableFunctions=availableFunctions.filter(tool=>!['compose_deck','compose_slide'].includes(tool.function.name));
   if(kind==='generation'&&context?.free_composition_required&&context?.creation_request&&!context?.discussion_only){
     // Scene creation needs resources and composition, not tools for modifying
     // objects that do not exist yet. Editing keeps the full original toolbox.
     const creationTools=new Set(['compose_scene','compose_reference_scene','search_images','use_image','remove_background','search_svgs','search_fonts','search_palettes','search_textures','list_reference_images','create_chartjs']);
     availableFunctions=availableFunctions.filter(tool=>creationTools.has(tool.function.name));
+    if(context?.planning_required)availableFunctions=designFunctions.filter(tool=>tool.function.name==='plan_creation');
     // Reference graphs are optional aids. Complex masks, photo layers and
     // original editorial systems keep the unrestricted native scene route.
   }
@@ -90,8 +92,8 @@ export async function designAgentModel(
       body:JSON.stringify({
         model,messages,
         ...(provider.workers?{temperature:kind==='generation'?0.55:0.25}:{}),
-        max_tokens:kind==='generation'?8000:4000,
-        ...(provider.workers&&model.includes('gpt-oss')?{reasoning_effort:process.env.WORKERS_AI_REASONING_EFFORT||(kind==='generation'?'medium':'low')}:{}),
+        max_tokens:context?.planning_required?4000:kind==='generation'?(context?.creation_progress?10000:8000):4000,
+        ...(provider.workers&&model.includes('gpt-oss')?{reasoning_effort:context?.planning_required?'low':process.env.WORKERS_AI_REASONING_EFFORT||(kind==='generation'?'medium':'low')}:{}),
         stream:false,tools:availableFunctions,tool_choice:'auto',
       }),
       signal:signal?AbortSignal.any([signal,timeout]):timeout,
