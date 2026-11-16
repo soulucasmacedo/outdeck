@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import {explicitDesignConstraints} from './design-creation-brief.js';
 import type { DesignDocument } from '@outdeck/design-model';
-import { googleFontFamilies } from './design-fonts.js';
+import { googleFontFamilies,requestedFontFamilies } from './design-fonts.js';
 import { visualWords } from './design-visual-anatomy.js';
 import { DesignError } from './design-core.js';
 
@@ -265,7 +265,7 @@ export function sampleArtDirection(brief: string, options: { seed: string; recen
   const explicit = explicitStyles.find(([pattern]) => pattern.test(plain(constraints.style??text)))?.[1];
   const composition = choose(compositions, words, rng, recent.map(item => item.composition), option => option.id === explicit ? 40 : 0);
   const recentFonts = new Set(recent.slice(0, 4).flatMap(item => item.fonts ?? []));
-  const requestedFamily = !constraints.typography.display.instruction&&!constraints.typography.text.instruction?googleFontFamilies.find(item => new RegExp(`\\b${plain(item.family).replace(/\s+/g, '\\s+')}\\b`).test(text)):undefined;
+  const requestedFamily = !constraints.typography.display.instruction&&!constraints.typography.text.instruction?requestedFontFamilies(brief)[0]:undefined;
   const typography = choose(typographies.filter(item => family(item.display) && family(item.text)), words, rng, recent.map(item => item.typography), option =>
     (composition.prefers?.typography?.includes(option.id) ? 2.5 : 0) - [option.display, option.text].filter(name => recentFonts.has(name)).length * 2.5);
   const strategy = choose(colorStrategies, words, rng, recent.map(item => item.color), option => composition.prefers?.color?.includes(option.id) ? 2.5 : 0);

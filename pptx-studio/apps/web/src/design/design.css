@@ -591,6 +591,11 @@
 .design-edit-text { width:100%; border:1px solid #abc09d; border-radius:7px; padding:9px; color:#34532c; background:#e8f0e0; font-size:12px; }
 .design-property-hint { margin:4px 0 14px; color:#75816e; font-size:11px; line-height:1.5; }
 .design-font-picker small[role="alert"] { display:block; margin-bottom:10px; color:#9a4936; }
+.design-font-count{display:block;margin:-3px 0 10px;color:#697364;font-size:11px}
+.design-font-sample{padding:12px;margin:6px 0 12px;border:1px solid #dbe1d3;border-radius:8px;background:#fafbf6;overflow-wrap:anywhere}
+.design-font-sample>small{font-size:10px;color:#697364}
+.design-font-sample>p{margin:8px 0 0;font-size:25px;line-height:1.4;font-synthesis:none}
+.design-font-sample>.design-font-sample-status{font:12px/1.4 system-ui,sans-serif;color:#697364}
 .design-vector-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 4; }
 .design-vector-preview { fill: none; stroke: #9bd774; stroke-width: 1.5; }
 .design-vector-preview-next { stroke: #9bd774; stroke-width: 1; stroke-dasharray: 4 3; }

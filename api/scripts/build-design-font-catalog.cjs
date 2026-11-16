@@ -1,22 +1,2 @@
-// Public metadata/binary GETs only; never invokes an AI provider.
-const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{execFileSync}=require('node:child_process');
-const groups={sans:'Inter|Roboto|Open Sans|Lato|Montserrat|Poppins|Manrope|DM Sans|Nunito Sans|Source Sans 3|Work Sans|Plus Jakarta Sans|Outfit|Urbanist|Archivo|Figtree|Public Sans|Raleway|Rubik|Ubuntu',serif:'Playfair Display|Lora|Merriweather|Source Serif 4|Crimson Pro|Libre Baskerville|EB Garamond|Cormorant Garamond|Spectral|DM Serif Display|Bodoni Moda|Roboto Slab|Arvo|Alegreya',condensed:'Roboto Condensed|Barlow Condensed|Oswald|Archivo Narrow|Antonio',display:'Anton|Bebas Neue|Abril Fatface|Righteous|Space Grotesk|Sora|Unbounded',mono:'IBM Plex Mono|JetBrains Mono|Space Mono',handwriting:'Caveat'};
-const single=new Set(['DM Serif Display','Anton','Bebas Neue','Abril Fatface','Righteous']);
-const italic=new Set(['Inter','Roboto','Open Sans','Lato','Montserrat','Poppins','Lora','Source Serif 4','Crimson Pro','Spectral','EB Garamond','Alegreya','DM Serif Display','IBM Plex Mono']);
-if(!process.argv.includes('--fetch-public-font-metadata'))throw Error('Explicit public metadata fetch flag required');
-const root=path.resolve(__dirname,'../..'),cache=path.join(root,'tmp/free-font-catalog');fs.mkdirSync(cache,{recursive:true});
-const revision=execFileSync('gh',['api','repos/google/fonts/commits/main','--jq','.sha'],{encoding:'utf8',windowsHide:true}).trim();
-async function get(url){let failure;for(let attempt=0;attempt<3;attempt++){try{const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0'},redirect:'error',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('HTTP '+r.status);return r;}catch(e){failure=e;await new Promise(r=>setTimeout(r,400*(attempt+1)));}}throw Error('Public font resource failed: '+url+' '+failure.message);}
-function sfnt(data){if(data.length<12)throw Error('Incomplete font');const n=data.readUInt16BE(4);let weight,variable=false;for(let i=0;i<n;i++){const p=12+i*16,tag=data.toString('ascii',p,p+4),offset=data.readUInt32BE(p+8);if(tag==='fvar')variable=true;if(tag==='OS/2')weight=data.readUInt16BE(offset+4);}return {weight,variable};}
-async function family(name,category){
- const slug=name.toLowerCase().replace(/[^a-z0-9]/g,''),styles=single.has(name)?'400':'400,700';
- const response=await get('https://fonts.googleapis.com/css?family='+encodeURIComponent(name+':'+styles+(italic.has(name)?',400i':'')));
- const css=await response.text(),variants=[];
- for(const block of css.match(/@font-face\s*\{[^}]+\}/g)||[]){const weight=Number(/font-weight:\s*(\d+)/.exec(block)?.[1]),style=/font-style:\s*italic/.test(block)?'italic':'normal',url=/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/.exec(block)?.[1];if(!url||!url.endsWith('.ttf'))throw Error('Expected a static TrueType URL for '+name);const id=`gf-${slug}-${weight}-${style}`,file=path.join(cache,id+'.ttf');const bytes=fs.existsSync(file)?fs.readFileSync(file):Buffer.from(await(await get(url)).arrayBuffer());const meta=sfnt(bytes);if(meta.variable||meta.weight!==weight)throw Error('Font weight is not a real static instance: '+id);fs.writeFileSync(file,bytes);variants.push({id,weight,style,url,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length});}
- if(!variants.length)throw Error('No variants for '+name);
- let licenseText,licenseUrl;
- for(const folder of ['ofl','apache','ufl']){const file=folder==='ofl'?'OFL.txt':folder==='ufl'?'UFL.txt':'LICENSE.txt';const url=`https://raw.githubusercontent.com/google/fonts/${revision}/${folder}/${slug}/${file}`;try{const r=await get(url);licenseText=await r.text();licenseUrl=url;break;}catch{}}
- if(!licenseText)throw Error('License not found for '+name);
- return {id:slug,family:name,category,license_url:licenseUrl,license_text:licenseText,variants};
-}
-(async()=>{const input=Object.entries(groups).flatMap(([category,names])=>names.split('|').map(name=>({name,category}))),output=[];if(input.length!==50)throw Error('Expected 50 curated families');let next=0;await Promise.all(Array.from({length:2},async()=>{while(next<input.length){const item=input[next++];output.push(await family(item.name,item.category));}}));output.sort((a,b)=>a.family.localeCompare(b.family));fs.writeFileSync(path.join(root,'api/src/services/design-font-catalog.json'),JSON.stringify({schema:'outdeck.font-catalog/1',source_revision:revision,families:output},null,2)+'\n');console.log(JSON.stringify({families:output.length,variants:output.reduce((n,f)=>n+f.variants.length,0),source_revision:revision,provider_calls:0}));})().catch(e=>{console.error(e.message);process.exitCode=1;});
+// Explicit public resource downloads only. No model calls.
+require('./design-font-catalog-builder.cjs').buildFontCatalog().catch(error=>{console.error(error.message);process.exitCode=1;});

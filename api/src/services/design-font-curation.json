@@ -1,0 +1,11 @@
+{
+  "schema": "outdeck.font-curation/1",
+  "source": "user_selection",
+  "groups": {
+    "sans": { "label": "Sans serif", "families": ["Roboto", "Open Sans", "Inter", "Montserrat", "Poppins", "Lato", "Oswald", "DM Sans", "Nunito", "Raleway", "Manrope", "Rubik", "Outfit", "Plus Jakarta Sans", "Figtree", "Bebas Neue", "Work Sans", "Barlow", "IBM Plex Sans", "Jost"] },
+    "serif": { "label": "Serifadas", "families": ["Playfair Display", "Roboto Slab", "Merriweather", "Lora", "Cormorant Garamond", "Instrument Serif", "Libre Baskerville", "Fraunces", "PT Serif", "EB Garamond", "Newsreader", "Source Serif 4", "Bitter", "Cinzel", "DM Serif Display", "Bodoni Moda", "Crimson Text", "Zilla Slab", "Marcellus", "Spectral"] },
+    "display": { "label": "Display", "families": ["Alfa Slab One", "Lobster", "Bungee", "Comfortaa", "Lilita One", "Abril Fatface", "Gravitas One", "Righteous", "Special Elite", "Patua One", "Oleo Script", "Titan One", "Passion One", "Cinzel Decorative", "Gabarito", "Audiowide", "Fugaz One", "Poiret One", "Yeseva One", "Staatliches"] },
+    "handwriting": { "label": "Cursivas / manuscritas", "families": ["Dancing Script", "Caveat", "Pacifico", "Shadows Into Light", "Great Vibes", "Permanent Marker", "Satisfy", "Yellowtail", "Indie Flower", "Patrick Hand", "Allura", "Kaushan Script", "Pinyon Script", "Sacramento", "Tangerine", "Alex Brush", "Homemade Apple", "Cookie", "Parisienne", "Italianno"] },
+    "mono": { "label": "Monoespaçadas", "families": ["Roboto Mono", "JetBrains Mono", "Source Code Pro", "IBM Plex Mono", "Inconsolata", "Geist Mono", "DM Mono", "Space Mono", "Courier Prime", "Fira Code", "PT Mono", "Ubuntu Mono", "Fira Mono", "Azeret Mono", "Martian Mono", "Spline Sans Mono", "Overpass Mono", "Red Hat Mono", "Chivo Mono", "Fragment Mono"] }
+  }
+}

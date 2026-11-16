@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {buildCreativeContext}=require('../dist/services/design-creative-context.js');
 const {CREATIVE_SYSTEM_PROMPT}=require('../dist/services/design-creative-prompt.js');
+const {googleFontFamilies}=require('../dist/services/design-fonts.js');
 
 const blank=()=>({artboards:[],nodes:{},fonts:{},assets:{},datasets:{}});
 
@@ -12,7 +13,8 @@ test('subject-only briefs receive no arbitrary style or complete calibration sce
   assert.deepEqual(context.principles,[]);
   assert.deepEqual(context.calibration_examples,[]);
   assert.deepEqual(context.native_fragments,[]);
-  assert.equal(context.font_options.length,50,'The designer can choose beyond two prescribed style families');
+  assert.equal(context.font_options.length,googleFontFamilies.length,'The designer can choose beyond two prescribed style families');
+  assert.equal(Object.values(context.font_family_directory).flat().length,googleFontFamilies.length);
   assert.ok(context.font_options.every(family=>family.variant_ids.length&&family.variant_ids.every(id=>/^gf-[a-z0-9-]+$/.test(id))));
  }
  assert.ok(marine.topic_cues.includes('tartarugas'));
