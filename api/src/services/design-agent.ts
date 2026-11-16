@@ -48,6 +48,7 @@ import {compileReferenceComposition,referenceGuidanceRequested} from './design-r
 import {createDesignDelivery,designDeliveryIntent,deliveryFromMessage,type DesignArtifact,type DeliveryInput,type DesignRender} from './design-delivery.js';
 import {createEditContract,evaluateEditContract,recordEditCommit,editContractSummary,assertEditCandidate,editBoardHash,publicEditTask,type DesignEditContract,type EditTarget,type EditPageEvidence} from './design-edit-contract.js';
 import {nativeEditFormat} from './design-edit-format.js';
+import {creationOutlineSchema,validateCreationOutline,explicitDesignConstraints,assertCreationPalette,assertCreationTypography,assertCreationPageContent,assertOutlinePageCopy,appendCreationBatch,creationProgressContext,type CreationProgress} from './design-creation-brief.js';
 
 export interface AgentInput {
   message_id: string;
@@ -99,6 +100,7 @@ export interface AgentContext {
     resource_operations?:Operation[];
     compiled_boards?:ReturnType<typeof compileScene>;
     formats?:DesignFormat[];
+    creation?:CreationProgress;
   };
   last_failure?: {tool:string;code:string;message:string};
   proposal?: DesignProposal;
@@ -187,6 +189,7 @@ const frameSchema = z
   })
   .strict();
 const toolSchema = z.discriminatedUnion("name", [
+  creationOutlineSchema.extend({name:z.literal('plan_creation')}),
   z.object({name:z.literal('start_creation'),count:z.number().int().min(1).max(MAX_ARTBOARDS).optional(),format:z.enum(['presentation','square','portrait','landscape']).optional()}).strict(),
   scenePlanSchema.extend({name:z.literal('compose_scene')}),
   z.object({name:z.literal('compose_deck'),title:z.string().trim().min(1).max(90),theme:themeSchema.default('citrus'),direction:directionSchema.optional(),slides:z.array(slideRecipeSchema).min(1).max(MAX_ARTBOARDS)}).strict(),
@@ -354,7 +357,7 @@ function newGenerationPlan(input:AgentInput,brief:string|undefined,suggestion:Cr
   const formats=requestedDesignFormats(requestText);
   const explicit=requestedDesignCount(requestText);
   const content=planDesignContent(input.message,{explicitCount:explicit,formats,maxArtboards:MAX_ARTBOARDS}) ?? previous?.content_plan ?? planDesignContent(brief??'',{explicitCount:explicit,formats,maxArtboards:MAX_ARTBOARDS});
-  const fixed=explicit!==undefined||formats.length>1;
+  const fixed=explicit!==undefined||formats.length>1||content?.page_count.mode==='explicit';
   const presentation=/^(?:apresentacao|presentation|deck|slides?)$/.test(requestedFormat??'')||suggestion.format==='presentation';
   const count=explicit ?? (formats.length>1?formats.length:content?.page_count.suggested??suggestion.count??(requestedFormat==='carrossel'?5:presentation?4:1));
   if(count<1||count>MAX_ARTBOARDS)throw new DesignError(422,'DESIGN_PAGE_LIMIT',`Crie de 1 a ${MAX_ARTBOARDS} pranchetas por pedido; para mais, peça em partes (por exemplo, “continue com as próximas”).`);
@@ -1052,6 +1055,13 @@ export async function runDesignAgentTurn(
       await readVisualReferences();
       const plan = task.context.generation_plan;
       if (plan) {
+        if(!plan.content_plan&&!plan.scene&&!plan.recipes&&!plan.creation){
+          const content=planDesignContent(task.context.brief??input.message,{explicitCount:plan.count_policy==='fixed'?plan.count:undefined,formats:plan.formats,maxArtboards:MAX_ARTBOARDS});
+          if(content){
+            plan.content_plan=content;
+            plan.direction_seed=sampleArtDirection(task.context.brief??input.message,{seed:`${plan.request_id}:${task.id}`,recent:plan.recent_directions,document:state.document});
+          }
+        }
         for (const board of state.document.artboards)
           if (
             board.metadata?.generation_request_id === plan.request_id &&
@@ -1194,7 +1204,7 @@ export async function runDesignAgentTurn(
     let visualReferences=selectChatVisualReferences(task.context.visual_references??[],{text:task.context.brief??input.message,width:task.context.generation_plan?.width,height:task.context.generation_plan?.height});
     const modelContext=()=>({
       request: input.message,
-      brief: task.context.brief,
+      brief: task.context.brief===input.message?undefined:task.context.brief,
       selection_ids: scopedSelection(),
       target_artboard_id: target,
       allowed_artboard_ids: allowedBoards(),
@@ -1206,6 +1216,9 @@ export async function runDesignAgentTurn(
       reference_guided_creation:generation&&process.env.DESIGN_FREE_COMPOSITION!=='0'&&[...referenceIdeas,...visualReferences].some(source=>Array.isArray((source as any).studies)||(source as any).anatomy)&&/refer[eê]ncia|inspirad|reference/.test((task.context.brief??input.message).toLowerCase()),
       visual_references:visualReferences,
       creative_context:generation&&process.env.DESIGN_FREE_COMPOSITION!=='0'?buildCreativeContext(task.context.brief??input.message,state.document,task.context.generation_plan?.formats??(task.context.generation_plan?[{width:task.context.generation_plan.width,height:task.context.generation_plan.height}]:[]),[...referenceIdeas,...visualReferences],task.context.generation_plan?.direction_seed):undefined,
+      planning_required:generation&&process.env.DESIGN_FREE_COMPOSITION!=='0'&&!task.context.generation_plan?.creation,
+      brief_constraints:generation?explicitDesignConstraints(task.context.brief??input.message):undefined,
+      creation_progress:task.context.generation_plan?.creation?creationProgressContext(task.context.generation_plan.creation):undefined,
       pending_visual_reference:task.context.pending_visual_reference,
       approval_required:process.env.DESIGN_ART_DIRECTION_APPROVAL==='1',
       free_composition_required:process.env.DESIGN_FREE_COMPOSITION!=='0',
@@ -1215,7 +1228,7 @@ export async function runDesignAgentTurn(
       already_committed:receipts.map((r)=>({version:r.version,changed:r.changed})),
       edit_contract:activeEdit?editContractSummary(activeEdit):undefined,
       native_json_contract:activeEdit?nativeEditFormat:undefined,
-      creation_request:generation&&task.context.generation_plan?(({direction_seed,recent_directions,...request})=>request)(task.context.generation_plan):undefined,
+      creation_request:generation&&task.context.generation_plan?(({direction_seed,recent_directions,creation,...request})=>request)(task.context.generation_plan):undefined,
       creation_starter:false,
       explicit_text_role:semanticTextRole,
       explicit_text_roles:semanticTextRoles,
@@ -1240,6 +1253,7 @@ export async function runDesignAgentTurn(
     const failedCreativeProposals=new Set<string>();
     const preparedImages=new Map<string,NonNullable<DesignDocument['assets'][string]>>();
     if(activeEdit)conversation[0].content+='\nedit_contract fixa todos os alvos e preservações. Faça o conjunto completo em apply_json_batch ou use_svg_batch quando houver várias páginas, em vez de aplicar um SVG e encerrar. Não invente IDs; consulte inspect_scene. Registrar asset/font não atende a uma página. Seu done é uma sugestão: o servidor confere mudanças e capturas ANTES/DEPOIS em cada alvo. Corrija os motivos de rejeição, preserve o texto e não repita páginas verificadas. Para editar um documento existente, use operações JSON nativas e ferramentas de edição.';
+    if(process.env.DESIGN_FREE_COMPOSITION!=='0')conversation[0].content+='\nCriação em etapas: quando planning_required=true use somente plan_creation, com entendimento, decisões editoriais, conteúdo por página e direção visual. O servidor aplica primeiro as restrições explícitas do usuário. Para pedidos vagos, escolha um conceito e narrativa adequados ao assunto; não exija que o usuário saiba dirigir arte. Diferencie incerteza factual de liberdade criativa e registre suposições breves. Se houver creation_progress, compose_scene deve conter SOMENTE next_pages, na ordem fornecida; esse contrato de lotes prevalece sobre instruções anteriores de enviar todas as páginas numa resposta. Preserve direction, unidades content_ref e a cópia de cada página. Cada lote é salvo para retomar. Apenas a proposta completa passa por prévia nativa e aprovação; não anuncie uma entrega concluída com páginas pendentes.';
     const proposedSvgs=new Map<string,SceneSvgResource>();
     for (let step = 0; step < maxModelCalls; step++) {
       let repeatedCreativeFailure=false;
@@ -1285,6 +1299,7 @@ export async function runDesignAgentTurn(
       }
       const results: unknown[] = [];
       let startedCreation=false;
+      let advancedCreation=false;
       for (const proposal of answer.tools) {
         cancelled(signal);
         try {
@@ -1307,7 +1322,7 @@ export async function runDesignAgentTurn(
             const repaired=repairSceneArguments(normalized as Record<string,any>,{palette:task.context.generation_plan?.direction_seed?.color?.palette,documentFonts:Object.keys(state.document.fonts)});
             if(repaired.repairs.length){Object.assign(normalized,repaired.value);for(const key of Object.keys(normalized))if(!(key in repaired.value))delete (normalized as Record<string,unknown>)[key];emit('activity',{phase:'scene_repair',label:`Ajustei ${repaired.repairs.length} detalhe(s) de formato da proposta`,repairs:repaired.repairs.slice(0,20)});}
           }
-          const tool=toolSchema.parse(normalized);
+          let tool=toolSchema.parse(normalized);
           if(discussionOnly&&!['inspect_scene','search_images'].includes(tool.name))throw new DesignError(422,'DESIGN_DISCUSSION_ONLY','O usuário pediu uma explicação ou sugestão. Converse sem alterar o documento.');
           if(tool.name==='start_creation'){
             if(negatedCreation||generation||pendingProposal||input.scope==='selection')throw new DesignError(422,'DESIGN_SCENE_REQUEST','A criação precisa começar em um pedido de nova peça, sem substituir a seleção ou uma proposta pendente.');
@@ -1319,17 +1334,43 @@ export async function runDesignAgentTurn(
             generation=true;expectedMutation=true;target=undefined;startedCreation=true;
             await setTask();
             results.push({tool:tool.name,ok:true,creation_request:task.context.generation_plan});
+          }else if(tool.name==='plan_creation'){
+            const plan=task.context.generation_plan;
+            if(!generation||!plan||plan.creation)throw new DesignError(422,'DESIGN_PLAN_STATE','O planejamento exige uma nova criação sem plano editorial já salvo.');
+            const {name,...raw}=tool;
+            const outline=validateCreationOutline(raw,plan,task.context.brief??input.message);
+            if(!inventedDataAllowed())assertFactualClaims(outline.pages.flatMap(page=>page.copy),factualSources());
+            plan.count=outline.pages.length;plan.count_policy='fixed';plan.min_count=plan.count;plan.max_count=plan.count;
+            plan.creation={outline,batch_size:3};
+            delete task.context.last_failure;
+            await setTask();advancedCreation=true;
+            emit('activity',{phase:'creation_planned',label:`Pedido organizado em ${outline.pages.length} páginas; iniciando a composição`,pages:outline.pages.map(({index,title,purpose})=>({index,title,purpose}))});
+            results.push({tool:tool.name,ok:true,...creationProgressContext(plan.creation)});
           }else if(tool.name==='compose_scene'){
             const plan=task.context.generation_plan;
+            let stagedCandidate:ScenePlan|undefined;
+            let partialCreation=false;
             if(!generation||!plan)throw new DesignError(422,'DESIGN_SCENE_REQUEST','Peça a criação de uma arte ou apresentação para preparar uma cena livre.');
-            acceptPageCount(plan,tool.artboards.length);
+            if(!plan.creation)acceptPageCount(plan,tool.artboards.length);
             for(const board of tool.artboards)for(const node of board.nodes)if(node.content_ref){
               if(node.kind!=='text')throw new DesignError(422,'DESIGN_CONTENT_REFERENCE','content_ref exige um objeto de texto nativo.');
               const source=resolveDesignContentReference(plan.content_plan,node.content_ref);
               if(node.text&&node.text!==source)throw new DesignError(422,'DESIGN_CONTENT_REFERENCE','Use content_ref sem substituir ou resumir o texto da unidade.');
               node.text=source;
             }
-            assertDesignContentCoverage(plan.content_plan,tool.artboards.flatMap(board=>board.nodes.filter(node=>node.kind==='text').map(node=>node.text??'')));
+            if(plan.creation){
+              const offset=plan.creation.staged?.artboards.length??0;
+              assertCreationPageContent(plan.content_plan,tool.artboards,offset);
+              assertOutlinePageCopy(plan.creation,plan.content_plan,tool.artboards.map(board=>board.nodes.filter(node=>node.kind==='text').map(node=>node.text??'')),offset);
+              const {name,...batch}=tool,joined=appendCreationBatch(plan.creation,batch);
+              stagedCandidate=joined;partialCreation=joined.artboards.length<plan.count;
+              tool={name:'compose_scene',...joined};
+            }
+            const expectedRefs=new Set(plan.creation?.outline.pages.slice(0,tool.artboards.length).flatMap(page=>page.content_refs));
+            const requiredContent=partialCreation&&plan.content_plan?{...plan.content_plan,units:plan.content_plan.units.filter(unit=>expectedRefs.has(unit.id))}:plan.content_plan;
+            assertCreationPalette(explicitDesignConstraints(task.context.brief??input.message),tool.direction.palette);
+            assertCreationPageContent(plan.content_plan,tool.artboards);
+            assertDesignContentCoverage(requiredContent,tool.artboards.flatMap(board=>board.nodes.filter(node=>node.kind==='text').map(node=>node.text??'')));
             await recoverSceneSvgs(tool,state.document,proposedSvgs);
             if(plan.content_plan?.policy!=='preserve')correctSceneTypos(tool,factualSources());if(!inventedDataAllowed())assertSceneFactualClaims(tool,factualSources());
             const {name,...raw}=tool;const resources=await prepareSceneResources(state.document,scenePlanSchema.parse(raw),async image=>{
@@ -1340,9 +1381,9 @@ export async function runDesignAgentTurn(
             if(scene.artboards.some(board=>board.intent?.reference_adaptations.some(link=>!sourceIds.has(link.reference_id))))throw new DesignError(422,'DESIGN_COMPOSITION_SOURCE','A adaptação deve citar uma referência realmente fornecida neste contexto. Não invente IDs ou atribuições.');
             const title=scene.artboards[0].nodes.find(node=>node.kind==='text'&&node.role==='title')??scene.artboards[0].nodes.find(node=>node.kind==='text');
             if(normalize(scene.title)===normalize(input.message)||title?.text&&normalize(title.text)===normalize(input.message))throw new DesignError(422,'DESIGN_BRIEF_AS_TITLE','Escreva um título editorial curto; o briefing é contexto, não o título da arte.');
-            assertSceneFormats(scene.artboards,plan.formats);
+            assertSceneFormats(scene.artboards,partialCreation&&(plan.formats?.length??0)>1?plan.formats!.slice(0,scene.artboards.length):plan.formats);
             const fingerprint=sceneFingerprint(scene,resources.document);
-            assertDistinctDirection(plan.direction_seed,fingerprint,plan.recent_directions??[]);
+            if(!partialCreation)assertDistinctDirection(plan.direction_seed,fingerprint,plan.recent_directions??[]);
             const record=directionRecord(plan.direction_seed,fingerprint);
             let compiled=compileScene(resources.document,scene,plan.request_id,task.id,record);
             let preview=await deps.core({action:'apply',document:state.document,base_version:state.document.version,transaction_id:randomUUID(),actor:'agent',editable_node_ids:editable(),operations:[...resources.operations,...compiled.flatMap(part=>part.operations)]},signal);
@@ -1355,7 +1396,13 @@ export async function runDesignAgentTurn(
               if(!preview.document)throw new DesignError(502,'DESIGN_SCENE_PREVIEW','O núcleo não confirmou a tipografia ajustada.');
               emit('activity',{phase:'typography_preview',label:`Prévia ajustada em ${fitted.changes.length} relação(ões) de tipografia e leitura`,changes:fitted.changes});
             }
-            assertDesignContentCoverage(plan.content_plan,nativeContentInSceneOrder(preview.document,scene.artboards,compiled.map(part=>part.board.id)));
+            assertDesignContentCoverage(requiredContent,nativeContentInSceneOrder(preview.document,scene.artboards,compiled.map(part=>part.board.id)));
+            assertCreationTypography(explicitDesignConstraints(task.context.brief??input.message),preview.document,[...boardIds]);
+            for(const [index,board]of scene.artboards.entries()){
+              const units=plan.content_plan?.units.filter(unit=>unit.page_index===index+1);
+              if(units?.length)assertDesignContentCoverage({...plan.content_plan!,units},nativeContentInSceneOrder(preview.document,[board],[compiled[index].board.id]));
+              if(plan.creation)assertOutlinePageCopy(plan.creation,plan.content_plan,[nativeContentInSceneOrder(preview.document,[board],[compiled[index].board.id])],index);
+            }
             const compositionReview=reviewComposition(preview.document,[...boardIds]);
             const visualRelations=await reviewVisualRelations(preview.document,[...boardIds],signal);
             compositionReview.issues.push(...visualRelations.issues);
@@ -1389,7 +1436,7 @@ export async function runDesignAgentTurn(
               });
             }
             let previews:DesignProposalPreview[]|undefined;
-            if(process.env.DESIGN_ART_DIRECTION_APPROVAL==='1'&&deps.previewProposal){
+            if(!partialCreation&&process.env.DESIGN_ART_DIRECTION_APPROVAL==='1'&&deps.previewProposal){
               emit('activity',{phase:'rendering_proposal',label:'Preparando as imagens para revisar a direção de arte'});
               previews=await deps.previewProposal(preview.document,[...boardIds],signal);
               if(previews.length!==boardIds.size||new Set(previews.map(item=>item.artboard_id)).size!==boardIds.size||previews.some(item=>!boardIds.has(item.artboard_id)))throw new DesignError(502,'DESIGN_PROPOSAL_PREVIEW','As imagens da proposta ficaram incompletas. O projeto foi preservado.');
@@ -1399,6 +1446,14 @@ export async function runDesignAgentTurn(
               throw new DesignError(422,'DESIGN_COMPOSITION_MISMATCH',visibleProblems.slice(0,4).map(issue=>issue.message).join(' '));
             }
             delete task.context.creative_draft;
+            if(partialCreation&&plan.creation&&stagedCandidate){
+              // A checkpoint contains only batches which passed the actual
+              // native/font/composition preflight. A later page cannot strand
+              // an invalid earlier batch behind an immutable resume cursor.
+              plan.creation.staged=stagedCandidate;delete task.context.last_failure;await setTask();advancedCreation=true;
+              emit('activity',{phase:'creation_progress',label:`Composição validada e salva: ${stagedCandidate.artboards.length} de ${plan.count} páginas`,completed:stagedCandidate.artboards.length,total:plan.count});
+              results.push({tool:tool.name,ok:true,...creationProgressContext(plan.creation)});continue;
+            }
             plan.count=scene.artboards.length;plan.scene=scene;plan.resource_operations=resources.operations;plan.compiled_boards=compiled;delete plan.recipes;plan.deck_title=scene.title;plan.direction=scene.direction;
             if(process.env.DESIGN_ART_DIRECTION_APPROVAL==='1'){
               task.context.proposal=makeProposal(plan,state.document.version,(task.context.proposal?.revision??0)+1,referenceIdeas.map(({id,revision,title})=>({id,revision,title})));
@@ -1445,7 +1500,8 @@ export async function runDesignAgentTurn(
               results.push({tool:tool.name,...r});
             }
           }else if(tool.name==='compose_slide'){
-            const board=state.document.artboards.find(b=>b.id===(tool.artboard_id??target));
+            const boardId=tool.artboard_id??target;
+            const board=state.document.artboards.find(b=>b.id===boardId);
             if(!board||!allowedBoards().includes(board.id)||scopedSelection().length)throw new DesignError(422,'DESIGN_TOOL_SCOPE','Redesenhe somente a página autorizada; para texto selecionado use edit_text.');
             const theme=tool.theme??themeSchema.catch('citrus').parse(board.metadata?.design_theme);
             const r=await commit(composeSlide(state.document,board,tool.slide,theme,state.document.artboards.indexOf(board),state.document.artboards.length),'Redesenhar a página');
@@ -1521,9 +1577,8 @@ export async function runDesignAgentTurn(
                 },
               };
             }
-            const board = state.document.artboards.find(
-              (b) => b.id === tool.artboard_id,
-            )!;
+            const chartBoardId=tool.artboard_id;
+            const board = state.document.artboards.find((b) => b.id === chartBoardId)!;
             const result = await deps.core(
               {
                 action: "chart",
@@ -1668,6 +1723,13 @@ export async function runDesignAgentTurn(
         conversation.push({role:'user',content:JSON.stringify(modelContext())});
         continue;
       }
+      if(advancedCreation){
+        // The durable plan is authoritative; do not send all prior scene JSON
+        // back on every batch. Keep searched IDs when assets were discovered.
+        if(!searched.size)conversation.splice(1,conversation.length-1,{role:'user',content:JSON.stringify(modelContext())});
+        else conversation.push({role:'user',content:JSON.stringify(modelContext())});
+        continue;
+      }
       const failures = results.some((r: any) => r.ok === false);
       const changed = receipts.some((r) => r.changed);
       const creativeFailures=results.filter((r:any)=>r.ok===false&&/^DESIGN_COMPOSITION_|^DESIGN_SCENE_TYPOGRAPHY$|^DESIGN_SVG_|^DESIGN_FACT_UNSOURCED$/.test(r.code));
@@ -1724,7 +1786,7 @@ export async function runDesignAgentTurn(
           role: "user",
           content:
             generation&&process.env.DESIGN_FREE_COMPOSITION!=='0'&&!task.context.generation_plan?.scene
-              ? "Ainda não existe uma proposta. Chame compose_scene agora, em uma única chamada, com a cena completa: todas as pranchetas de creation_request, a direção de creative_context.art_direction_seed, as fontes em resources.fonts e o texto real. Não responda apenas com texto e não faça novas buscas."
+              ? task.context.generation_plan?.creation?"Continue a composição com compose_scene para somente creation_progress.next_pages. Preserve os lotes salvos, a direção e o conteúdo de cada página.":"Ainda não existe um plano editorial. Use plan_creation para organizar o pedido, as exigências e o conteúdo por página antes de compor. Não responda apenas com texto."
               : "O usuário pediu execução, mas nenhuma alteração foi confirmada. Use as ferramentas agora ou explique exatamente o impedimento; não prometa que já fez.",
         });
         continue;
@@ -1736,7 +1798,7 @@ export async function runDesignAgentTurn(
         );
     }
     return finish(
-      activeEdit?editPendingReply():receipts.some((r) => r.changed)
+      activeEdit?editPendingReply():task.context.generation_plan?.creation?`O planejamento foi salvo e ${task.context.generation_plan.creation.staged?.artboards.length??0} de ${task.context.generation_plan.count} composições foram preparadas. Envie “continue” para retomar as páginas pendentes; a proposta ainda não está concluída.`:receipts.some((r) => r.changed)
         ? `As etapas confirmadas foram salvas na versão ${state.document.version}. O pedido atingiu o limite de etapas deste turno; envie “continue” para concluir o restante.`
         : failureReply(),
       "waiting",

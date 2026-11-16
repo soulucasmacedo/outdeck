@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {explicitDesignConstraints} from './design-creation-brief.js';
 import type { DesignDocument } from '@outdeck/design-model';
 import { googleFontFamilies } from './design-fonts.js';
 import { visualWords } from './design-visual-anatomy.js';
@@ -164,7 +165,7 @@ function relevance(tags: string, words: string[]) {
 // Explicit style vocabulary in the request outranks subject relevance and memory.
 const explicitStyles: Array<[RegExp, string]> = [
   [/\bminimalis/, 'quiet-ma'], [/\bsuic|\bswiss|\bgrade\s+modular/, 'swiss-grid'], [/\brevista|\beditorial\b/, 'editorial-magazine'],
-  [/\bcinemat|\bfilme\b/, 'cinematic-bleed'], [/\bcolage/, 'layered-collage'], [/\bdiagrama|\bfluxograma|\binfografic/, 'diagrammatic'],
+  [/\bcinemat/, 'cinematic-bleed'], [/\bcolage/, 'layered-collage'], [/\bdiagrama|\bfluxograma|\binfografic/, 'diagrammatic'],
   [/\bbento\b|\bmodular\b/, 'bento-modular'], [/\blinha do tempo|\btimeline|\bcronolog/, 'timeline-axis'], [/\bconstrutiv|\bdiagona/, 'constructivist-diagonal'],
   [/\bcaderno|\bmanuscrit|\brascunho|\bsketch/, 'notebook-sketch'], [/\bblueprint|\bprancha tecnica|\bdesenho tecnico/, 'blueprint-technical'],
   [/\borganic/, 'organic-flow'], [/\brisograf|\bserigraf|\bzine\b/, 'print-overprint'], [/\bbrutalis|\btipografia\s+(?:gigante|expressiva|monumental)/, 'monumental-type'],
@@ -255,30 +256,41 @@ const userColor = /#[0-9a-f]{6}\b|\b(?:paleta|cores?)\s+(?:da\s+marca|azul|verde
 /** Choose the art direction for a new creation. Deterministic for (seed, memory). */
 export function sampleArtDirection(brief: string, options: { seed: string; recent?: DirectionMemory[]; document?: DesignDocument }): ArtDirectionSeed {
   const text = plain(brief);
+  const constraints=explicitDesignConstraints(brief);
   const id = createHash('sha256').update(options.seed).digest('hex').slice(0, 12);
   if (continuation.test(text) && options.document?.artboards.some(board => board.metadata?.art_direction)) return { version: 1, id, mode: 'continue' };
   const rng = random(options.seed);
   const words = visualWords(brief);
   const recent = (options.recent ?? []).slice(0, 12);
-  const explicit = explicitStyles.find(([pattern]) => pattern.test(text))?.[1];
+  const explicit = explicitStyles.find(([pattern]) => pattern.test(plain(constraints.style??text)))?.[1];
   const composition = choose(compositions, words, rng, recent.map(item => item.composition), option => option.id === explicit ? 40 : 0);
   const recentFonts = new Set(recent.slice(0, 4).flatMap(item => item.fonts ?? []));
-  const requestedFamily = googleFontFamilies.find(item => new RegExp(`\\b${plain(item.family).replace(/\s+/g, '\\s+')}\\b`).test(text));
+  const requestedFamily = !constraints.typography.display.instruction&&!constraints.typography.text.instruction?googleFontFamilies.find(item => new RegExp(`\\b${plain(item.family).replace(/\s+/g, '\\s+')}\\b`).test(text)):undefined;
   const typography = choose(typographies.filter(item => family(item.display) && family(item.text)), words, rng, recent.map(item => item.typography), option =>
     (composition.prefers?.typography?.includes(option.id) ? 2.5 : 0) - [option.display, option.text].filter(name => recentFonts.has(name)).length * 2.5);
   const strategy = choose(colorStrategies, words, rng, recent.map(item => item.color), option => composition.prefers?.color?.includes(option.id) ? 2.5 : 0);
   const hue = chooseHue(words, rng, recent.map(item => item.hue).filter((value): value is number => typeof value === 'number'));
   const device = choose(devices, words, rng, recent.map(item => item.device));
   const rhythm = choose(rhythms, words, rng, recent.map(item => item.rhythm));
-  const families = requestedFamily
+  let families = requestedFamily
     ? [{ role: 'display' as const, family: requestedFamily.family, variant_ids: requestedFamily.variants.map(variant => variant.id) }]
     : [{ role: 'display' as const, family: typography.display, variant_ids: variantIds(typography.display) }, { role: 'text' as const, family: typography.text, variant_ids: variantIds(typography.text) },
        ...(typography.accent && family(typography.accent) ? [{ role: 'accent' as const, family: typography.accent, variant_ids: variantIds(typography.accent) }] : [])];
+  if(constraints.typography.display.instruction||constraints.typography.text.instruction){
+    const display=constraints.typography.display.available[0]??(constraints.typography.display.instruction&&/geometric|espacia|arredond|larga/.test(plain(constraints.typography.display.instruction))?'Space Grotesk':typography.display);
+    const body=constraints.typography.text.available[0]??typography.text;
+    families=[{role:'display',family:display,variant_ids:variantIds(display)},{role:'text',family:body,variant_ids:variantIds(body)}];
+  }
+  let colors=palette(strategy.id,hue,rng);
+  if(constraints.palette.length){
+    const requested=constraints.palette, paper=requested[0],ink=[...requested].sort((a,b)=>contrastRatio(paper,b)-contrastRatio(paper,a))[0];
+    colors={paper,ink,accent:requested[1]??paper,alternate:requested[2]??paper,card:requested[3]??paper,muted:requested[4]??ink};
+  }
   return {
     version: 1, id, mode: 'new',
-    composition: { id: composition.id, name: composition.name, brief: composition.brief },
-    typography: { id: requestedFamily ? 'user' : typography.id, name: requestedFamily ? `Fonte pedida: ${requestedFamily.family}` : typography.name, families, usage: requestedFamily ? 'Use a família pedida pelo usuário como voz principal e escolha um apoio legível do catálogo.' : typography.usage, ...(requestedFamily ? { user_defined: true } : {}) },
-    color: { id: strategy.id, name: strategy.name, brief: strategy.brief, usage: strategy.usage, hue, palette: palette(strategy.id, hue, rng), ...(userColor.test(text) ? { user_defined: true } : {}) },
+    composition: constraints.style?{id:'user',name:constraints.style,brief:constraints.visual_direction??constraints.style}:{ id: composition.id, name: composition.name, brief: composition.brief },
+    typography: { id: requestedFamily||constraints.typography.display.instruction||constraints.typography.text.instruction ? 'user' : typography.id, name: requestedFamily ? `Fonte pedida: ${requestedFamily.family}` : typography.name, families, usage: constraints.typography.display.instruction||constraints.typography.text.instruction?'Preserve os papéis de título e corpo. Para fontes indisponíveis, escolha e informe uma alternativa do catálogo com a mesma função.':requestedFamily ? 'Use a família pedida pelo usuário como voz principal e escolha um apoio legível do catálogo.' : typography.usage, ...(requestedFamily||constraints.typography.display.instruction||constraints.typography.text.instruction ? { user_defined: true } : {}) },
+    color: { id: constraints.palette.length?'user':strategy.id, name: strategy.name, brief: strategy.brief, usage: constraints.palette.length?'Preserve os HEX fornecidos e distribua os papéis pela legibilidade e pela instrução do usuário.':strategy.usage, hue, palette: colors, ...(userColor.test(text) ? { user_defined: true } : {}) },
     device: { id: device.id, name: device.name, brief: device.brief },
     rhythm: { id: rhythm.id, name: rhythm.name, brief: rhythm.brief },
     avoid: { recent_compositions: [...new Set(recent.slice(0, 3).map(item => item.composition).filter((value): value is string => Boolean(value)))], recent_fonts: [...recentFonts] },

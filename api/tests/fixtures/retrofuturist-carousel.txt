@@ -1,0 +1,28 @@
+Crie um carrossel para Instagram (formato 4:5, 1080×1350 px) com 7 slides.
+
+OBJETIVO: explicar de forma simples e confiável o que é a blefaroplastia e quando ela é indicada, gerando autoridade para o IPR Blefaroplastia e convidando para uma avaliação.
+
+PÚBLICO: adultos de 35 a 65 anos, que se incomodam com pálpebras caídas, bolsas ou ar de cansaço.
+
+TOM: acolhedor, técnico na medida certa, sem promessas de resultado. Respeite as normas de publicidade médica do CFM: sem antes/depois, sem garantias, sem sensacionalismo.
+
+CONTEÚDO POR SLIDE:
+1. Capa: "Olhar cansado mesmo depois de dormir bem?" / subtítulo: "Pode ser hora de entender a blefaroplastia."
+2. O que é: cirurgia que remove o excesso de pele e as bolsas de gordura das pálpebras superiores e/ou inferiores.
+3. Sinais comuns: pele sobrando na pálpebra superior, bolsas sob os olhos, sensação de peso, campo de visão reduzido.
+4. Não é só estética: em alguns casos, o excesso de pele atrapalha a visão. Aí a cirurgia também é funcional.
+5. Como funciona: procedimento ambulatorial, geralmente com anestesia local e sedação, e recuperação gradual de 7 a 14 dias.
+6. O que importa: avaliação individual com um especialista. Cada pálpebra é única.
+7. CTA: "Agende sua avaliação no IPR Blefaroplastia" + espaço para @ e link na bio.
+
+DIREÇÃO DE DESIGN: RETROFUTURISMO
+- Conceito: um "painel de nave dos anos 70/80" encontrando a medicina de precisão. Ficção científica analógica, interfaces de CRT, pôsteres da era espacial.
+- Paleta: fundo azul-petróleo bem escuro (#0B1A2A), laranja-sunset (#FF6B35), âmbar (#FFB627), creme envelhecido (#F2E8CF) e um toque de ciano neon (#3DDCFF) para detalhes de interface.
+- Tipografia: títulos numa display geométrica larga e arredondada, estilo letreiros espaciais dos anos 70 (ex.: Monument Extended, Syncopate ou Orbitron). Corpo em monoespaçada de terminal (ex.: Space Mono ou IBM Plex Mono).
+- Elementos gráficos: sol retrô com faixas horizontais recortadas no horizonte da capa; grade em perspectiva (synthwave) ao fundo, bem sutil; um olho estilizado como "lente/radar", com círculos concêntricos e marcações de mira, como ícone recorrente; molduras de monitor CRT com cantos arredondados, scanlines leves e leve brilho nos destaques; etiquetas tipo HUD em mono pequena, como "SCAN 02/07", "STATUS: AVALIAÇÃO", "MÓDULO: PÁLPEBRA SUPERIOR".
+- Textura: grão de filme e ruído leve, cores levemente desbotadas, como impressão offset antiga. Nada de brilho digital exagerado.
+- Layout: cada slide parece uma "tela" de um mesmo sistema. Numeração 01 a 07 no canto superior e barra de progresso no rodapé que avança a cada slide.
+- Continuidade: a grade e o sol continuam de um slide para o outro, incentivando o deslize.
+- Slide 7: o sol "nasce" por completo e o CTA aparece dentro de um botão estilo painel de controle, com borda dupla em laranja.
+
+EVITE: fotos de cirurgia, sangue, antes/depois, rostos genéricos de banco de imagem e excesso de neon roxo/rosa (queremos um retrofuturismo quente e sofisticado, não vaporwave).

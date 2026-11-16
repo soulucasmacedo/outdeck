@@ -76,11 +76,13 @@ test('document memory returns one record per creation, newest first',()=>{
  assert.deepEqual(documentDirectionMemory({...blank(),artboards:[record('a'),record('a'),record('b'),{metadata:{}}]}).map(item=>item.id),['b','a']);
 });
 
-test('the creative context and system prompt carry the direction as a binding starting point',()=>{
+test('creative suggestions allow a meaning-led direction while explicit user choices prevail',()=>{
  const seed=sampleArtDirection('Lançamento de um perfume',{seed:'ctx'});
  const context=buildCreativeContext('Lançamento de um perfume',blank(),[],[],seed);
  assert.equal(context.art_direction_seed.composition.id,seed.composition.id);
- assert.match(context.art_direction_seed.contract,/ponto de partida obrigatório/);
+ assert.match(context.art_direction_seed.contract,/direção própria em plan_creation/);
+ assert.match(context.art_direction_seed.contract,/explicitamente pedidos são restrições/);
+ assert.doesNotMatch(CREATIVE_SYSTEM_PROMPT,/ponto de partida obrigatório/);
  assert.equal(buildCreativeContext('Lançamento de um perfume',blank()).art_direction_seed,undefined);
  assert.match(CREATIVE_SYSTEM_PROMPT,/art_direction_seed/);
  assert.ok(JSON.stringify(context.font_options).length<6000,'compact font catalog');
